@@ -19,6 +19,7 @@ struct FirstVisitShareCardView: View {
     private var photo: UIImage? { model.photo }
     private var backdrop: ShareMapBackdrop? { model.backdrop }
     private var boxStyle: ShareCardBoxStyle { model.effectiveBoxStyle }
+    private var typeface: ShareCardTypeface { model.effectiveTypeface }
     private var isStory: Bool { layout == .story }
 
     var body: some View {
@@ -108,7 +109,7 @@ struct FirstVisitShareCardView: View {
 
     private var compactPanelText: some View {
         VStack(alignment: .leading, spacing: isStory ? 3 : 2) {
-            MarkerHeading(content.municipalityName, size: isStory ? 24 : 19, marker: boxStyle.marker(), foreground: boxStyle.primary())
+            ShareCardHeading(content.municipalityName, size: isStory ? 24 : 19, marker: boxStyle.marker(), foreground: boxStyle.primary())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             HStack(spacing: 4) {
@@ -118,28 +119,29 @@ struct FirstVisitShareCardView: View {
                     .foregroundStyle(boxStyle.secondary())
                     .monospacedDigit()
             }
-            .font(.system(size: isStory ? 11 : 9.5, weight: .heavy, design: .rounded))
+            .font(typeface.label(size: isStory ? 11 : 9.5, weight: .heavy))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
         }
     }
 
-    /// 標準の箱。都道府県の札・名前・選んだ情報(`FirstVisitShareCardContent.infoLine`)。
+    /// 標準の箱。都道府県・名前・選んだ情報(`FirstVisitShareCardContent.infoLine`)。
     /// 「初訪問」の札は載せない(1.8.0 (12)。初訪問のカードなので言わなくても分かる、との声から)。
+    /// 都道府県は札をやめ、名前のすぐ上の行に少し小さめの字で書く(1.8.0 (13))。
     private func panel(nameSize: CGFloat, countSize: CGFloat, padding: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: padding * 0.5) {
-            if !content.prefectureName.isEmpty {
-                ShareCardPill(text: content.prefectureName, systemImage: "mappin", fill: Pop.themeSoft, boxStyle: boxStyle)
-            }
             HStack(alignment: .center, spacing: 10) {
                 if let shape = model.besideShape {
                     ShareCardBoxShape(shape: shape, boxStyle: boxStyle, side: nameSize * 2.2)
                 } else if let shape = model.boxShape {
                     ShareCardBoxShape(shape: shape, boxStyle: boxStyle, side: nameSize * 1.5)
                 }
-                MarkerHeading(content.municipalityName, size: nameSize, marker: boxStyle.marker(), foreground: boxStyle.primary())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
+                VStack(alignment: .leading, spacing: 0) {
+                    ShareCardSubheading(text: content.prefectureName, size: max(11, nameSize * 0.45), color: boxStyle.primary())
+                    ShareCardHeading(content.municipalityName, size: nameSize, marker: boxStyle.marker(), foreground: boxStyle.primary())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                }
             }
             infoBlock(countSize: countSize)
         }
@@ -156,18 +158,18 @@ struct FirstVisitShareCardView: View {
         case .count(let scope, let count):
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(scope)で訪れた市区町村")
-                    .font(.system(size: 12, weight: .heavy))
+                    .font(typeface.body(size: 12, weight: .heavy))
                     .foregroundStyle(boxStyle.secondary())
                     .lineLimit(1)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(count.visited.formatted())
-                        .font(.system(size: countSize, weight: .black, design: .rounded))
+                        .font(typeface.number(size: countSize, weight: .black))
                     Text("/ \(count.total.formatted())")
-                        .font(.system(size: countSize * 0.4, weight: .bold, design: .rounded))
+                        .font(typeface.number(size: countSize * 0.4, weight: .bold))
                         .foregroundStyle(boxStyle.secondary())
                     Spacer(minLength: 4)
                     Text(count.percentageText)
-                        .font(.system(size: countSize * 0.5, weight: .black, design: .rounded))
+                        .font(typeface.number(size: countSize * 0.5, weight: .black))
                 }
                 .foregroundStyle(boxStyle.primary())
                 .monospacedDigit()
@@ -178,11 +180,11 @@ struct FirstVisitShareCardView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if isFirstVisit {
                     Text("初めて訪れた日")
-                        .font(.system(size: 12, weight: .heavy))
+                        .font(typeface.body(size: 12, weight: .heavy))
                         .foregroundStyle(boxStyle.secondary())
                 }
                 Text(text)
-                    .font(.system(size: countSize * 0.7, weight: .black, design: .rounded))
+                    .font(typeface.number(size: countSize * 0.7, weight: .black))
                     .foregroundStyle(boxStyle.primary())
                     .monospacedDigit()
                     .lineLimit(1)

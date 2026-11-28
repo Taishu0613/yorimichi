@@ -17,6 +17,7 @@ struct JapanShareCardView: View {
     private var backdrop: ShareMapBackdrop? { model.backdrop }
     private var photo: UIImage? { model.photo }
     private var boxStyle: ShareCardBoxStyle { model.effectiveBoxStyle }
+    private var typeface: ShareCardTypeface { model.effectiveTypeface }
     private var isStory: Bool { layout == .story }
 
     var body: some View {
@@ -42,7 +43,7 @@ struct JapanShareCardView: View {
     private var storyLayout: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                MarkerHeading("わたしの日本地図", size: 28)
+                ShareCardHeading("わたしの日本地図", size: 28)
                 dateLabel(size: 13, style: .app)
             }
             map(box: .japanStory)
@@ -74,7 +75,7 @@ struct JapanShareCardView: View {
     private var squareLayout: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                MarkerHeading("わたしの日本地図", size: 22)
+                ShareCardHeading("わたしの日本地図", size: 22)
                 Spacer(minLength: 8)
                 dateLabel(size: 11, style: .app)
             }
@@ -152,14 +153,14 @@ struct JapanShareCardView: View {
                 }
                 HStack(alignment: .center, spacing: 8) {
                     Text(content.visitedMunicipalityCount.formatted())
-                        .font(.system(size: isStory ? 34 : 26, weight: .black, design: .rounded))
+                        .font(typeface.number(size: isStory ? 34 : 26, weight: .black))
                         .foregroundStyle(boxStyle.primary())
                     VStack(alignment: .leading, spacing: 0) {
                         Text("/ \(content.totalMunicipalityCount.formatted()) 市区町村")
-                            .font(.system(size: isStory ? 10 : 9, weight: .bold, design: .rounded))
+                            .font(typeface.label(size: isStory ? 10 : 9, weight: .bold))
                             .foregroundStyle(boxStyle.secondary())
                         Text(content.percentageText)
-                            .font(.system(size: isStory ? 16 : 13, weight: .black, design: .rounded))
+                            .font(typeface.number(size: isStory ? 16 : 13, weight: .black))
                             .foregroundStyle(boxStyle.primary())
                     }
                     Spacer(minLength: 0)
@@ -182,14 +183,14 @@ struct JapanShareCardView: View {
     // MARK: - 部品
 
     private func boxHeading(size: CGFloat) -> some View {
-        MarkerHeading("わたしの日本地図", size: size, marker: boxStyle.marker(), foreground: boxStyle.primary())
+        ShareCardHeading("わたしの日本地図", size: size, marker: boxStyle.marker(), foreground: boxStyle.primary())
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }
 
     private func dateLabel(size: CGFloat, style: ShareCardBoxStyle) -> some View {
         Text(content.dateText)
-            .font(.system(size: size, weight: .bold, design: .rounded))
+            .font(typeface.label(size: size, weight: .bold))
             .foregroundStyle(style.secondary())
             .lineLimit(1)
             .fixedSize()
@@ -218,17 +219,17 @@ struct JapanShareCardView: View {
     private func municipalityCount(countSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("訪れた市区町村")
-                .font(.system(size: 13, weight: .heavy))
+                .font(typeface.body(size: 13, weight: .heavy))
                 .foregroundStyle(boxStyle.secondary())
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(content.visitedMunicipalityCount.formatted())
-                    .font(.system(size: countSize, weight: .black, design: .rounded))
+                    .font(typeface.number(size: countSize, weight: .black))
                 Text("/ \(content.totalMunicipalityCount.formatted())")
-                    .font(.system(size: countSize * 0.4, weight: .bold, design: .rounded))
+                    .font(typeface.number(size: countSize * 0.4, weight: .bold))
                     .foregroundStyle(boxStyle.secondary())
                 Spacer(minLength: 4)
                 Text(content.percentageText)
-                    .font(.system(size: countSize * 0.55, weight: .black, design: .rounded))
+                    .font(typeface.number(size: countSize * 0.55, weight: .black))
             }
             .foregroundStyle(boxStyle.primary())
             .monospacedDigit()
@@ -241,13 +242,13 @@ struct JapanShareCardView: View {
     private var compactMunicipalityCount: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("訪れた市区町村")
-                .font(.system(size: 13, weight: .heavy))
+                .font(typeface.body(size: 13, weight: .heavy))
                 .foregroundStyle(Pop.muted)
             Text(content.visitedMunicipalityCount.formatted())
-                .font(.system(size: 36, weight: .black, design: .rounded))
+                .font(typeface.number(size: 36, weight: .black))
                 .foregroundStyle(Pop.ink)
             Text("/ \(content.totalMunicipalityCount.formatted())　\(content.percentageText)")
-                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .font(typeface.number(size: 14, weight: .bold))
                 .foregroundStyle(Pop.muted)
         }
         .monospacedDigit()
@@ -282,7 +283,7 @@ struct JapanShareCardView: View {
                 .foregroundStyle(style.primary())
                 .monospacedDigit()
         }
-        .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+        .font(typeface.label(size: fontSize, weight: .heavy))
         .lineLimit(1)
     }
 }

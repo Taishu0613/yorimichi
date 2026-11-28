@@ -18,7 +18,8 @@ struct ShareCardLayoutTests {
         #expect(ShareCardBoxSize.allCases.map(\.title) == ["標準", "小さい箱"])
         #expect(Set([
             ShareCardBoxSize.storageKey, ShareCardBoxStyle.storageKey, ShareCardShapeMode.storageKey, ShareCardPolygonStyle.storageKey,
-        ]).count == 4)
+            ShareCardTypeface.storageKey, ShareCardBorder.storageKey,
+        ]).count == 6)
         #expect(ShareCardModel(subject: .trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: []), size: .story).position == .initial)
     }
 
@@ -33,6 +34,25 @@ struct ShareCardLayoutTests {
         #expect(ShareCardShapeMode.location.title(isTown: true) == "県の中の位置")
         #expect(ShareCardShapeMode.location.title(isTown: false) == "日本の中の位置")
         #expect(ShareCardBoxStyle.storageKey != ShareCardShapeMode.storageKey)
+    }
+
+    /// 1.8.0 (13): 書体と枠線。初めはゴシック・枠線あり((12)までの見た目)。写真が無いカードはいつもその見た目で描く。
+    @Test func 書体と枠線の初めの値と写真が無いときの見た目() {
+        #expect(ShareCardTypeface.defaultTypeface == .gothic)
+        #expect(ShareCardTypeface.allCases.map(\.rawValue) == ["gothic", "mincho"])
+        #expect(ShareCardTypeface.allCases.map(\.title) == ["ゴシック", "明朝"])
+        #expect(ShareCardBorder.defaultBorder == .shown)
+        #expect(ShareCardBorder.allCases.map(\.rawValue) == ["shown", "hidden"])
+        #expect(ShareCardBorder.allCases.map(\.title) == ["あり", "なし"])
+        #expect((0.8...0.85).contains(ShareCardTypeface.condensedWidthRatio))
+
+        let card = ShareCardSubject.trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: [])
+        var model = ShareCardModel(subject: card, size: .story, typeface: .mincho, border: .hidden)
+        #expect(model.effectiveTypeface == .gothic)
+        #expect(model.effectiveBorder == .shown)
+        model.photo = UIImage()
+        #expect(model.effectiveTypeface == .mincho)
+        #expect(model.effectiveBorder == .hidden)
     }
 
     @Test func 写真が無いときは箱をアプリの色で描く() {
@@ -275,7 +295,7 @@ struct ShareCardLayoutTests {
         // まだどこも訪れていなければ全国だけ(街から開いたら旅の写真も)。
         #expect(ShareCardPurpose.available(hasTown: false, hasPrefectures: false, hasDesignatedCities: false) == [.japanProgress])
         #expect(ShareCardPurpose.available(hasTown: true, hasPrefectures: false, hasDesignatedCities: false) == [.trip, .japanProgress])
-        #expect(MunicipalityShareKind.allCases.map(\.textTitle) == ["なし", "みどころ", "都市伝説", "できること"])
+        #expect(MunicipalityShareKind.allCases.map(\.textTitle) == ["なし", "みどころ", "都市伝説", "スポット"])
     }
 
     @Test func 開いた場所で初めの内容を決める() {

@@ -5,7 +5,7 @@ extension View {
     ///
     /// 白の線は明るい写真の上でも字と枠が読めるよう、中身ごと薄い影を落とす(`compositingGroup`で箱全体を1枚にしてから)。
     /// 写真そのものは暗くしない(1.8.0 (8)のグラデーションは「アプリの画像感が強くなる」との声で(9)でやめた)。
-    @ViewBuilder
+    /// 枠線「なし」(1.8.0 (13)、環境の`shareCardBorder`)なら線だけを消す。アプリの色は塗りと影の箱のまま、線の版は文字だけが写真に乗る。
     func shareCardBox(
         _ style: ShareCardBoxStyle,
         fill: Color = Pop.card,
@@ -13,16 +13,101 @@ extension View {
         cornerRadius: CGFloat = Pop.cornerRadius,
         shadowOffset: CGFloat = 4
     ) -> some View {
+        modifier(ShareCardBoxModifier(style: style, fill: fill, shadow: shadow, cornerRadius: cornerRadius, shadowOffset: shadowOffset))
+    }
+}
+
+/// `shareCardBox`の中身。枠線のあり・なしを環境から読むため、修飾子にしている。
+private struct ShareCardBoxModifier: ViewModifier {
+    let style: ShareCardBoxStyle
+    let fill: Color
+    let shadow: Color
+    let cornerRadius: CGFloat
+    let shadowOffset: CGFloat
+    @Environment(\.shareCardBorder) private var border
+
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let showsBorder = border == .shown
         switch style {
         case .app:
-            popCard(fill: fill, shadow: shadow, cornerRadius: cornerRadius, shadowOffset: shadowOffset)
+            if showsBorder {
+                content.popCard(fill: fill, shadow: shadow, cornerRadius: cornerRadius, shadowOffset: shadowOffset)
+            } else {
+                // `popCard`から枠の線だけを除いたもの。
+                content
+                    .background(fill, in: shape)
+                    .background(shape.fill(shadow).offset(x: shadowOffset, y: shadowOffset))
+            }
         case .whiteLine:
-            overlay(shape.stroke(Color.white, lineWidth: 2))
+            content
+                .overlay {
+                    if showsBorder { shape.stroke(Color.white, lineWidth: 2) }
+                }
                 .compositingGroup()
                 .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1)
         case .blackLine:
-            overlay(shape.stroke(Color.black, lineWidth: 2))
+            content
+                .overlay {
+                    if showsBorder { shape.stroke(Color.black, lineWidth: 2) }
+                }
+        }
+    }
+}
+
+/// カードの見出し(市区町村名・スポット名など)。ゴシックは`MarkerHeading`のまま、明朝は横に詰めた太い明朝にする(1.8.0 (13))。
+/// 書体は環境の`shareCardTypeface`から読む(`ShareCardCanvas`が入れる)。蛍光ペンの帯は`MarkerHeading`と同じ形。
+struct ShareCardHeading: View {
+    let text: String
+    let size: CGFloat
+    let marker: Color
+    let foreground: Color
+    @Environment(\.shareCardTypeface) private var typeface
+
+    init(_ text: String, size: CGFloat = 21, marker: Color = Pop.yellow, foreground: Color = Pop.ink) {
+        self.text = text
+        self.size = size
+        self.marker = marker
+        self.foreground = foreground
+    }
+
+    var body: some View {
+        switch typeface {
+        case .gothic:
+            MarkerHeading(text, size: size, marker: marker, foreground: foreground)
+        case .mincho:
+            Text(text)
+                .font(typeface.heading(size: size))
+                .tracking(typeface.headingTracking(size: size))
+                .foregroundStyle(foreground)
+                .background(alignment: .bottom) {
+                    Capsule()
+                        .fill(marker)
+                        .frame(height: size * 0.42)
+                        .padding(.horizontal, -5)
+                        .rotationEffect(.degrees(-1.5))
+                        .offset(y: -1)
+                }
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+/// 名前のすぐ上の行に、少し小さめの普通の字で書く都道府県(1.8.0 (13)で札をやめた)。豆知識では「· 訪問済み」なども同じ行に続ける。
+/// 色は箱の字と同じ。空なら何も描かない。
+struct ShareCardSubheading: View {
+    let text: String
+    let size: CGFloat
+    let color: Color
+    @Environment(\.shareCardTypeface) private var typeface
+
+    var body: some View {
+        if !text.isEmpty {
+            Text(text)
+                .font(typeface.body(size: size, weight: .bold))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 }
@@ -180,7 +265,7 @@ struct ShareCardBesideShape<Content: View>: View {
     }
 }
 
-/// 箱の中の札(都道府県・訪問の印・達成の札、1.8.0 (12))。
+/// 箱の中の札(達成の札。都道府県・訪問の印は1.8.0 (13)で札をやめ、名前の上の行の字にした)。
 ///
 /// アプリの色は`PopPill`(塗りと縁)のまま。白の線・黒の線は「写真の上で箱全体を1色にそろえたい」との声から、
 /// 塗りをやめて箱と同じ色の字と細い線にする(白い字の箱に水色の札だけが浮かないように)。
@@ -189,6 +274,8 @@ struct ShareCardPill: View {
     let systemImage: String
     let fill: Color
     let boxStyle: ShareCardBoxStyle
+    /// 枠線「なし」では、線の版の札も線を引かない(字とアイコンだけ)。
+    @Environment(\.shareCardBorder) private var border
 
     var body: some View {
         switch boxStyle {
@@ -202,9 +289,11 @@ struct ShareCardPill: View {
             }
             .font(.caption.weight(.heavy))
             .foregroundStyle(boxStyle.primary())
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .overlay(Capsule().stroke(boxStyle.primary(), lineWidth: 1))
+            .padding(.horizontal, border == .shown ? 10 : 0)
+            .padding(.vertical, border == .shown ? 5 : 0)
+            .overlay {
+                if border == .shown { Capsule().stroke(boxStyle.primary(), lineWidth: 1) }
+            }
         }
     }
 }
@@ -216,6 +305,7 @@ struct ShareCardIconBadge: View {
     let foreground: Color
     let size: CGFloat
     let boxStyle: ShareCardBoxStyle
+    @Environment(\.shareCardBorder) private var border
 
     var body: some View {
         switch boxStyle {
@@ -226,7 +316,9 @@ struct ShareCardIconBadge: View {
                 .font(.system(size: size * 0.45, weight: .bold))
                 .foregroundStyle(boxStyle.primary())
                 .frame(width: size, height: size)
-                .overlay(Circle().stroke(boxStyle.primary(), lineWidth: 1))
+                .overlay {
+                    if border == .shown { Circle().stroke(boxStyle.primary(), lineWidth: 1) }
+                }
                 .accessibilityHidden(true)
         }
     }

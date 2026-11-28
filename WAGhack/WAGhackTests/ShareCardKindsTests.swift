@@ -104,8 +104,22 @@ struct ShareCardKindsTests {
     @Test func 豆知識の共有文は市区町村名とハッシュタグとストアのリンク() {
         let highlights = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: .highlights("…"))
         #expect(highlights.shareText == "名古屋市の豆知識 #よりみち\n\(url)")
-        let spot = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: false, topic: .spot(name: "名古屋城", line: "…"))
-        #expect(spot.shareText == "名古屋市でできること「名古屋城」 #よりみち\n\(url)")
+        let spot = TriviaShareCardContent(
+            municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: false, topic: .spot(name: "名古屋城", action: nil, detail: "…")
+        )
+        #expect(spot.shareText == "名古屋市のスポット「名古屋城」 #よりみち\n\(url)")
+    }
+
+    /// 1.8.0 (13): スポットの箱の見出しは「この街でできること」ではなくスポット名、本文は行うことと説明。
+    @MainActor @Test func スポットのカードは見出しがスポット名で本文は行うことと説明() {
+        let spot = YorimichiSpot(rank: 1, name: "名古屋城", experience: .castle, action: "本丸御殿の障壁画を見る", reason: "復元された御殿が見事")
+        let topic = TriviaShareCardContent.spotTopic(spot)
+        #expect(topic == .spot(name: "名古屋城", action: "本丸御殿の障壁画を見る", detail: "復元された御殿が見事"))
+        let content = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: topic)
+        #expect(content.title == "名古屋城")
+        // 行動の言葉が無ければ区分の言葉、理由が無ければ説明は載せない。
+        let plain = YorimichiSpot(rank: 2, name: "名城公園", experience: .park, action: nil, reason: nil)
+        #expect(TriviaShareCardContent.spotTopic(plain) == .spot(name: "名城公園", action: "公園を歩く", detail: nil))
     }
 
     @Test func 初訪問の共有文は全国の訪問数を添え_0件なら数を書かない() {

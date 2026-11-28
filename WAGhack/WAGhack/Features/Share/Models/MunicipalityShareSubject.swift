@@ -9,13 +9,13 @@ enum MunicipalityShareKind: String, CaseIterable, Identifiable, Hashable {
 
     var id: Self { self }
 
-    /// 切り替えの見出し。4つを横に並べても切れないよう短くする(「この街でできること」は「できること」)。
+    /// 切り替えの見出し。4つを横に並べても切れないよう短くする(「この街でできること」は1.8.0 (13)から「スポット」)。
     var title: String {
         switch self {
         case .firstVisit: "初訪問"
         case .highlights: "みどころ"
         case .legend: "都市伝説"
-        case .spots: "できること"
+        case .spots: "スポット"
         }
     }
 
@@ -80,7 +80,7 @@ struct MunicipalityShareSubject: Hashable {
     /// - 初訪問: 訪れた街だけ(まだ行っていない街の「初訪問」は事実と違うため)
     /// - みどころ: 空欄でなければ
     /// - 都市伝説: 空欄と「特に有名な怪談・都市伝説はありません」の決まり文句でなければ
-    /// - この街でできること: スポットが1件以上あれば
+    /// - スポット: スポットが1件以上あれば
     static func availableKinds(isVisited: Bool, highlightsText: String, legendText: String, hasSpots: Bool) -> [MunicipalityShareKind] {
         var kinds: [MunicipalityShareKind] = []
         if isVisited { kinds.append(.firstVisit) }

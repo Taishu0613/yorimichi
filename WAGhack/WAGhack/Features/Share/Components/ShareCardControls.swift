@@ -115,9 +115,12 @@ struct ShareCardPolygonControls: View {
 }
 
 /// 「箱」の行(1.8.0 (11))。見た目(アプリの色・白の線・黒の線)と大きさ(標準・小さい箱)を1つの見出しにまとめる。
+/// その下に、書体(ゴシック・明朝)と枠線(あり・なし)を小さなセグメントで横に並べる(1.8.0 (13)。行を増やしすぎないため)。
 struct ShareCardBoxControls: View {
     @Binding var boxStyle: ShareCardBoxStyle
     @Binding var boxSize: ShareCardBoxSize
+    @Binding var typeface: ShareCardTypeface
+    @Binding var border: ShareCardBorder
 
     var body: some View {
         ShareCardLabeledControl("箱") {
@@ -129,6 +132,32 @@ struct ShareCardBoxControls: View {
                 ForEach(ShareCardBoxSize.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            HStack(spacing: 12) {
+                ShareCardSmallSegment(title: "書体", selection: $typeface, options: ShareCardTypeface.allCases, label: \.title)
+                ShareCardSmallSegment(title: "枠線", selection: $border, options: ShareCardBorder.allCases, label: \.title)
+            }
+        }
+    }
+}
+
+/// 小さな見出しと小さなセグメントの組(箱の行の書体・枠線)。
+struct ShareCardSmallSegment<Value: Hashable & Identifiable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [Value]
+    let label: (Value) -> String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Pop.muted)
+                .accessibilityHidden(true)
+            Picker(title, selection: $selection) {
+                ForEach(options) { Text(label($0)).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
         }
     }
 }

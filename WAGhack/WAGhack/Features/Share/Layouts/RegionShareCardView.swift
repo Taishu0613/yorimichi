@@ -18,6 +18,7 @@ struct RegionShareCardView: View {
     private var backdrop: ShareMapBackdrop? { model.backdrop }
     private var photo: UIImage? { model.photo }
     private var boxStyle: ShareCardBoxStyle { model.effectiveBoxStyle }
+    private var typeface: ShareCardTypeface { model.effectiveTypeface }
     private var isStory: Bool { layout == .story }
 
     var body: some View {
@@ -182,10 +183,10 @@ struct RegionShareCardView: View {
                     percentage(size: isStory ? 34 : 26, style: boxStyle)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(content.visitedCount.formatted())
-                            .font(.system(size: isStory ? 16 : 13, weight: .black, design: .rounded))
+                            .font(typeface.number(size: isStory ? 16 : 13, weight: .black))
                             .foregroundStyle(boxStyle.primary())
                         Text("/ \(content.totalCount.formatted()) \(content.unit)")
-                            .font(.system(size: isStory ? 10 : 9, weight: .bold, design: .rounded))
+                            .font(typeface.label(size: isStory ? 10 : 9, weight: .bold))
                             .foregroundStyle(boxStyle.secondary())
                     }
                     .monospacedDigit()
@@ -204,14 +205,14 @@ struct RegionShareCardView: View {
     // MARK: - 部品
 
     private func heading(size: CGFloat, style: ShareCardBoxStyle) -> some View {
-        MarkerHeading(content.headline, size: size, marker: style.marker(), foreground: style.primary())
+        ShareCardHeading(content.headline, size: size, marker: style.marker(), foreground: style.primary())
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }
 
     private func dateLabel(size: CGFloat, style: ShareCardBoxStyle) -> some View {
         Text(content.dateText)
-            .font(.system(size: size, weight: .bold, design: .rounded))
+            .font(typeface.label(size: size, weight: .bold))
             .foregroundStyle(style.secondary())
             .lineLimit(1)
             .fixedSize()
@@ -249,13 +250,13 @@ struct RegionShareCardView: View {
 
     private func caption(_ text: String, style: ShareCardBoxStyle) -> some View {
         Text(text)
-            .font(.system(size: 13, weight: .heavy))
+            .font(typeface.body(size: 13, weight: .heavy))
             .foregroundStyle(style.secondary())
     }
 
     private func percentage(size: CGFloat, style: ShareCardBoxStyle) -> some View {
         Text(content.percentageText)
-            .font(.system(size: size, weight: .black, design: .rounded))
+            .font(typeface.number(size: size, weight: .black))
             .foregroundStyle(style.primary())
             .monospacedDigit()
             .lineLimit(1)
@@ -266,10 +267,10 @@ struct RegionShareCardView: View {
     private func count(size: CGFloat, style: ShareCardBoxStyle) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(content.visitedCount.formatted())
-                .font(.system(size: size, weight: .black, design: .rounded))
+                .font(typeface.number(size: size, weight: .black))
                 .foregroundStyle(style.primary())
             Text("/ \(content.totalCount.formatted()) \(content.unit)")
-                .font(.system(size: size * 0.7, weight: .bold, design: .rounded))
+                .font(typeface.number(size: size * 0.7, weight: .bold))
                 .foregroundStyle(style.secondary())
         }
         .monospacedDigit()
@@ -279,7 +280,7 @@ struct RegionShareCardView: View {
 
     private func nextGoal(size: CGFloat, style: ShareCardBoxStyle) -> some View {
         Text(content.nextGoalText)
-            .font(.system(size: size, weight: .heavy, design: .rounded))
+            .font(typeface.label(size: size, weight: .heavy))
             .foregroundStyle(style.secondary())
             .lineLimit(1)
             .minimumScaleFactor(0.7)

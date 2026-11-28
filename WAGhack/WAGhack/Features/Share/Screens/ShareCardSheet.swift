@@ -18,17 +18,19 @@ enum ShareCardSheetEntry {
 /// 1.8.0 (11)で、ボタンを増やさずに使いみちの順に並べ直した(上から)。
 /// 1. 背景: 写真を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
 /// 2. シェアする内容(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
-///    - 旅の写真: 街から開いたら「街 / 県」。街は文章(なし(初訪問)・みどころ・都市伝説・できること)を小さなチップで選ぶ。
+///    - 旅の写真: 街から開いたら「街 / 県」。街は文章(なし(初訪問)・みどころ・都市伝説・スポット)を小さなチップで選ぶ。
+///      スポットが複数あれば、載せるスポットをそのすぐ下のメニューで選ぶ。
 ///      初訪問のカードは、そのすぐ下の小さなセグメントで箱の中の情報(全国の踏破率・県内の踏破率・年月日)を選ぶ(1.8.0 (12))。
 ///      県は「〇〇県に来た！」(全国の都道府県を塗ったカード)。
 ///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
 ///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
 /// 3. 形(写真を敷いたときだけ): ポリゴンを大きく / 文章の横 / なし。ポリゴンがあるときだけ、右端の小さな切り替えで「県(日本)の中の位置」。
 /// 4. 箱(写真を敷いたときだけ): 見た目(アプリの色・白の線・黒の線)と大きさ(標準・小さい箱)。
+///    その下に小さなセグメントで書体(ゴシック・明朝)と枠線(あり・なし)(1.8.0 (13))。
 /// 5. 縦長 / 正方形(`ShareCardSheetScaffold`)。
 /// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
 /// 動かした位置は、内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す(そのカードのためのものなので)。
-/// 写真・箱の見た目・大きさ・ポリゴン・位置の見せ方は、内容を変えてもそのまま残す(見た目の4つは最後に選んだものを覚えておく)。
+/// 写真・箱の見た目・大きさ・書体・枠線・ポリゴン・位置の見せ方は、内容を変えてもそのまま残す(写真と位置のほかは最後に選んだものを覚えておく)。
 ///
 /// 何を描くか(内容・範囲・種類・塗り)は`ShareCardChoice`→`ShareCardSelection`、その中身の作り方は`ShareCardSubjectFactory`、
 /// 見た目は`ShareCardModel`にまとめ、この画面は選択肢の並びと読み込みのきっかけだけを持つ。
@@ -66,6 +68,8 @@ struct ShareCardSheet: View {
     @AppStorage(ShareCardBoxSize.storageKey) private var boxSize: ShareCardBoxSize = .defaultSize
     @AppStorage(ShareCardShapeMode.storageKey) private var shapeMode: ShareCardShapeMode = .defaultMode
     @AppStorage(ShareCardPolygonStyle.storageKey) private var polygonStyle: ShareCardPolygonStyle = .defaultStyle
+    @AppStorage(ShareCardTypeface.storageKey) private var typeface: ShareCardTypeface = .defaultTypeface
+    @AppStorage(ShareCardBorder.storageKey) private var border: ShareCardBorder = .defaultBorder
     /// 初訪問のカードの箱に載せる情報(全国の踏破率・県内の踏破率・年月日、1.8.0 (12))。
     @AppStorage(ShareCardInfoLine.storageKey) private var infoLine: ShareCardInfoLine = .defaultLine
     /// 今描いているカード。写真を敷いたカードのプレビューは、このカードを位置だけ差し替えて描く。
@@ -135,7 +139,7 @@ struct ShareCardSheet: View {
                     polygonStyle: $polygonStyle, shapeMode: $shapeMode,
                     locationTitle: selection.canShowLocation ? ShareCardShapeMode.location.title(isTown: selection.target == .town) : nil
                 )
-                ShareCardBoxControls(boxStyle: $boxStyle, boxSize: $boxSize)
+                ShareCardBoxControls(boxStyle: $boxStyle, boxSize: $boxSize, typeface: $typeface, border: $border)
             }
         }
         // 動かした位置はそのカードのためのもの。内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す。
@@ -166,7 +170,8 @@ struct ShareCardSheet: View {
         .task(id: RenderKey(
             selection: selection, size: size, isMapReady: isMapReady,
             hasBackdrop: backdropKey.flatMap(snapshotStore.backdrop(for:)) != nil,
-            photoID: photo.map(ObjectIdentifier.init), boxStyle: boxStyle, boxSize: boxSize, polygonStyle: polygonStyle,
+            photoID: photo.map(ObjectIdentifier.init), boxStyle: boxStyle, boxSize: boxSize, typeface: typeface, border: border,
+            polygonStyle: polygonStyle,
             position: isInteracting ? nil : position,
             usesLocation: usesLocation, hasLocationShape: locationShape != nil, infoLine: infoLine,
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
@@ -180,7 +185,8 @@ struct ShareCardSheet: View {
                 subject: subject, size: size, photo: photo,
                 // 写真があるときは本物の地図を使わない。
                 backdrop: photo == nil ? backdropKey.flatMap(snapshotStore.backdrop(for:)) : nil,
-                boxStyle: boxStyle, boxSize: boxSize, polygonStyle: polygonStyle, position: position, locationShape: locationShape
+                boxStyle: boxStyle, boxSize: boxSize, polygonStyle: polygonStyle, position: position, locationShape: locationShape,
+                typeface: typeface, border: border
             )
             self.model = model
             guard !isInteracting else { return }
@@ -328,6 +334,8 @@ struct ShareCardSheet: View {
         let photoID: ObjectIdentifier?
         let boxStyle: ShareCardBoxStyle
         let boxSize: ShareCardBoxSize
+        let typeface: ShareCardTypeface
+        let border: ShareCardBorder
         let polygonStyle: ShareCardPolygonStyle
         /// 指で動かしている間はnil(離したときに描き直す)。
         let position: ShareCardPosition?

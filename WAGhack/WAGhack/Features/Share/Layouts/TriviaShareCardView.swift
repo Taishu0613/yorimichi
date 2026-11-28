@@ -19,6 +19,7 @@ struct TriviaShareCardView: View {
     private var backdrop: ShareMapBackdrop? { model.backdrop }
     private var photo: UIImage? { model.photo }
     private var boxStyle: ShareCardBoxStyle { model.effectiveBoxStyle }
+    private var typeface: ShareCardTypeface { model.effectiveTypeface }
     private var isStory: Bool { layout == .story }
 
     /// 本文の文字の倍率。大きい順に試す。いちばん小さくても読める大きさ(縦長で約9pt)までにする。
@@ -52,10 +53,7 @@ struct TriviaShareCardView: View {
 
     private func storyLayout(textScale: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                pills
-                nameRow(nameSize: 32, style: .app, marker: Pop.yellow, foreground: Pop.ink)
-            }
+            nameRow(nameSize: 32, style: .app, marker: Pop.yellow, foreground: Pop.ink)
             mapCanvas(box: .triviaStory)
                 .popCard(shadow: Pop.theme.opacity(0.35), shadowOffset: 5)
             topicCard(fontSize: 14.5, headingSize: 20, iconSize: 32, textScale: textScale)
@@ -67,11 +65,8 @@ struct TriviaShareCardView: View {
     private func squareLayout(textScale: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    pills
-                    nameRow(nameSize: 24, style: .app, marker: Pop.yellow, foreground: Pop.ink)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                nameRow(nameSize: 24, style: .app, marker: Pop.yellow, foreground: Pop.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 mapCanvas(box: .triviaSquare)
                     .popCard(shadow: Pop.theme.opacity(0.35), shadowOffset: 3)
             }
@@ -138,21 +133,23 @@ struct TriviaShareCardView: View {
                 size: isStory ? 20 : 16,
                 boxStyle: boxStyle
             )
-            MarkerHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+            ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
             Text(content.municipalityName)
-                .font(.system(size: headingSize, weight: .black))
+                .font(typeface.heading(size: headingSize))
+                .tracking(typeface.headingTracking(size: headingSize))
                 .foregroundStyle(textColor)
             Spacer(minLength: 4)
-            Text(compactBadgeText)
-                .font(.system(size: headingSize * 0.68, weight: .heavy, design: .rounded))
+            Text(prefectureAndVisitText)
+                .font(typeface.label(size: headingSize * 0.68, weight: .heavy))
                 .foregroundStyle(boxStyle.secondary(isLegend ? Pop.onNight.opacity(0.7) : Pop.muted))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
     }
 
-    /// 小さい箱で名前の右に添える、都道府県と訪問の印(標準の箱の2つの札と同じ中身)。
-    private var compactBadgeText: String {
+    /// 都道府県と訪問の印。標準の箱は名前のすぐ上の行、小さい箱は名前の右に小さな字で書く
+    /// (1.8.0 (13)で札をやめ、目立たない字にした)。
+    private var prefectureAndVisitText: String {
         let visit = content.isVisited ? "訪問済み" : "まだ行ってない"
         return content.prefectureName.isEmpty ? visit : "\(content.prefectureName) · \(visit)"
     }
@@ -161,16 +158,14 @@ struct TriviaShareCardView: View {
 
     /// 写真の上に置く、都道府県・訪問の印と名前のパネル。名前の長さに合わせて幅を決め、写真をなるべく隠さない。
     private func namePanel(nameSize: CGFloat, padding: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: padding * 0.6) {
-            pills
-            nameRow(nameSize: nameSize, style: boxStyle, marker: boxStyle.marker(), foreground: boxStyle.primary())
-        }
-        .padding(padding)
+        nameRow(nameSize: nameSize, style: boxStyle, marker: boxStyle.marker(), foreground: boxStyle.primary())
+            .padding(padding)
         // すりガラスは画像に書き出せないため、ほぼ白の半透明にする(初訪問のパネルと同じ)。
         .shareCardBox(boxStyle, fill: Color.white.opacity(0.9), shadow: Pop.theme.opacity(0.35), shadowOffset: 3)
     }
 
-    /// 名前。形を添えるとき(「文章の横」の`ShareCardModel.besideShape`は中くらい、位置の`boxShape`は小さく)は名前の左に置く。
+    /// 名前と、そのすぐ上の行の都道府県・訪問の印。形を添えるとき(「文章の横」の`ShareCardModel.besideShape`は中くらい、
+    /// 位置の`boxShape`は小さく)は名前の左に置く。
     private func nameRow(nameSize: CGFloat, style: ShareCardBoxStyle, marker: Color, foreground: Color) -> some View {
         HStack(alignment: .center, spacing: 10) {
             if let shape = model.besideShape {
@@ -178,9 +173,12 @@ struct TriviaShareCardView: View {
             } else if let shape = model.boxShape {
                 ShareCardBoxShape(shape: shape, boxStyle: style, side: nameSize * 1.5)
             }
-            MarkerHeading(content.municipalityName, size: nameSize, marker: marker, foreground: foreground)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+            VStack(alignment: .leading, spacing: 0) {
+                ShareCardSubheading(text: prefectureAndVisitText, size: max(11, nameSize * 0.45), color: foreground)
+                ShareCardHeading(content.municipalityName, size: nameSize, marker: marker, foreground: foreground)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
         }
     }
 
@@ -189,28 +187,6 @@ struct TriviaShareCardView: View {
             map: map, visitedCodes: highlightedCodes, box: box, backdrop: backdrop, outlineWidth: 1,
             placeholderSystemImage: "mappin.and.ellipse"
         )
-    }
-
-    /// 都道府県と訪問の印。正方形の細い列で横に収まらなければ縦に積む(「まだ行って…」と切れないように)。
-    /// 白の線・黒の線では塗らずに箱と同じ色の字と線にする(`ShareCardPill`、1.8.0 (12))。
-    private var pills: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { pillItems }
-            VStack(alignment: .leading, spacing: 4) { pillItems }
-        }
-        .lineLimit(1)
-    }
-
-    @ViewBuilder
-    private var pillItems: some View {
-        if !content.prefectureName.isEmpty {
-            ShareCardPill(text: content.prefectureName, systemImage: "mappin", fill: Pop.themeSoft, boxStyle: boxStyle)
-        }
-        if content.isVisited {
-            ShareCardPill(text: "訪問済み", systemImage: "checkmark", fill: Pop.yellow, boxStyle: boxStyle)
-        } else {
-            ShareCardPill(text: "まだ行ってない", systemImage: "circle.dashed", fill: Color.white, boxStyle: boxStyle)
-        }
     }
 
     private var isLegend: Bool {
@@ -226,7 +202,7 @@ struct TriviaShareCardView: View {
         }
     }
 
-    /// 話題のカード。`textScale`は本文(と、この街でできることのスポット名)だけに掛ける。見出しは同じ大きさのまま。
+    /// 話題のカード。`textScale`は本文(スポットなら行うことと説明)だけに掛ける。見出しは同じ大きさのまま。
     private func topicCard(fontSize baseFontSize: CGFloat, headingSize: CGFloat, iconSize: CGFloat, textScale: CGFloat) -> some View {
         let fontSize = baseFontSize * textScale
         let textColor = boxStyle.primary(isLegend ? Pop.onNight : Pop.ink)
@@ -239,7 +215,7 @@ struct TriviaShareCardView: View {
                     size: iconSize,
                     boxStyle: boxStyle
                 )
-                MarkerHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+                ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
             }
             topicText(fontSize: fontSize, color: textColor, lineSpacingRatio: 0.3)
             legendNote(fontSize: baseFontSize * 0.8)
@@ -255,25 +231,27 @@ struct TriviaShareCardView: View {
         )
     }
 
-    /// みどころは黄色、この街でできることは図鑑の見出しと同じ水色。
+    /// みどころは黄色、スポットは図鑑の見出しと同じ水色。
     private var iconFill: Color {
         if case .spot = content.topic { return Pop.themeSoft }
         return Pop.yellow
     }
 
-    /// 話題の本文(この街でできることはスポット名と一言)。省略しない。
+    /// 話題の本文。省略しない。スポットは見出しがスポット名なので、本文は行うこと(太字)と説明(1.8.0 (13))。
     @ViewBuilder
     private func topicText(fontSize: CGFloat, color: Color, lineSpacingRatio: CGFloat) -> some View {
         switch content.topic {
         case .highlights(let text), .legend(let text):
             paragraph(text, fontSize: fontSize, color: color, lineSpacingRatio: lineSpacingRatio)
-        case .spot(let name, let line):
-            Text(name)
-                .font(.system(size: fontSize * 1.35, weight: .black))
-                .foregroundStyle(color)
-                .fixedSize(horizontal: false, vertical: true)
-            if !line.isEmpty {
-                paragraph(line, fontSize: fontSize * 1.1, color: color, lineSpacingRatio: lineSpacingRatio)
+        case .spot(_, let action, let detail):
+            if let action {
+                Text(action)
+                    .font(typeface.body(size: fontSize * 1.2, weight: .heavy))
+                    .foregroundStyle(color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let detail {
+                paragraph(detail, fontSize: fontSize * 1.05, color: color, lineSpacingRatio: lineSpacingRatio)
             }
         }
     }
@@ -283,7 +261,7 @@ struct TriviaShareCardView: View {
     private func legendNote(fontSize: CGFloat) -> some View {
         if isLegend {
             Text("※諸説あり")
-                .font(.system(size: fontSize, weight: .bold))
+                .font(typeface.body(size: fontSize, weight: .bold))
                 .foregroundStyle(boxStyle.secondary(Pop.onNight.opacity(0.7)))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -292,7 +270,7 @@ struct TriviaShareCardView: View {
     /// 本文。省略せず、行数を制限しない(箱が伸びる)。大きさは`textScale`で決める。
     private func paragraph(_ text: String, fontSize: CGFloat, color: Color, lineSpacingRatio: CGFloat) -> some View {
         Text(text)
-            .font(.system(size: fontSize, weight: .medium))
+            .font(typeface.body(size: fontSize, weight: .medium))
             .foregroundStyle(color)
             .lineSpacing(fontSize * lineSpacingRatio)
             .fixedSize(horizontal: false, vertical: true)

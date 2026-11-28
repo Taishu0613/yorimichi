@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// カードの中の箱(件数・話題・名前を載せる囲み)の見た目。
 ///
@@ -151,4 +152,109 @@ nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashabl
 
     static let storageKey = "shareCardShapeMode"
     static let defaultMode: ShareCardShapeMode = .location
+}
+
+/// 写真を敷いたカードの書体(1.8.0 (13))。シェア画面の「箱」の行の下の小さなセグメントで選び、最後に選んだものを覚えておく。
+///
+/// 明朝は、太い明朝を横に詰めた映画のタイトルのような見出しにする。外部の書体は同梱せず(使用許諾の問題を避けるため)、
+/// iOSに入っているヒラギノ明朝だけを使う。見出し(市区町村名・スポット名・大きな数字・アプリ名)だけを横に詰め、本文は詰めない。
+/// 写真が無いカードは(6)の見た目のまま、ゴシックで描く(`ShareCardModel.effectiveTypeface`)。値はUserDefaultsに残るので`rawValue`は変えない。
+nonisolated enum ShareCardTypeface: String, CaseIterable, Identifiable, Hashable {
+    /// アプリのふだんの書体(システムのゴシック)。(12)までの見た目。
+    case gothic
+    /// 太い明朝を横に詰めた見出しと、読みやすい明朝の本文。
+    case mincho
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .gothic: "ゴシック"
+        case .mincho: "明朝"
+        }
+    }
+
+    static let storageKey = "shareCardTypeface"
+    static let defaultTypeface: ShareCardTypeface = .gothic
+
+    /// 明朝の見出しを横に詰める倍率。0.8〜0.85倍の間で、詰めても字がつぶれない値にした。
+    static let condensedWidthRatio: CGFloat = 0.82
+    /// 明朝の見出しの字間(文字の大きさに対する割合)。横に詰めたうえで、さらに少し寄せる。
+    static let headingTrackingRatio: CGFloat = -0.04
+
+    /// 見出し(市区町村名・スポット名・アプリ名)。
+    func heading(size: CGFloat, weight: Font.Weight = .black) -> Font {
+        switch self {
+        case .gothic: .system(size: size, weight: weight)
+        case .mincho: Self.condensedMincho(size: size)
+        }
+    }
+
+    /// 大きな数字(踏破率・件数・年月日)。ゴシックは数字を丸ゴシックにする((12)まで同じ)。
+    func number(size: CGFloat, weight: Font.Weight) -> Font {
+        switch self {
+        case .gothic: .system(size: size, weight: weight, design: .rounded)
+        case .mincho: Self.condensedMincho(size: size)
+        }
+    }
+
+    /// 本文・小さな見出し。明朝でも横に詰めない(読みやすさを優先する)。中太(medium)以上ならW6、それ以外はW3。
+    /// 本文(medium)もW6にするのは、W3の白い細い字が写真の上で読みにくかったため。
+    func body(size: CGFloat, weight: Font.Weight) -> Font {
+        switch self {
+        case .gothic: .system(size: size, weight: weight)
+        case .mincho: .custom(Self.isBold(weight) ? "HiraMinProN-W6" : "HiraMinProN-W3", fixedSize: size)
+        }
+    }
+
+    /// 数字の混じった小さな1行(小さい箱の記録・日付の脇など)。ゴシックは丸ゴシック、明朝は本文と同じく詰めない。
+    func label(size: CGFloat, weight: Font.Weight) -> Font {
+        switch self {
+        case .gothic: .system(size: size, weight: weight, design: .rounded)
+        case .mincho: body(size: size, weight: weight)
+        }
+    }
+
+    /// 見出しの字間。ゴシックは詰めない。
+    func headingTracking(size: CGFloat) -> CGFloat {
+        self == .mincho ? size * Self.headingTrackingRatio : 0
+    }
+
+    private static func isBold(_ weight: Font.Weight) -> Bool {
+        [Font.Weight.medium, .semibold, .bold, .heavy, .black].contains(weight)
+    }
+
+    /// 横に詰めたヒラギノ明朝W6。字の形の行列で横だけを縮めるので、文字の幅(並べたときの幅)も縮む。
+    private static func condensedMincho(size: CGFloat) -> Font {
+        let descriptor = UIFontDescriptor(name: "HiraMinProN-W6", size: size)
+            .withMatrix(CGAffineTransform(scaleX: condensedWidthRatio, y: 1))
+        return Font(UIFont(descriptor: descriptor, size: size) as CTFont)
+    }
+}
+
+/// 写真を敷いたカードの箱の枠線(1.8.0 (13))。「なし」なら線を消す(アプリの色は塗りの箱のまま、白の線・黒の線は文字だけが写真の上に乗る)。
+///
+/// 写真が無いカードはいつも「あり」で描く(`ShareCardModel.effectiveBorder`)。値はUserDefaultsに残るので`rawValue`は変えない。
+nonisolated enum ShareCardBorder: String, CaseIterable, Identifiable, Hashable {
+    case shown
+    case hidden
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .shown: "あり"
+        case .hidden: "なし"
+        }
+    }
+
+    static let storageKey = "shareCardBorder"
+    static let defaultBorder: ShareCardBorder = .shown
+}
+
+extension EnvironmentValues {
+    /// カードを描くときの書体と枠線。`ShareCardCanvas`がカードの見た目(`ShareCardModel`)から入れ、箱・見出し・アプリ名が読む。
+    /// 箱(`shareCardBox`)は呼び出しが多いので、引数で配らずに環境で渡す(`.font`と同じ考え方)。
+    @Entry var shareCardTypeface: ShareCardTypeface = .defaultTypeface
+    @Entry var shareCardBorder: ShareCardBorder = .defaultBorder
 }

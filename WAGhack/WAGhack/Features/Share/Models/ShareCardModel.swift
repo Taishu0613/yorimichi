@@ -24,10 +24,17 @@ struct ShareCardModel {
     /// 「県の中の位置」「日本の中の位置」の形(`ShareCardSubjectFactory.locationShape`)。
     /// nilなら「形だけ」を選んだか、一回り大きな地図がまだ無い。
     var locationShape: ShareCardShape? = nil
+    /// 写真を敷いたときの書体と箱の枠線(1.8.0 (13))。写真が無いカードはゴシック・枠線ありで描く(`effectiveTypeface`・`effectiveBorder`)。
+    var typeface: ShareCardTypeface = .defaultTypeface
+    var border: ShareCardBorder = .defaultBorder
 
     /// 実際に描く箱の見た目。白の線・黒の線は写真を隠さないための選択肢なので、写真が無いときはアプリの色で描く
     /// (水玉の地や薄い地図の上に白い字・線を載せると読めないため。(6)では写真が無くても線の版になっていた)。
     var effectiveBoxStyle: ShareCardBoxStyle { photo == nil ? .app : boxStyle }
+
+    /// 実際に描く書体と枠線。写真が無いカードは(6)の見た目のまま(箱の見た目と同じく、写真を敷いたときだけ選べる)。
+    var effectiveTypeface: ShareCardTypeface { photo == nil ? .gothic : typeface }
+    var effectiveBorder: ShareCardBorder { photo == nil ? .shown : border }
 
     var summary: ShareCardSummary { subject.summary }
     /// 街のカード(初訪問・豆知識)で描くポリゴン。「県の中の位置」を選んでいれば県の形の中でその街を塗る。

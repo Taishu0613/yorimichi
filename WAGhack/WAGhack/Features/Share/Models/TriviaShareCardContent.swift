@@ -1,7 +1,7 @@
 import Foundation
 
-/// 豆知識のシェア用カードに載せるもの。市区町村の形と名前に、「みどころ」「怪奇・都市伝説」「この街でできること」の
-/// どれか1つを添える。「行った自慢」ではなく話のネタとして、旅をしていない人にも届くカードにする。
+/// 豆知識のシェア用カードに載せるもの。市区町村の形と名前に、「みどころ」「怪奇・都市伝説」「スポット」の
+/// どれか1つを添える(「この街でできること」は1.8.0 (13)でシェア画面では「スポット」と呼ぶことにした)。「行った自慢」ではなく話のネタとして、旅をしていない人にも届くカードにする。
 ///
 /// 訪問済みかどうかは「訪問済み / まだ行ってない」の印だけで示し、訪問日時や場所は載せない。
 struct TriviaShareCardContent: Equatable {
@@ -10,8 +10,9 @@ struct TriviaShareCardContent: Equatable {
         case highlights(String)
         /// 怪奇・都市伝説(マスタの「豆知識(歴史)」)。
         case legend(String)
-        /// この街でできること(みどころのマスタの1件)。
-        case spot(name: String, line: String)
+        /// スポット(みどころのマスタの1件)。箱の見出しはスポット名そのもの、本文は行うことと説明(1.8.0 (13))。
+        /// `action`・`detail`はマスタに無ければnil。
+        case spot(name: String, action: String?, detail: String?)
     }
 
     let municipalityName: String
@@ -19,11 +20,12 @@ struct TriviaShareCardContent: Equatable {
     let isVisited: Bool
     let topic: Topic
 
+    /// 箱の見出し。スポットは「この街でできること」ではなく、スポット名そのもの(1.8.0 (13))。
     var title: String {
         switch topic {
         case .highlights: "みどころ"
         case .legend: "怪奇・都市伝説"
-        case .spot: "この街でできること"
+        case .spot(let name, _, _): name
         }
     }
 
@@ -31,7 +33,7 @@ struct TriviaShareCardContent: Equatable {
     var shareText: String {
         let headline = switch topic {
         case .highlights, .legend: "\(municipalityName)の豆知識 #よりみち"
-        case .spot(let name, _): "\(municipalityName)でできること「\(name)」 #よりみち"
+        case .spot(let name, _, _): "\(municipalityName)のスポット「\(name)」 #よりみち"
         }
         return "\(headline)\n\(ShareCardContent.appStoreURL.absoluteString)"
     }
@@ -56,8 +58,8 @@ struct TriviaShareCardContent: Equatable {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// この街でできることの1件を、カードの話題にする。一言はおすすめの理由、無ければ行動の言葉。
+    /// スポットの1件を、カードの話題にする。行うことはマスタの行動の言葉(無ければ区分の言葉)、説明はおすすめの理由。
     static func spotTopic(_ spot: YorimichiSpot) -> Topic {
-        .spot(name: spot.name, line: spot.reason ?? spot.displayAction ?? "")
+        .spot(name: spot.name, action: spot.displayAction, detail: spot.reason)
     }
 }
