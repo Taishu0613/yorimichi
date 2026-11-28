@@ -7,7 +7,8 @@ import UIKit
 ///   (「県の中の位置」なら県の形の中でその街を塗る)、その下に記録の箱(標準・小さい箱)。
 ///   (11)からポリゴン「文章の横」なら名前の左に形を中くらいで添え、「なし」なら箱だけ。
 /// - 写真なし((6)の見た目): その市区町村の本物の地図を薄く敷き、形を塗って描く。地図が撮れないときは水玉の地に形だけを描く。
-/// 初めて訪れた日は、記録した直後(初訪問のお祝い)から開いたときだけ載せる(`FirstVisitShareCardContent.firstVisitDate`)。
+/// 箱の中の情報は全国の踏破率・県内の踏破率・年月日から選ぶ(`FirstVisitShareCardContent.info()`、1.8.0 (12))。
+/// 初めて訪れた日は、記録した直後(初訪問のお祝い)から開いたときだけ分かる(`FirstVisitShareCardContent.firstVisitDate`)。
 struct FirstVisitShareCardView: View {
     let content: FirstVisitShareCardContent
     let map: SilhouetteMap?
@@ -95,7 +96,7 @@ struct FirstVisitShareCardView: View {
         }
     }
 
-    /// 小さい箱: 名前の下に「初訪問 · 県 · 日付 · 全国の数」を小さな文字で1行にまとめる(情報は減らさない)。
+    /// 小さい箱: 名前の下に「県 · 選んだ情報」を小さな文字で1行にまとめる(標準の箱と同じ情報)。
     private var compactPanel: some View {
         ShareCardBesideShape(shape: model.besideShape, boxStyle: boxStyle, side: isStory ? 48 : 38) {
             compactPanelText
@@ -123,13 +124,12 @@ struct FirstVisitShareCardView: View {
         }
     }
 
+    /// 標準の箱。都道府県の札・名前・選んだ情報(`FirstVisitShareCardContent.infoLine`)。
+    /// 「初訪問」の札は載せない(1.8.0 (12)。初訪問のカードなので言わなくても分かる、との声から)。
     private func panel(nameSize: CGFloat, countSize: CGFloat, padding: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: padding * 0.5) {
-            HStack(spacing: 6) {
-                PopPill(text: "初訪問", systemImage: "sparkles", fill: Pop.yellow)
-                if !content.prefectureName.isEmpty {
-                    PopPill(text: content.prefectureName, systemImage: "mappin", fill: Pop.themeSoft)
-                }
+            if !content.prefectureName.isEmpty {
+                ShareCardPill(text: content.prefectureName, systemImage: "mappin", fill: Pop.themeSoft, boxStyle: boxStyle)
             }
             HStack(alignment: .center, spacing: 10) {
                 if let shape = model.besideShape {
@@ -141,26 +141,32 @@ struct FirstVisitShareCardView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
-            if let firstVisitDate = content.firstVisitDate {
-                Text("初めて訪れた日 \(FirstVisitShareCardContent.dateText(for: firstVisitDate))")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(boxStyle.secondary())
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
+            infoBlock(countSize: countSize)
+        }
+        .padding(padding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // 写真の上でも読めるよう、ほぼ白の半透明にする(すりガラスは画像に書き出せないため使わない)。
+        .shareCardBox(boxStyle, fill: Color.white.opacity(0.88), shadow: Pop.yellow.opacity(0.8), shadowOffset: 4)
+    }
+
+    /// 選んだ情報。数なら「〇〇で訪れた市区町村」と大きな数、日付なら大きな年月日(初めて訪れた日なら見出しを添える)。
+    @ViewBuilder
+    private func infoBlock(countSize: CGFloat) -> some View {
+        switch content.info() {
+        case .count(let scope, let count):
             VStack(alignment: .leading, spacing: 0) {
-                Text("全国で訪れた市区町村")
+                Text("\(scope)で訪れた市区町村")
                     .font(.system(size: 12, weight: .heavy))
                     .foregroundStyle(boxStyle.secondary())
+                    .lineLimit(1)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(content.visitedMunicipalityCount.formatted())
+                    Text(count.visited.formatted())
                         .font(.system(size: countSize, weight: .black, design: .rounded))
-                    Text("/ \(content.totalMunicipalityCount.formatted())")
+                    Text("/ \(count.total.formatted())")
                         .font(.system(size: countSize * 0.4, weight: .bold, design: .rounded))
                         .foregroundStyle(boxStyle.secondary())
                     Spacer(minLength: 4)
-                    Text(content.percentageText)
+                    Text(count.percentageText)
                         .font(.system(size: countSize * 0.5, weight: .black, design: .rounded))
                 }
                 .foregroundStyle(boxStyle.primary())
@@ -168,10 +174,20 @@ struct FirstVisitShareCardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             }
+        case .date(let text, let isFirstVisit):
+            VStack(alignment: .leading, spacing: 0) {
+                if isFirstVisit {
+                    Text("初めて訪れた日")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(boxStyle.secondary())
+                }
+                Text(text)
+                    .font(.system(size: countSize * 0.7, weight: .black, design: .rounded))
+                    .foregroundStyle(boxStyle.primary())
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
         }
-        .padding(padding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // 写真の上でも読めるよう、ほぼ白の半透明にする(すりガラスは画像に書き出せないため使わない)。
-        .shareCardBox(boxStyle, fill: Color.white.opacity(0.88), shadow: Pop.yellow.opacity(0.8), shadowOffset: 4)
     }
 }

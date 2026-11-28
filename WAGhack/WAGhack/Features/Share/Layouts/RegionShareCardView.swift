@@ -72,7 +72,7 @@ struct RegionShareCardView: View {
             }
             PopProgressBar(fraction: content.fraction, fill: boxStyle.progressFill, track: boxStyle.progressTrack)
             HStack(spacing: 10) {
-                PopPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow)
+                ShareCardPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow, boxStyle: boxStyle)
                 nextGoal(size: 12, style: boxStyle)
             }
         }
@@ -156,7 +156,7 @@ struct RegionShareCardView: View {
             }
             PopProgressBar(fraction: content.fraction, fill: boxStyle.progressFill, track: boxStyle.progressTrack)
             HStack(spacing: 8) {
-                PopPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow)
+                ShareCardPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow, boxStyle: boxStyle)
                 if isStory { nextGoal(size: 11, style: boxStyle) }
             }
         }

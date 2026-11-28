@@ -68,6 +68,19 @@ struct ShareCardChips<Value: Hashable & Identifiable>: View {
     }
 }
 
+/// 初訪問のカードの箱に載せる情報(全国の踏破率・県内の踏破率・年月日、1.8.0 (12))。文章のチップのすぐ下に置く、見出しの無い小さな1行。
+struct ShareCardInfoLinePicker: View {
+    @Binding var selection: ShareCardInfoLine
+
+    var body: some View {
+        Picker("箱の中の情報", selection: $selection) {
+            ForEach(ShareCardInfoLine.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+    }
+}
+
 /// 「形」の行(1.8.0 (11))。ポリゴンを大きく・文章の横・なしから選び、ポリゴンがあるときだけ右端の小さな切り替えで
 /// 「形だけ / 県(日本)の中の位置」を選ぶ。
 struct ShareCardPolygonControls: View {

@@ -19,6 +19,7 @@ enum ShareCardSheetEntry {
 /// 1. 背景: 写真を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
 /// 2. シェアする内容(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
 ///    - 旅の写真: 街から開いたら「街 / 県」。街は文章(なし(初訪問)・みどころ・都市伝説・できること)を小さなチップで選ぶ。
+///      初訪問のカードは、そのすぐ下の小さなセグメントで箱の中の情報(全国の踏破率・県内の踏破率・年月日)を選ぶ(1.8.0 (12))。
 ///      県は「〇〇県に来た！」(全国の都道府県を塗ったカード)。
 ///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
 ///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
@@ -65,6 +66,8 @@ struct ShareCardSheet: View {
     @AppStorage(ShareCardBoxSize.storageKey) private var boxSize: ShareCardBoxSize = .defaultSize
     @AppStorage(ShareCardShapeMode.storageKey) private var shapeMode: ShareCardShapeMode = .defaultMode
     @AppStorage(ShareCardPolygonStyle.storageKey) private var polygonStyle: ShareCardPolygonStyle = .defaultStyle
+    /// 初訪問のカードの箱に載せる情報(全国の踏破率・県内の踏破率・年月日、1.8.0 (12))。
+    @AppStorage(ShareCardInfoLine.storageKey) private var infoLine: ShareCardInfoLine = .defaultLine
     /// 今描いているカード。写真を敷いたカードのプレビューは、このカードを位置だけ差し替えて描く。
     @State private var model: ShareCardModel?
     @State private var rendered: RenderedShareCard?
@@ -165,10 +168,10 @@ struct ShareCardSheet: View {
             hasBackdrop: backdropKey.flatMap(snapshotStore.backdrop(for:)) != nil,
             photoID: photo.map(ObjectIdentifier.init), boxStyle: boxStyle, boxSize: boxSize, polygonStyle: polygonStyle,
             position: isInteracting ? nil : position,
-            usesLocation: usesLocation, hasLocationShape: locationShape != nil,
+            usesLocation: usesLocation, hasLocationShape: locationShape != nil, infoLine: infoLine,
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
         )) {
-            guard let subject = factory.subject(for: selection, summary: summary, hasPhoto: photo != nil) else {
+            guard let subject = factory.subject(for: selection, summary: summary, hasPhoto: photo != nil, infoLine: infoLine) else {
                 model = nil
                 rendered = nil
                 return
@@ -195,7 +198,7 @@ struct ShareCardSheet: View {
         case .region:
             "画像には塗った地図と件数だけが入ります。ピン・住所・訪れた日時、写真の位置情報は入りません。"
         case .town where selection.townKind == .firstVisit:
-            "画像には街の名前と形、記録した直後なら初めて訪れた日だけが入ります。訪れた場所や時刻、写真の位置情報は入りません。"
+            "画像には街の名前と形、選んだ踏破率か日付だけが入ります。訪れた場所や時刻、写真の位置情報は入りません。"
         case .town:
             "画像には街の名前と形、選んだ話題だけが入ります。訪れた日時や場所、写真の位置情報は入りません。"
         }
@@ -267,6 +270,10 @@ struct ShareCardSheet: View {
         if kinds.count > 1 {
             ShareCardChips(title: "文章", selection: $choice.townKind, options: kinds, label: \.textTitle)
         }
+        // 箱の中の情報は初訪問のカード(文章「なし」)だけにある。チップのすぐ下に小さく1行で置く(ボタンを増やしすぎないため)。
+        if choice.townKind == .firstVisit {
+            ShareCardInfoLinePicker(selection: $infoLine)
+        }
         if choice.townKind == .spots, townSubject.spots.count > 1 {
             ShareCardMenuPicker(
                 title: "載せるスポット", selection: $choice.spotIndex,
@@ -326,6 +333,7 @@ struct ShareCardSheet: View {
         let position: ShareCardPosition?
         let usesLocation: Bool
         let hasLocationShape: Bool
+        let infoLine: ShareCardInfoLine
         /// 初訪問・全国の都道府県のカードに載せる数。記録が増えたら描き直す。
         let visitedCount: Int
         let visitedPrefectureCount: Int

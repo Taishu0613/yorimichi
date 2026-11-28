@@ -24,6 +24,9 @@ struct FirstVisitCardPreview: View {
     /// シェア画面で最後に選んだ箱の見た目・形の見せ方に合わせる(シェア画面を開いたときと同じカードにするため)。
     @AppStorage(ShareCardBoxStyle.storageKey) private var boxStyle: ShareCardBoxStyle = .defaultStyle
     @AppStorage(ShareCardShapeMode.storageKey) private var shapeMode: ShareCardShapeMode = .defaultMode
+    @AppStorage(ShareCardInfoLine.storageKey) private var infoLine: ShareCardInfoLine = .defaultLine
+    /// 年月日に載せるシェアする日。描き直しの鍵(`RenderKey.content`)に入るので、開いた時に1度だけ決める。
+    @State private var shareDate = Date.now
 
     /// 写真はまだ無いので、その街の本物の地図を薄く敷き、下に記録の箱を載せる(シェア画面の写真なしの初訪問と同じ)。
     private static let size: ShareCardSize = .square
@@ -39,7 +42,9 @@ struct FirstVisitCardPreview: View {
         let summary = summaryStore.summary(municipalities: municipalities, savedPlaces: savedPlaces, visitedPrefectures: visitedPrefectures)
         let content = FirstVisitShareCardContent(
             municipalityName: subject.target.name, prefectureName: subject.target.prefectureName, progress: summary.progress,
-            firstVisitDate: subject.firstVisitDate
+            firstVisitDate: subject.firstVisitDate,
+            prefectureProgress: summary.prefectures.first { $0.code == String(subject.target.code.prefix(2)) }?.progress,
+            shareDate: shareDate, infoLine: infoLine
         )
         VStack(spacing: 10) {
             Button(action: openEditor) {

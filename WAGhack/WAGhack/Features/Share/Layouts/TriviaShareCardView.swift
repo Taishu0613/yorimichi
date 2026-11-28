@@ -131,11 +131,12 @@ struct TriviaShareCardView: View {
     /// 小さい箱の見出しの1行(話題・名前・都道府県と訪問の印)。
     private func compactHeading(headingSize: CGFloat, textColor: Color) -> some View {
         HStack(alignment: .center, spacing: 6) {
-            PopIconBadge(
+            ShareCardIconBadge(
                 systemImage: systemImage,
                 fill: isLegend ? Pop.legend : iconFill,
                 foreground: isLegend ? .white : Pop.inkOnAccent,
-                size: isStory ? 20 : 16
+                size: isStory ? 20 : 16,
+                boxStyle: boxStyle
             )
             MarkerHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
             Text(content.municipalityName)
@@ -191,6 +192,7 @@ struct TriviaShareCardView: View {
     }
 
     /// 都道府県と訪問の印。正方形の細い列で横に収まらなければ縦に積む(「まだ行って…」と切れないように)。
+    /// 白の線・黒の線では塗らずに箱と同じ色の字と線にする(`ShareCardPill`、1.8.0 (12))。
     private var pills: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) { pillItems }
@@ -202,12 +204,12 @@ struct TriviaShareCardView: View {
     @ViewBuilder
     private var pillItems: some View {
         if !content.prefectureName.isEmpty {
-            PopPill(text: content.prefectureName, systemImage: "mappin", fill: Pop.themeSoft)
+            ShareCardPill(text: content.prefectureName, systemImage: "mappin", fill: Pop.themeSoft, boxStyle: boxStyle)
         }
         if content.isVisited {
-            PopPill(text: "訪問済み", systemImage: "checkmark", fill: Pop.yellow)
+            ShareCardPill(text: "訪問済み", systemImage: "checkmark", fill: Pop.yellow, boxStyle: boxStyle)
         } else {
-            PopPill(text: "まだ行ってない", systemImage: "circle.dashed", fill: Color.white)
+            ShareCardPill(text: "まだ行ってない", systemImage: "circle.dashed", fill: Color.white, boxStyle: boxStyle)
         }
     }
 
@@ -230,11 +232,12 @@ struct TriviaShareCardView: View {
         let textColor = boxStyle.primary(isLegend ? Pop.onNight : Pop.ink)
         return VStack(alignment: .leading, spacing: baseFontSize * 0.7) {
             HStack(spacing: 8) {
-                PopIconBadge(
+                ShareCardIconBadge(
                     systemImage: systemImage,
                     fill: isLegend ? Pop.legend : iconFill,
                     foreground: isLegend ? .white : Pop.inkOnAccent,
-                    size: iconSize
+                    size: iconSize,
+                    boxStyle: boxStyle
                 )
                 MarkerHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
             }

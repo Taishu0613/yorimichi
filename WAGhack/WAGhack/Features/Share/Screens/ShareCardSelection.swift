@@ -132,10 +132,14 @@ struct ShareCardSubjectFactory {
     /// - この街: 写真があれば地図を待たずに描く。写真が無いときは形を読み込み終えてから描く(読み込めなければアイコンだけのカード)。
     /// - 全国: 地図を読み込めないとカードの主役が無くなるので、地図ができるまでは描かない(1.8.0 (1)と同じ)。
     /// - 都道府県・政令指定都市: 読み込みを終えたら、地図が無くても数字だけのカードを描く。
-    func subject(for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date = .now) -> ShareCardSubject? {
+    /// - Parameter infoLine: 初訪問のカードの箱に載せる情報(1.8.0 (12))。ほかのカードでは使わない。
+    func subject(
+        for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date = .now,
+        infoLine: ShareCardInfoLine = .defaultLine
+    ) -> ShareCardSubject? {
         switch selection.target {
         case .town:
-            return townSubject(for: selection, summary: summary, hasPhoto: hasPhoto)
+            return townSubject(for: selection, summary: summary, hasPhoto: hasPhoto, date: date, infoLine: infoLine)
         case .region(let scope):
             guard isMapReady(for: selection) else { return nil }
             switch scope {
@@ -157,7 +161,9 @@ struct ShareCardSubjectFactory {
         }
     }
 
-    private func townSubject(for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool) -> ShareCardSubject? {
+    private func townSubject(
+        for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date, infoLine: ShareCardInfoLine
+    ) -> ShareCardSubject? {
         // 入口は`canShare`のときだけ出すので、出せる種類が無いことは無い。万一のときは何も描かない。
         guard let townSubject, hasPhoto || isMapReady(for: selection), townSubject.availableKinds.contains(selection.townKind) else {
             return nil
@@ -166,9 +172,12 @@ struct ShareCardSubjectFactory {
         let map = townTarget.map(in: store)
         let highlightedCodes = map.map(townTarget.highlightedCodes(in:)) ?? []
         if selection.townKind == .firstVisit {
+            let prefectureCode = String(townTarget.code.prefix(2))
             let content = FirstVisitShareCardContent(
                 municipalityName: townTarget.name, prefectureName: townTarget.prefectureName, progress: summary.progress,
-                firstVisitDate: townSubject.firstVisitDate
+                firstVisitDate: townSubject.firstVisitDate,
+                prefectureProgress: summary.prefectures.first { $0.code == prefectureCode }?.progress,
+                shareDate: date, infoLine: infoLine
             )
             return .firstVisit(content, map: map, highlightedCodes: highlightedCodes)
         }

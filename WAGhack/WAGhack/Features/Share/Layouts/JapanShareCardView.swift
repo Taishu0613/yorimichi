@@ -59,7 +59,7 @@ struct JapanShareCardView: View {
                         statChips(fontSize: 14)
                     }
                 }
-                PopPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow)
+                ShareCardPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow, boxStyle: boxStyle)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +131,7 @@ struct JapanShareCardView: View {
                     VStack(alignment: .leading, spacing: 4) { statChips(fontSize: 12) }
                 }
             }
-            PopPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow)
+            ShareCardPill(text: content.achievementText, systemImage: "seal.fill", fill: Pop.yellow, boxStyle: boxStyle)
         }
         .padding(isStory ? 12 : 9)
         .frame(maxWidth: .infinity, alignment: .leading)

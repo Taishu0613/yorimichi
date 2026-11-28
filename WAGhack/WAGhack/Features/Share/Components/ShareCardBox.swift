@@ -179,3 +179,55 @@ struct ShareCardBesideShape<Content: View>: View {
         return ShareCardShapeView.frameSize(for: shape, side: side).width + max(6, side * 0.16)
     }
 }
+
+/// 箱の中の札(都道府県・訪問の印・達成の札、1.8.0 (12))。
+///
+/// アプリの色は`PopPill`(塗りと縁)のまま。白の線・黒の線は「写真の上で箱全体を1色にそろえたい」との声から、
+/// 塗りをやめて箱と同じ色の字と細い線にする(白い字の箱に水色の札だけが浮かないように)。
+struct ShareCardPill: View {
+    let text: String
+    let systemImage: String
+    let fill: Color
+    let boxStyle: ShareCardBoxStyle
+
+    var body: some View {
+        switch boxStyle {
+        case .app:
+            PopPill(text: text, systemImage: systemImage, fill: fill)
+        case .whiteLine, .blackLine:
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .accessibilityHidden(true)
+                Text(text)
+            }
+            .font(.caption.weight(.heavy))
+            .foregroundStyle(boxStyle.primary())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .overlay(Capsule().stroke(boxStyle.primary(), lineWidth: 1))
+        }
+    }
+}
+
+/// 豆知識の見出しの丸いアイコン。アプリの色は`PopIconBadge`のまま、線の版は札(`ShareCardPill`)と同じく塗らずに箱の色の線で描く。
+struct ShareCardIconBadge: View {
+    let systemImage: String
+    let fill: Color
+    let foreground: Color
+    let size: CGFloat
+    let boxStyle: ShareCardBoxStyle
+
+    var body: some View {
+        switch boxStyle {
+        case .app:
+            PopIconBadge(systemImage: systemImage, fill: fill, foreground: foreground, size: size)
+        case .whiteLine, .blackLine:
+            Image(systemName: systemImage)
+                .font(.system(size: size * 0.45, weight: .bold))
+                .foregroundStyle(boxStyle.primary())
+                .frame(width: size, height: size)
+                .overlay(Circle().stroke(boxStyle.primary(), lineWidth: 1))
+                .accessibilityHidden(true)
+        }
+    }
+}

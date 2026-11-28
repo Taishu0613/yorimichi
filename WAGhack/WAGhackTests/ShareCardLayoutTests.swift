@@ -58,18 +58,31 @@ struct ShareCardLayoutTests {
         #expect(ShareCardModel(subject: triviaCard, size: .story, locationShape: location).boxShape?.isLocation == true)
     }
 
-    @Test func 小さい箱の初訪問は記録を1行にまとめて減らさない() throws {
-        let date = try #require(Calendar(identifier: .gregorian).date(
-            from: DateComponents(timeZone: TimeZone(identifier: "Asia/Tokyo"), year: 2026, month: 11, day: 28, hour: 9)
-        ))
-        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
-        let content = FirstVisitShareCardContent(
-            municipalityName: "名古屋市", prefectureName: "愛知県", progress: ExplorationCount(visited: 124, total: 1_918), firstVisitDate: date
-        )
-        #expect(content.compactSummaryText(timeZone: tokyo) == "初訪問 · 愛知県 · 2026.11.28 · 全国 \(124.formatted())/\(1_918.formatted()) (\(content.percentageText))")
-        // 日付が分からないときは日付だけを省く。
-        let noDate = FirstVisitShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", progress: ExplorationCount(visited: 1, total: 2))
-        #expect(noDate.compactSummaryText(timeZone: tokyo) == "初訪問 · 愛知県 · 全国 1/2 (\(noDate.percentageText))")
+    @Test func 箱の中の情報は全国_県内_年月日から選ぶ() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let firstVisit = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 9)))
+        let shareDay = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 9)))
+        func content(_ line: ShareCardInfoLine, firstVisitDate: Date? = nil, prefecture: ExplorationCount? = ExplorationCount(visited: 12, total: 54)) -> FirstVisitShareCardContent {
+            FirstVisitShareCardContent(
+                municipalityName: "名古屋市", prefectureName: "愛知県", progress: ExplorationCount(visited: 124, total: 1_918),
+                firstVisitDate: firstVisitDate, prefectureProgress: prefecture, shareDate: shareDay, infoLine: line
+            )
+        }
+        let nationwide = content(.nationwide)
+        #expect(nationwide.compactSummaryText(calendar: calendar) == "愛知県 · 全国 \(124.formatted())/\(1_918.formatted()) (\(nationwide.percentageText))")
+        // 県内は県名が重なるので頭の県名を省く。「初訪問」は書かない。
+        let prefecture = content(.prefecture)
+        let aichi = ExplorationCount(visited: 12, total: 54).percentageText
+        #expect(prefecture.compactSummaryText(calendar: calendar) == "愛知県 12/54 (\(aichi))")
+        #expect(prefecture.info(calendar: calendar) == .count(scope: "愛知県", .init(ExplorationCount(visited: 12, total: 54))))
+        // 県内の数が分からなければ全国。
+        #expect(content(.prefecture, prefecture: nil).info(calendar: calendar) == nationwide.info(calendar: calendar))
+        // 年月日は初めて訪れた日が分かればその日、分からなければシェアする日。
+        #expect(content(.date, firstVisitDate: firstVisit).info(calendar: calendar) == .date(text: "2026年11月28日", isFirstVisit: true))
+        #expect(content(.date).info(calendar: calendar) == .date(text: "2026年11月29日", isFirstVisit: false))
+        #expect(content(.date).compactSummaryText(calendar: calendar) == "愛知県 · 2026年11月29日")
+        #expect(ShareCardInfoLine.defaultLine == .prefecture)
     }
 
     @Test func 位置を選んだときはどのカードにも位置の形を添える() {
