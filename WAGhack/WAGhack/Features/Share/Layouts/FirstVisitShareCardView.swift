@@ -5,6 +5,7 @@ import UIKit
 ///
 /// - 写真あり(1.8.0 (10)): 選んだ写真をカードいっぱいに(暗くせず)敷き、上にその街の形を大きく
 ///   (「県の中の位置」なら県の形の中でその街を塗る)、その下に記録の箱(標準・小さい箱)。
+///   (11)からポリゴン「文章の横」なら名前の左に形を中くらいで添え、「なし」なら箱だけ。
 /// - 写真なし((6)の見た目): その市区町村の本物の地図を薄く敷き、形を塗って描く。地図が撮れないときは水玉の地に形だけを描く。
 /// 初めて訪れた日は、記録した直後(初訪問のお祝い)から開いたときだけ載せる(`FirstVisitShareCardContent.firstVisitDate`)。
 struct FirstVisitShareCardView: View {
@@ -78,7 +79,7 @@ struct FirstVisitShareCardView: View {
     // MARK: - 写真あり(1.8.0 (10))
 
     private var photoLayout: some View {
-        ShareCardPhotoComposition(size: layout, adjustment: model.adjustment, spacing: isStory ? 12 : 8) {
+        ShareCardPhotoComposition(model: model, spacing: isStory ? 12 : 8) {
             ShareCardPhotoShape(shape: model.shape, boxStyle: boxStyle)
         } box: {
             switch model.boxSize {
@@ -96,6 +97,15 @@ struct FirstVisitShareCardView: View {
 
     /// 小さい箱: 名前の下に「初訪問 · 県 · 日付 · 全国の数」を小さな文字で1行にまとめる(情報は減らさない)。
     private var compactPanel: some View {
+        ShareCardBesideShape(shape: model.besideShape, boxStyle: boxStyle, side: isStory ? 48 : 38) {
+            compactPanelText
+        }
+        // 幅は中身に合わせる(記録の1行が読める大きさで収まる幅。カードの幅を超えるときだけ字を少し縮める)。
+        .padding(isStory ? 10 : 8)
+        .shareCardBox(boxStyle, fill: Color.white.opacity(0.88), shadow: Pop.yellow.opacity(0.8), cornerRadius: 12, shadowOffset: 3)
+    }
+
+    private var compactPanelText: some View {
         VStack(alignment: .leading, spacing: isStory ? 3 : 2) {
             MarkerHeading(content.municipalityName, size: isStory ? 24 : 19, marker: boxStyle.marker(), foreground: boxStyle.primary())
                 .lineLimit(1)
@@ -111,9 +121,6 @@ struct FirstVisitShareCardView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
         }
-        // 幅は中身に合わせる(記録の1行が読める大きさで収まる幅。カードの幅を超えるときだけ字を少し縮める)。
-        .padding(isStory ? 10 : 8)
-        .shareCardBox(boxStyle, fill: Color.white.opacity(0.88), shadow: Pop.yellow.opacity(0.8), cornerRadius: 12, shadowOffset: 3)
     }
 
     private func panel(nameSize: CGFloat, countSize: CGFloat, padding: CGFloat) -> some View {
@@ -125,7 +132,9 @@ struct FirstVisitShareCardView: View {
                 }
             }
             HStack(alignment: .center, spacing: 10) {
-                if let shape = model.boxShape {
+                if let shape = model.besideShape {
+                    ShareCardBoxShape(shape: shape, boxStyle: boxStyle, side: nameSize * 2.2)
+                } else if let shape = model.boxShape {
                     ShareCardBoxShape(shape: shape, boxStyle: boxStyle, side: nameSize * 1.5)
                 }
                 MarkerHeading(content.municipalityName, size: nameSize, marker: boxStyle.marker(), foreground: boxStyle.primary())

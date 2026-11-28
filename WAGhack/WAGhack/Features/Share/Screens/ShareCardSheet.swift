@@ -15,23 +15,24 @@ enum ShareCardSheetEntry {
 
 /// 地図・市区町村のカードをシェアする画面(1.8.0 (5)で地図のシェアと市区町村のシェアを1つにした)。
 ///
-/// - 範囲: 市区町村から開いたら「この街 / 愛知県 / 全国」、それ以外から開いたら「全国 / 都道府県 / 政令指定都市」。
-///   範囲を変えても、写真・箱の見た目・レイアウトはそのまま残す。
-/// - この街: 初訪問・みどころ・都市伝説・この街でできることをセグメントで切り替える。
-/// - 都道府県: 「県内の市区町村 / 全国の都道府県」を切り替える(1.8.0 (7))。
-/// - カード(1.8.0 (9)で(6)の見た目に戻した): 写真があれば全面に(暗くせず)敷き、上に大きな形、その下に箱。
-///   写真が無いときは(6)と同じ並び(水玉の地に、本物の地図を薄く敷いた地図の枠と箱)。
-/// - レイアウト: 標準・小さい箱(写真を敷いたときだけ選べる、1.8.0 (10))。最後に選んだものを覚えておく(`ShareCardBoxSize.storageKey`)。
-/// - 箱の見た目: アプリの色・白の線・黒の線(写真を敷いたときだけ選べる)。最後に選んだものを覚えておく(`ShareCardBoxStyle.storageKey`)。
-/// - 形の見せ方: 形だけ・県(日本)の中の位置。最後に選んだものを覚えておく(`ShareCardShapeMode.storageKey`)。
-/// - 位置を調整: 写真を敷いたとき、箱と形を指で動かす画面(`ShareCardPositionEditor`)を開く(1.8.0 (10)。(8)のステッカーを作り変えた)。
-///   調整はそのカードのためのものなので、カードの種類・範囲・レイアウトを変えたらレイアウトの位置に戻す。
+/// 1.8.0 (11)で、ボタンを増やさずに使いみちの順に並べ直した(上から)。
+/// 1. 背景: 写真を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
+/// 2. シェアする内容(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
+///    - 旅の写真: 街から開いたら「街 / 県」。街は文章(なし(初訪問)・みどころ・都市伝説・できること)を小さなチップで選ぶ。
+///      県は「〇〇県に来た！」(全国の都道府県を塗ったカード)。
+///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
+///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
+/// 3. 形(写真を敷いたときだけ): ポリゴンを大きく / 文章の横 / なし。ポリゴンがあるときだけ、右端の小さな切り替えで「県(日本)の中の位置」。
+/// 4. 箱(写真を敷いたときだけ): 見た目(アプリの色・白の線・黒の線)と大きさ(標準・小さい箱)。
+/// 5. 縦長 / 正方形(`ShareCardSheetScaffold`)。
+/// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
+/// 動かした位置は、内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す(そのカードのためのものなので)。
+/// 写真・箱の見た目・大きさ・ポリゴン・位置の見せ方は、内容を変えてもそのまま残す(見た目の4つは最後に選んだものを覚えておく)。
 ///
-/// 何を描くか(範囲・種類・塗り)は`ShareCardSelection`、その中身の作り方は`ShareCardSubjectFactory`、
+/// 何を描くか(内容・範囲・種類・塗り)は`ShareCardChoice`→`ShareCardSelection`、その中身の作り方は`ShareCardSubjectFactory`、
 /// 見た目は`ShareCardModel`にまとめ、この画面は選択肢の並びと読み込みのきっかけだけを持つ。
 /// 集計は開いた場所から受け取らず、この画面で訪問記録から求める。どこから開いても同じ候補・同じ数字になるようにするため
 /// (件数が変わらない限り`SavedPlacesStore`がキャッシュするので、範囲や形を変えても数え直さない)。
-/// プレビューと共有する画像はいつも同じもの(`ShareCardSheetScaffold`)。
 struct ShareCardSheet: View {
     let entry: ShareCardSheetEntry
     /// マップ画面から受け取る。渡されなければ環境のもの、それも無ければこの画面で作ったものを使う。
@@ -46,29 +47,14 @@ struct ShareCardSheet: View {
     /// 地図の下に敷く本物の地図。この画面を開いている間だけ持つ。
     @State private var snapshotStore = ShareMapSnapshotStore()
 
-    // MARK: 範囲
+    // MARK: 何を描くか
 
-    /// 市区町村から開いたときに「この街」を選んでいるか。
-    @State private var isTownSelected: Bool
-    @State private var regionKind: ShareScopeKind
-    /// 選んだ都道府県・政令指定都市。nilなら候補の先頭(制覇率が最も高いもの)を使う。
-    @State private var prefectureCode: String?
-    @State private var cityCode: String?
-    @State private var prefectureFocus: PrefectureShareFocus = .municipalities
-
-    // MARK: この街のカード
-
-    @State private var townKind: MunicipalityShareKind
-    @State private var spotIndex = 0
+    @State private var choice: ShareCardChoice
     @State private var isTownMapLoaded = false
-
-    // MARK: 地図のカード
-
-    @State private var fill: ShareCardFill = .municipalities
     /// 地図の読み込みを終えた範囲。読み込みに失敗した都道府県・政令指定都市も含む(地図なしのカードで描く)。
     @State private var loadedScopes: Set<ShareScope> = []
 
-    // MARK: どのカードにも共通
+    // MARK: 見た目
 
     @State private var size: ShareCardSize = .story
     @State private var photoItem: PhotosPickerItem?
@@ -78,34 +64,34 @@ struct ShareCardSheet: View {
     @AppStorage(ShareCardBoxStyle.storageKey) private var boxStyle: ShareCardBoxStyle = .defaultStyle
     @AppStorage(ShareCardBoxSize.storageKey) private var boxSize: ShareCardBoxSize = .defaultSize
     @AppStorage(ShareCardShapeMode.storageKey) private var shapeMode: ShareCardShapeMode = .defaultMode
-    /// 今描いているカード。「位置を調整」の画面は、このカードの上で箱と形を動かす。
+    @AppStorage(ShareCardPolygonStyle.storageKey) private var polygonStyle: ShareCardPolygonStyle = .defaultStyle
+    /// 今描いているカード。写真を敷いたカードのプレビューは、このカードを位置だけ差し替えて描く。
     @State private var model: ShareCardModel?
     @State private var rendered: RenderedShareCard?
 
-    // MARK: 位置を調整
+    // MARK: 位置
 
-    /// 箱と形のずれ。シェアする画像にも使う。
-    @State private var adjustment: ShareCardAdjustment = .none
-    @State private var isAdjustingPosition = false
+    /// まとまりの位置とポリゴンの大きさ(写真を敷いたカードだけ)。シェアする画像にも使う。
+    @State private var position: ShareCardPosition = .initial
+    /// プレビューの上で指を動かしている間。スクロールを止め、画像の書き出しは離すまで待つ。
+    @State private var isInteracting = false
 
     private let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "ShareCardSheet")
 
-    init(entry: ShareCardSheetEntry, silhouetteStore: SilhouetteMapStore? = nil) {
+    /// - Parameter initialPhoto: 初めから敷いておく写真。見本の画像(テスト)用で、ふだんはnil。
+    init(entry: ShareCardSheetEntry, silhouetteStore: SilhouetteMapStore? = nil, initialPhoto: UIImage? = nil) {
         self.entry = entry
         self.silhouetteStore = silhouetteStore
+        var choice = ShareCardChoice(purpose: ShareCardPurpose.initial(for: entry))
         switch entry {
         case .region(let scope):
-            _isTownSelected = State(initialValue: false)
-            _regionKind = State(initialValue: scope.kind)
-            if case .prefecture(let code) = scope { _prefectureCode = State(initialValue: code) }
-            if case .designatedCity(let code) = scope { _cityCode = State(initialValue: code) }
-            _townKind = State(initialValue: .highlights)
+            if scope != .japan { choice.regionScope = scope }
         case .town(let subject, let initialKind):
-            _isTownSelected = State(initialValue: true)
-            _regionKind = State(initialValue: .japan)
             // 入口は`canShare`のときだけ出すので、出せる種類が無いことは無い。万一のときは何も描かない。
-            _townKind = State(initialValue: subject.initialKind(preferred: initialKind) ?? .highlights)
+            choice.townKind = subject.initialKind(preferred: initialKind) ?? .highlights
         }
+        _choice = State(initialValue: choice)
+        _photo = State(initialValue: initialPhoto)
     }
 
     private var store: SilhouetteMapStore { silhouetteStore ?? environmentStore ?? fallbackStore }
@@ -132,46 +118,26 @@ struct ShareCardSheet: View {
             navigationTitle: navigationTitle,
             footnote: footnote(for: selection),
             rendered: rendered,
-            size: $size
+            size: $size,
+            isScrollDisabled: isInteracting
         ) {
-            scopeControls(candidates: candidates, summary: summary, target: selection.target)
-            if selection.target == .town {
-                townKindControls
-            }
-            // 塗りの単位を選べるのは全国と都道府県だけ。政令指定都市は区画がそのまま区になる。
-            if selection.target == .region(.japan) {
-                ShareCardSegmentedControl(title: "塗り", selection: $fill, options: ShareCardFill.allCases, label: \.title)
-            }
-            if case .region(.prefecture) = selection.target {
-                ShareCardSegmentedControl(
-                    title: "塗り", selection: $prefectureFocus, options: PrefectureShareFocus.allCases, label: \.title
-                )
-            }
+            ShareCardInteractivePreview(model: model, rendered: rendered, size: size, position: $position, isInteracting: $isInteracting)
+        } controls: {
             ShareCardPhotoControls(photoItem: $photoItem, photo: $photo, errorMessage: photoErrorMessage)
-            // レイアウト・箱の見た目・位置を選べるのは写真を敷いたときだけ。写真が無いカードは地図の枠と箱の並びが決まっていて、
+            purposeControls(candidates: candidates)
+            // 形・箱を選べるのは写真を敷いたときだけ。写真が無いカードは(6)の地図の枠と箱の並びが決まっていて、
             // 箱はアプリの色で描く(`ShareCardModel.effectiveBoxStyle`)。
             if photo != nil {
-                ShareCardSegmentedControl(title: "レイアウト", selection: $boxSize, options: ShareCardBoxSize.allCases, label: \.title)
-                ShareCardSegmentedControl(title: "箱の見た目", selection: $boxStyle, options: ShareCardBoxStyle.allCases, label: \.title)
-            }
-            if selection.canShowLocation {
-                let isTown = selection.target == .town
-                ShareCardSegmentedControl(
-                    title: "形の見せ方", selection: $shapeMode, options: ShareCardShapeMode.allCases, label: { $0.title(isTown: isTown) }
+                ShareCardPolygonControls(
+                    polygonStyle: $polygonStyle, shapeMode: $shapeMode,
+                    locationTitle: selection.canShowLocation ? ShareCardShapeMode.location.title(isTown: selection.target == .town) : nil
                 )
-            }
-            if photo != nil {
-                ShareCardPositionControls(adjustment: $adjustment) { isAdjustingPosition = true }
+                ShareCardBoxControls(boxStyle: $boxStyle, boxSize: $boxSize)
             }
         }
-        .sheet(isPresented: $isAdjustingPosition) {
-            if let model, model.photo != nil {
-                ShareCardPositionEditor(model: model, adjustment: $adjustment)
-            }
-        }
-        // 調整はそのカードのためのもの。カードの種類・範囲・レイアウトを変えたらレイアウトの位置に戻す。
-        .onChange(of: AdjustmentScope(selection: selection, boxSize: boxSize)) {
-            adjustment = .none
+        // 動かした位置はそのカードのためのもの。内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す。
+        .onChange(of: PositionScope(selection: selection, polygonStyle: polygonStyle)) {
+            position = .initial
         }
         .task(id: townSubject?.target) {
             guard let townTarget = townSubject?.target else { return }
@@ -193,10 +159,12 @@ struct ShareCardSheet: View {
         }
         .task(id: photoItem) { await loadPhoto() }
         // 地図の読み込みが終わったとき・本物の地図が届いたとき・選択肢や数を変えたときに描き直す。
+        // 指で動かしている間は位置を鍵に入れない(1コマごとに画像を書き出さないため。プレビューは`ShareCardInteractivePreview`が描く)。
         .task(id: RenderKey(
             selection: selection, size: size, isMapReady: isMapReady,
             hasBackdrop: backdropKey.flatMap(snapshotStore.backdrop(for:)) != nil,
-            photoID: photo.map(ObjectIdentifier.init), boxStyle: boxStyle, boxSize: boxSize, adjustment: adjustment,
+            photoID: photo.map(ObjectIdentifier.init), boxStyle: boxStyle, boxSize: boxSize, polygonStyle: polygonStyle,
+            position: isInteracting ? nil : position,
             usesLocation: usesLocation, hasLocationShape: locationShape != nil,
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
         )) {
@@ -209,9 +177,10 @@ struct ShareCardSheet: View {
                 subject: subject, size: size, photo: photo,
                 // 写真があるときは本物の地図を使わない。
                 backdrop: photo == nil ? backdropKey.flatMap(snapshotStore.backdrop(for:)) : nil,
-                boxStyle: boxStyle, boxSize: boxSize, adjustment: adjustment, locationShape: locationShape
+                boxStyle: boxStyle, boxSize: boxSize, polygonStyle: polygonStyle, position: position, locationShape: locationShape
             )
             self.model = model
+            guard !isInteracting else { return }
             rendered = ShareCardRenderer.render(model)
         }
     }
@@ -243,70 +212,86 @@ struct ShareCardSheet: View {
     }
 
     private func makeSelection(candidates: ShareScopeCandidates) -> ShareCardSelection {
-        let target: ShareCardTarget = townSubject != nil && isTownSelected ? .town : .region(selectedScope(in: candidates))
-        return ShareCardSelection(target: target, townKind: townKind, spotIndex: spotIndex, fill: fill, prefectureFocus: prefectureFocus)
-    }
-
-    private func selectedScope(in candidates: ShareScopeCandidates) -> ShareScope {
-        switch regionKind {
-        case .japan:
-            return .japan
-        case .prefecture:
-            guard let code = prefectureCode ?? candidates.prefectures.first?.code else { return .japan }
-            return .prefecture(code: code)
-        case .designatedCity:
-            guard let code = cityCode ?? candidates.designatedCities.first?.code else { return .japan }
-            return .designatedCity(code: code)
-        }
-    }
-
-    @ViewBuilder
-    private func scopeControls(candidates: ShareScopeCandidates, summary: ExplorationSummary, target: ShareCardTarget) -> some View {
-        if let townSubject {
-            townScopePicker(options: TownShareScopeOption.options(townCode: townSubject.target.code, prefectures: summary.prefectures), target: target)
-        } else {
-            ShareCardRegionScopeControls(candidates: candidates, kind: $regionKind, prefectureCode: $prefectureCode, cityCode: $cityCode)
-        }
-    }
-
-    /// 「この街 / 愛知県 / 全国」。1段だけ上と全国に切り替える(政令指定都市は政令指定都市の画面のメニューから)。
-    private func townScopePicker(options: [TownShareScopeOption], target: ShareCardTarget) -> some View {
-        let selection = Binding<ShareCardTarget>(
-            get: { target },
-            set: { newValue in
-                switch newValue {
-                case .town:
-                    isTownSelected = true
-                case .region(let scope):
-                    isTownSelected = false
-                    regionKind = scope.kind
-                    if case .prefecture(let code) = scope { prefectureCode = code }
-                }
-            }
+        choice.selection(
+            townPrefectureCode: townSubject.map { String($0.target.code.prefix(2)) },
+            prefectureCodes: candidates.prefectures.map(\.code),
+            designatedCityCodes: candidates.designatedCities.map(\.code)
         )
-        return ShareCardLabeledControl("範囲") {
-            Picker("範囲", selection: selection) {
-                ForEach(options) { Text($0.title).tag($0.target) }
-            }
-            .pickerStyle(.segmented)
+    }
+
+    // MARK: - シェアする内容
+
+    @ViewBuilder
+    private func purposeControls(candidates: ShareScopeCandidates) -> some View {
+        let purposes = ShareCardPurpose.available(
+            hasTown: townSubject != nil, hasPrefectures: !candidates.prefectures.isEmpty,
+            hasDesignatedCities: !candidates.designatedCities.isEmpty
+        )
+        // まだどこも訪れていないとき(全国しか無いとき)は、内容の選択を出さない。
+        if purposes.count > 1 {
+            ShareCardSegmentedControl(title: "シェアする内容", selection: $choice.purpose, options: purposes, label: \.title)
+        }
+        switch purposes.contains(choice.purpose) ? choice.purpose : .japanProgress {
+        case .trip:
+            tripControls(candidates: candidates)
+        case .prefectureProgress:
+            regionPicker(candidates: candidates, includesDesignatedCities: true)
+        case .japanProgress:
+            // 塗りの単位を選べるのは全国だけ。都道府県・政令指定都市は区画がそのまま市区町村・区になる。
+            ShareCardSegmentedControl(title: "塗り", selection: $choice.fill, options: ShareCardFill.allCases, label: \.title)
         }
     }
 
-    // MARK: - 選択肢
-
+    /// 旅の写真。街から開いたら「街 / 県」と、街の文章のチップ。それ以外から開いたら県を選ぶ1行。
     @ViewBuilder
-    private var townKindControls: some View {
+    private func tripControls(candidates: ShareScopeCandidates) -> some View {
         if let townSubject {
-            let kinds = townSubject.availableKinds
-            if kinds.count > 1 {
-                ShareCardSegmentedControl(title: "カード", selection: $townKind, options: kinds, label: \.title)
+            // 「街 / 県」は、どちらの名前が主役のカードになるかが分かるよう名前で出す(名前が無いときだけ「街」「県」)。
+            let names: [ShareTripPlace: String] = [.town: townSubject.target.name, .prefecture: townSubject.target.prefectureName]
+            ShareCardSegmentedControl(
+                title: "場所", selection: $choice.tripPlace, options: ShareTripPlace.allCases,
+                label: { names[$0].flatMap { $0.isEmpty ? nil : $0 } ?? $0.title }
+            )
+            if choice.tripPlace == .town {
+                townTextControls(townSubject)
             }
-            if townKind == .spots, townSubject.spots.count > 1 {
-                ShareCardMenuPicker(
-                    title: "載せるスポット", selection: $spotIndex,
-                    options: townSubject.spots.enumerated().map { ($0.offset, $0.element.name) }
-                )
-            }
+        } else {
+            regionPicker(candidates: candidates, includesDesignatedCities: false)
+        }
+    }
+
+    /// 街のカードの文章。「なし」は初訪問のカード(訪れた街だけ)。
+    @ViewBuilder
+    private func townTextControls(_ townSubject: MunicipalityShareSubject) -> some View {
+        let kinds = townSubject.availableKinds
+        if kinds.count > 1 {
+            ShareCardChips(title: "文章", selection: $choice.townKind, options: kinds, label: \.textTitle)
+        }
+        if choice.townKind == .spots, townSubject.spots.count > 1 {
+            ShareCardMenuPicker(
+                title: "載せるスポット", selection: $choice.spotIndex,
+                options: townSubject.spots.enumerated().map { ($0.offset, $0.element.name) }
+            )
+        }
+    }
+
+    /// 都道府県(県の制覇率なら政令指定都市も)を選ぶ1行。候補が無ければ出さない。
+    @ViewBuilder
+    private func regionPicker(candidates: ShareScopeCandidates, includesDesignatedCities: Bool) -> some View {
+        let prefectureCodes = candidates.prefectures.map(\.code)
+        let townPrefectureCode = townSubject.map { String($0.target.code.prefix(2)) }
+        let current: ShareScope? = includesDesignatedCities
+            ? choice.progressScope(
+                townPrefectureCode: townPrefectureCode, prefectureCodes: prefectureCodes,
+                designatedCityCodes: candidates.designatedCities.map(\.code)
+            )
+            : choice.tripPrefectureCode(townPrefectureCode: nil, prefectureCodes: prefectureCodes).map { .prefecture(code: $0) }
+        if let current {
+            ShareCardRegionPicker(
+                candidates: candidates,
+                selection: Binding(get: { current }, set: { choice.regionScope = $0 }),
+                includesDesignatedCities: includesDesignatedCities
+            )
         }
     }
 
@@ -323,9 +308,9 @@ struct ShareCardSheet: View {
         let usesLocation: Bool
     }
 
-    private struct AdjustmentScope: Equatable {
+    private struct PositionScope: Equatable {
         let selection: ShareCardSelection
-        let boxSize: ShareCardBoxSize
+        let polygonStyle: ShareCardPolygonStyle
     }
 
     private struct RenderKey: Hashable {
@@ -336,7 +321,9 @@ struct ShareCardSheet: View {
         let photoID: ObjectIdentifier?
         let boxStyle: ShareCardBoxStyle
         let boxSize: ShareCardBoxSize
-        let adjustment: ShareCardAdjustment
+        let polygonStyle: ShareCardPolygonStyle
+        /// 指で動かしている間はnil(離したときに描き直す)。
+        let position: ShareCardPosition?
         let usesLocation: Bool
         let hasLocationShape: Bool
         /// 初訪問・全国の都道府県のカードに載せる数。記録が増えたら描き直す。

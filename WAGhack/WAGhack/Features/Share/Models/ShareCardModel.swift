@@ -4,7 +4,8 @@ import UIKit
 ///
 /// シェア画面(`ShareCardSheet`)が選んだ状態から作り、`ShareCardCanvas`が描き、`ShareCardRenderer.render(_:)`が画像にする。
 /// 1.8.0 (9)で見た目を(6)の「箱」のカードに戻した。写真があれば全面に敷き(暗くしない)、上に大きな形(ポリゴン)、
-/// その下に箱を置く(1.8.0 (10)。箱の大きさは`boxSize`、指でずらした分は`adjustment`)。
+/// その下に箱を置く(1.8.0 (10)。箱の大きさは`boxSize`)。(11)からポリゴンは「大きく / 文章の横 / なし」(`polygonStyle`)、
+/// まとまりの位置はタップ・ドラッグで決める(`position`)。
 /// 写真が無いときは(6)と同じ水玉の地に、本物の地図を薄く敷いた地図の枠を描く。
 struct ShareCardModel {
     let subject: ShareCardSubject
@@ -16,8 +17,10 @@ struct ShareCardModel {
     var boxStyle: ShareCardBoxStyle = .defaultStyle
     /// 写真を敷いたときのレイアウト。写真が無いカードは並びが決まっているので使わない。
     var boxSize: ShareCardBoxSize = .defaultSize
-    /// 「位置を調整」でずらした箱と形。写真が無いカードでは使わない。
-    var adjustment: ShareCardAdjustment = .none
+    /// 写真を敷いたときのポリゴン。写真が無いカードは並びが決まっているので使わない。
+    var polygonStyle: ShareCardPolygonStyle = .defaultStyle
+    /// 写真を敷いたときの、まとまりの位置とポリゴンの大きさ。写真が無いカードでは使わない。
+    var position: ShareCardPosition = .initial
     /// 「県の中の位置」「日本の中の位置」の形(`ShareCardSubjectFactory.locationShape`)。
     /// nilなら「形だけ」を選んだか、一回り大きな地図がまだ無い。
     var locationShape: ShareCardShape? = nil
@@ -27,19 +30,37 @@ struct ShareCardModel {
     var effectiveBoxStyle: ShareCardBoxStyle { photo == nil ? .app : boxStyle }
 
     var summary: ShareCardSummary { subject.summary }
-    /// 写真を敷いた街のカード(初訪問・豆知識)で大きく描く形。「県の中の位置」を選んでいれば県の形の中でその街を塗る。
+    /// 街のカード(初訪問・豆知識)で描くポリゴン。「県の中の位置」を選んでいれば県の形の中でその街を塗る。
     var shape: ShareCardShape { locationShape ?? summary.shape }
 
-    /// 箱の中の名前に添える小さな形。nilなら添えない。
+    /// 写真を敷いて、ポリゴンを上に大きく描くか。
+    var showsLargePolygon: Bool { photo != nil && polygonStyle == .large }
+
+    /// 街のカードか(ポリゴンそのものが位置の形になる)。地図のカードはポリゴンがいつも塗った地図で、位置は見出しに小さく添える。
+    private var isTownCard: Bool {
+        switch subject {
+        case .firstVisit, .trivia: true
+        case .japan, .region: false
+        }
+    }
+
+    /// 箱の中の名前・見出しの左に中くらいで添えるポリゴン(写真あり・「文章の横」、1.8.0 (11))。nilなら添えない。
+    /// 街のカードは`shape`(位置を選べば県の中のその街)、地図のカードは塗った地図。
+    var besideShape: ShareCardShape? {
+        guard photo != nil, polygonStyle == .beside else { return nil }
+        return isTownCard ? shape : summary.shape
+    }
+
+    /// 見出しに小さく添える、一回り大きな範囲の中の位置。nilなら添えない。
     ///
-    /// 「位置」を選んだときだけ、一回り大きな範囲の中の位置を添える。ただし写真を敷いた街のカードは、
-    /// 1.8.0 (10)から上にその街の形(`shape`)を大きく描くので、名前には添えない(同じ形が2つ並ぶため)。
+    /// - 写真なし: 「位置」を選んだときだけ添える((6)の見た目)。
+    /// - 写真あり・大きく / 文章の横: 地図のカードは塗った地図をポリゴンにするので、位置は見出しの右に小さく添える。
+    ///   街のカードはポリゴンそのものが位置の形になるので添えない(同じ形が2つ並ぶため)。
+    /// - 写真あり・なし: 何も添えない。
     var boxShape: ShareCardShape? {
         guard photo != nil else { return locationShape }
-        switch subject {
-        case .firstVisit, .trivia: return nil
-        case .japan, .region: return locationShape
-        }
+        guard polygonStyle != .none, !isTownCard else { return nil }
+        return locationShape
     }
 }
 

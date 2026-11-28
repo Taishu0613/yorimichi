@@ -80,11 +80,9 @@ nonisolated enum ShareCardBoxStyle: String, CaseIterable, Identifiable, Hashable
     }
 }
 
-/// 写真を敷いたカードのレイアウト(1.8.0 (10))。シェア画面の「レイアウト」で選び、最後に選んだものを覚えておく。
+/// 写真を敷いたカードの箱の大きさ(1.8.0 (10)、(11)で「箱」の行に移した)。最後に選んだものを覚えておく。
 ///
-/// どちらも上に大きな形(ポリゴン)、その下に箱を置く。(9)の「プレビューのタップで箱を上・真ん中・下に動かす」は、
-/// 「位置を変えるよりレイアウトを変えたい」との声でやめた(細かく動かしたいときは「位置を調整」、`ShareCardAdjustment`)。
-/// 値はUserDefaultsに残るので`rawValue`は変えない。
+/// どこに寄せるかはプレビューのタップ・ドラッグで決める(`ShareCardPosition`)。値はUserDefaultsに残るので`rawValue`は変えない。
 nonisolated enum ShareCardBoxSize: String, CaseIterable, Identifiable, Hashable {
     /// (9)の箱を少し詰めたもの。載せる中身は(9)と同じ。
     case standard
@@ -105,7 +103,32 @@ nonisolated enum ShareCardBoxSize: String, CaseIterable, Identifiable, Hashable 
     static let defaultSize: ShareCardBoxSize = .standard
 }
 
-/// 形(ポリゴン)の見せ方(1.8.0 (8))。シェア画面の「形の見せ方」で選び、最後に選んだものを覚えておく。
+/// 写真を敷いたカードのポリゴン(1.8.0 (11))。シェア画面の「形」の行で選び、最後に選んだものを覚えておく。
+///
+/// 値はUserDefaultsに残るので`rawValue`は変えない。
+nonisolated enum ShareCardPolygonStyle: String, CaseIterable, Identifiable, Hashable {
+    /// 上に大きなポリゴン、その下に箱((10)までの並び)。ピンチで大きさを変えられる。
+    case large
+    /// 箱の中の名前・見出しの左に中くらいで添える。
+    case beside
+    /// 出さない(箱だけ)。
+    case none
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .large: "大きく"
+        case .beside: "文章の横"
+        case .none: "なし"
+        }
+    }
+
+    static let storageKey = "shareCardPolygonStyle"
+    static let defaultStyle: ShareCardPolygonStyle = .large
+}
+
+/// 形(ポリゴン)の見せ方(1.8.0 (8))。(11)から「形」の行の右端の小さな切り替えで選び、最後に選んだものを覚えておく。
 ///
 /// 「その街が何県のどこか分かるように」との声から。この街のカードでは県全体の形を薄く描いてその街を塗り、
 /// 都道府県・政令指定都市のカードでは日本全体を薄く描いてその県を塗る。全国のカードと「全国の都道府県」は

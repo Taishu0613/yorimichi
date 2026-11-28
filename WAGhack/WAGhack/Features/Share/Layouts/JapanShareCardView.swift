@@ -6,6 +6,7 @@ import UIKit
 /// 載せるのは塗った地図と件数だけ。ピン・座標・住所・訪問日時は載せない(`ShareCardContent`参照)。
 /// - 写真なし: 水玉の地に、本物の地図を薄く敷いた日本地図の枠と、件数の箱。
 /// - 写真あり: 写真をカードいっぱいに(暗くせず)敷き、上に塗った日本地図を大きく、その下に見出しと件数の箱(標準・小さい箱、1.8.0 (10))。
+///   ポリゴン「文章の横」なら見出しの左に日本地図を中くらいで添え、「なし」なら箱だけ(1.8.0 (11))。
 struct JapanShareCardView: View {
     let content: ShareCardContent
     let fill: ShareCardFill
@@ -100,9 +101,9 @@ struct JapanShareCardView: View {
 
     // MARK: - 写真あり(1.8.0 (10))
 
-    /// 上に塗った日本地図を大きく、その下に見出しと件数の箱。
+    /// 上に塗った日本地図を大きく(ポリゴン「大きく」のとき)、その下に見出しと件数の箱。
     private var photoLayout: some View {
-        ShareCardPhotoComposition(size: layout, adjustment: model.adjustment, spacing: isStory ? 12 : 8) {
+        ShareCardPhotoComposition(model: model, spacing: isStory ? 12 : 8) {
             photoMap
         } box: {
             switch model.boxSize {
@@ -115,10 +116,12 @@ struct JapanShareCardView: View {
     /// 標準: (9)の箱の中身のまま、余白と文字を少し詰める。
     private var standardBox: some View {
         VStack(alignment: .leading, spacing: isStory ? 8 : 5) {
-            HStack(alignment: .firstTextBaseline) {
-                boxHeading(size: isStory ? 22 : 18)
-                Spacer(minLength: 8)
-                dateLabel(size: isStory ? 12 : 10, style: boxStyle)
+            ShareCardBesideShape(shape: model.besideShape, boxStyle: boxStyle, side: isStory ? 64 : 44) {
+                HStack(alignment: .firstTextBaseline) {
+                    boxHeading(size: isStory ? 22 : 18)
+                    Spacer(minLength: 8)
+                    dateLabel(size: isStory ? 12 : 10, style: boxStyle)
+                }
             }
             municipalityCount(countSize: isStory ? 32 : 24)
             PopProgressBar(fraction: content.fraction, fill: boxStyle.progressFill, track: boxStyle.progressTrack)
@@ -138,37 +141,41 @@ struct JapanShareCardView: View {
     /// 小さい箱: 見出しと日付を1行に、大きな数の右に「/ 全体」と割合を縦に添え、細い棒と都道府県の数を小さく1行。
     /// 達成の札は載せない(都道府県の制覇率のカードと同じく「そこはいらない」との声)。
     private var compactBox: some View {
-        VStack(alignment: .leading, spacing: isStory ? 4 : 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                boxHeading(size: isStory ? 16 : 14)
-                Spacer(minLength: 6)
-                dateLabel(size: isStory ? 10 : 9, style: boxStyle)
-            }
-            HStack(alignment: .center, spacing: 8) {
-                Text(content.visitedMunicipalityCount.formatted())
-                    .font(.system(size: isStory ? 34 : 26, weight: .black, design: .rounded))
-                    .foregroundStyle(boxStyle.primary())
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("/ \(content.totalMunicipalityCount.formatted()) 市区町村")
-                        .font(.system(size: isStory ? 10 : 9, weight: .bold, design: .rounded))
-                        .foregroundStyle(boxStyle.secondary())
-                    Text(content.percentageText)
-                        .font(.system(size: isStory ? 16 : 13, weight: .black, design: .rounded))
-                        .foregroundStyle(boxStyle.primary())
+        let besideSide: CGFloat = isStory ? 48 : 38
+        let baseWidth: CGFloat = isStory ? 236 : 196
+        return ShareCardBesideShape(shape: model.besideShape, boxStyle: boxStyle, side: besideSide) {
+            VStack(alignment: .leading, spacing: isStory ? 4 : 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    boxHeading(size: isStory ? 16 : 14)
+                    Spacer(minLength: 6)
+                    dateLabel(size: isStory ? 10 : 9, style: boxStyle)
                 }
-                Spacer(minLength: 0)
+                HStack(alignment: .center, spacing: 8) {
+                    Text(content.visitedMunicipalityCount.formatted())
+                        .font(.system(size: isStory ? 34 : 26, weight: .black, design: .rounded))
+                        .foregroundStyle(boxStyle.primary())
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("/ \(content.totalMunicipalityCount.formatted()) 市区町村")
+                            .font(.system(size: isStory ? 10 : 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(boxStyle.secondary())
+                        Text(content.percentageText)
+                            .font(.system(size: isStory ? 16 : 13, weight: .black, design: .rounded))
+                            .foregroundStyle(boxStyle.primary())
+                    }
+                    Spacer(minLength: 0)
+                }
+                .monospacedDigit()
+                .lineLimit(1)
+                ShareCardThinProgressBar(fraction: content.fraction, style: boxStyle, height: isStory ? 5 : 4)
+                HStack(spacing: 10) {
+                    statChips(fontSize: isStory ? 10 : 9)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
-            .monospacedDigit()
-            .lineLimit(1)
-            ShareCardThinProgressBar(fraction: content.fraction, style: boxStyle, height: isStory ? 5 : 4)
-            HStack(spacing: 10) {
-                statChips(fontSize: isStory ? 10 : 9)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
         }
         .padding(isStory ? 10 : 8)
-        .frame(width: isStory ? 236 : 196)
+        .frame(width: baseWidth + ShareCardBesideShape<EmptyView>.extraWidth(shape: model.besideShape, side: besideSide))
         .shareCardBox(boxStyle, fill: Color.white.opacity(0.9), shadow: Pop.yellow.opacity(0.8), cornerRadius: 12, shadowOffset: 3)
     }
 

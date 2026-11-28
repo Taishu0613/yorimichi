@@ -1,15 +1,15 @@
 import CoreGraphics
 import Foundation
 import Testing
+import SwiftData
+import SwiftUI
 import UIKit
 @testable import WAGhack
 
-/// 1.8.0 (10)のカード(上に大きな形・下に箱、標準と小さい箱)の見本の画像を書き出す。ふだんのテストでは動かさない。
+/// 1.8.0 (11)のカード(旅の写真・県の制覇率・全国の制覇率 × ポリゴン3種 × 寄せる位置)と、シェア画面全体の見本の画像を書き出す。
+/// ふだんのテストでは動かさない。
 ///
 /// `TEST_RUNNER_SHARE_CARD_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/ShareCardSampleRenderer ...`
-/// 名古屋市(初訪問・みどころ・都市伝説・できること)・愛知県(県内の市区町村・全国の都道府県)・全国を、
-/// 写真あり(標準・小さい箱 × 白の線、愛知県と名古屋市の初訪問はアプリの色・黒の線も)と写真なし(アプリの色)を縦長に描く。
-/// 正方形(白の線の標準・小さい箱)・「形だけ」・日付の無い初訪問・とても長いみどころ・位置を調整した例は一部だけ。
 /// 写真はアプリと同じくWikipediaの名古屋城の写真(`WikipediaImageService.spotPhoto`)を使う。取れなければ`SHARE_CARD_SAMPLE_PHOTO`、
 /// それも無ければ空と海を描いた架空の写真。
 @MainActor
@@ -21,6 +21,16 @@ struct ShareCardSampleRenderer {
         let snapshotID: String
         let subject: ShareCardSubject
         let selection: ShareCardSelection
+    }
+
+    /// 1枚の見本の見た目(ポリゴン・位置・箱)。
+    private struct Variant {
+        let polygon: ShareCardPolygonStyle
+        let placement: ShareCardPlacement
+        var boxSize: ShareCardBoxSize = .standard
+        var boxStyle: ShareCardBoxStyle = .whiteLine
+
+        var name: String { "\(polygon.rawValue)-\(placement.rawValue)-\(boxSize.rawValue)-\(boxStyle.rawValue)" }
     }
 
     @Test(.enabled(if: outputDirectory != nil))
@@ -85,39 +95,56 @@ struct ShareCardSampleRenderer {
         let factory = ShareCardSubjectFactory(store: store, townSubject: townSubject, loadedScopes: [], isTownMapLoaded: true)
         let firstVisitDate = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 12))
 
-        func firstVisit(date: Date?) -> ShareCardSubject {
-            .firstVisit(
-                FirstVisitShareCardContent(
-                    municipalityName: "名古屋市", prefectureName: "愛知県", progress: ExplorationCount(visited: 124, total: 1_918),
-                    firstVisitDate: date
-                ),
-                map: nagoyaMap, highlightedCodes: nagoyaCodes
-            )
-        }
         let town = selection(.town)
         let samples: [Sample] = [
-            Sample(name: "nagoya-first-visit", snapshotID: nagoya.snapshotID, subject: firstVisit(date: firstVisitDate), selection: town),
-            Sample(name: "nagoya-highlights", snapshotID: nagoya.snapshotID, subject: .trivia(Self.trivia(.highlights(Self.highlights)), map: nagoyaMap, highlightedCodes: nagoyaCodes), selection: town),
-            Sample(name: "nagoya-legend", snapshotID: nagoya.snapshotID, subject: .trivia(Self.trivia(.legend(Self.legend)), map: nagoyaMap, highlightedCodes: nagoyaCodes), selection: town),
-            Sample(name: "nagoya-spots", snapshotID: nagoya.snapshotID, subject: .trivia(
-                Self.trivia(.spot(name: "名古屋城", line: "金の鯱がのる天守と、復元された本丸御殿の豪華なふすま絵を見られる。")),
-                map: nagoyaMap, highlightedCodes: nagoyaCodes
-            ), selection: town),
             Sample(
-                name: "aichi", snapshotID: "prefecture-23",
-                subject: .region(RegionShareCardContent(prefecture: aichiOnly, date: .now), map: store.sharePrefectureMaps["23"]),
-                selection: selection(.region(.prefecture(code: "23")))
+                name: "trip-nagoya-first-visit", snapshotID: nagoya.snapshotID,
+                subject: .firstVisit(
+                    FirstVisitShareCardContent(
+                        municipalityName: "名古屋市", prefectureName: "愛知県", progress: ExplorationCount(visited: 124, total: 1_918),
+                        firstVisitDate: firstVisitDate
+                    ),
+                    map: nagoyaMap, highlightedCodes: nagoyaCodes
+                ),
+                selection: town
             ),
             Sample(
-                name: "aichi-nationwide", snapshotID: "japan",
+                name: "trip-nagoya-highlights", snapshotID: nagoya.snapshotID,
+                subject: .trivia(Self.trivia(.highlights(Self.highlights)), map: nagoyaMap, highlightedCodes: nagoyaCodes), selection: town
+            ),
+            Sample(
+                name: "trip-aichi", snapshotID: "japan",
                 subject: .region(RegionShareCardContent(nationwide: aichi, summary: summary, date: .now), map: maps.prefectureMap),
                 selection: selection(.region(.prefecture(code: "23")), focus: .nationwide)
             ),
             Sample(
-                name: "japan", snapshotID: "japan",
+                name: "progress-aichi", snapshotID: "prefecture-23",
+                subject: .region(RegionShareCardContent(prefecture: aichiOnly, date: .now), map: store.sharePrefectureMaps["23"]),
+                selection: selection(.region(.prefecture(code: "23")))
+            ),
+            Sample(
+                name: "progress-japan", snapshotID: "japan",
                 subject: .japan(ShareCardContent(summary: summary, date: .now), fill: .municipalities, maps: maps),
                 selection: selection(.region(.japan))
             ),
+        ]
+
+        // 縦長: ポリゴン3種を下に寄せたもの、寄せる位置を変えたもの(小さい箱・箱の見た目も混ぜる)。
+        let storyVariants: [Variant] = [
+            Variant(polygon: .large, placement: .bottom),
+            Variant(polygon: .beside, placement: .bottom),
+            Variant(polygon: .none, placement: .bottom),
+            Variant(polygon: .large, placement: .bottomLeading, boxSize: .compact),
+            Variant(polygon: .beside, placement: .top, boxStyle: .app),
+            Variant(polygon: .none, placement: .center, boxSize: .compact, boxStyle: .blackLine),
+            Variant(polygon: .large, placement: .bottomTrailing, boxSize: .compact),
+            Variant(polygon: .beside, placement: .topLeading, boxSize: .compact),
+        ]
+        // 正方形は一部だけ。
+        let squareVariants: [Variant] = [
+            Variant(polygon: .large, placement: .bottom),
+            Variant(polygon: .beside, placement: .center),
+            Variant(polygon: .large, placement: .bottomLeading, boxSize: .compact),
         ]
 
         let snapshots = ShareMapSnapshotStore()
@@ -126,85 +153,88 @@ struct ShareCardSampleRenderer {
             #expect(sample.selection.canShowLocation == (locationShape != nil))
             for size in ShareCardSize.allCases {
                 let output = size == .story ? directory : squareDirectory
+                var model = ShareCardModel(subject: sample.subject, size: size, photo: photo, locationShape: locationShape)
+                for variant in size == .story ? storyVariants : squareVariants {
+                    model.polygonStyle = variant.polygon
+                    model.position = ShareCardPosition(placement: variant.placement)
+                    model.boxSize = variant.boxSize
+                    model.boxStyle = variant.boxStyle
+                    try write(model, name: "\(sample.name)-photo-\(variant.name)", in: output)
+                }
+                guard size == .story else { continue }
+                // 写真なし: (6)と同じ並び(アプリの色で描く)。
                 let key = ShareMapSnapshotStore.Key(id: sample.snapshotID, box: ShareCardMapBox.box(for: sample.subject.mapBoxKind, size: size))
                 if let map = sample.subject.mapForSnapshot {
                     await snapshots.loadBackdropIfNeeded(for: key, map: map)
                 }
-                var model = ShareCardModel(subject: sample.subject, size: size, locationShape: locationShape)
-                // 写真あり: 白の線を中心に。縦長の愛知県と初訪問だけ、アプリの色・黒の線も。
-                let showsAllStyles = size == .story && ["aichi", "nagoya-first-visit"].contains(sample.name)
-                let styles: [ShareCardBoxStyle] = showsAllStyles ? ShareCardBoxStyle.allCases : [.whiteLine]
-                model.photo = photo
-                for style in styles {
-                    model.boxStyle = style
-                    for boxSize in ShareCardBoxSize.allCases {
-                        model.boxSize = boxSize
-                        try write(model, name: "\(sample.name)-photo-\(style.rawValue)-\(boxSize.rawValue)", in: output)
-                    }
-                }
-                guard size == .story else { continue }
-                // 写真なし: (6)と同じ並び(アプリの色で描く)。
-                model.photo = nil
-                model.boxStyle = .app
-                model.boxSize = .standard
-                model.backdrop = snapshots.backdrop(for: key)
-                try write(model, name: "\(sample.name)-map", in: output)
-                // 「形だけ」(その範囲だけの形)と比べる1枚。
-                if locationShape != nil {
-                    var shapeOnly = ShareCardModel(subject: sample.subject, size: size, photo: photo, boxStyle: .whiteLine)
-                    shapeOnly.boxSize = .compact
-                    try write(shapeOnly, name: "\(sample.name)-photo-whiteLine-compact-shapeOnly", in: output)
-                }
+                var plain = ShareCardModel(subject: sample.subject, size: size, locationShape: locationShape)
+                plain.backdrop = snapshots.backdrop(for: key)
+                try write(plain, name: "\(sample.name)-map", in: output)
             }
         }
 
-        // 初めて訪れた日が分からない(図鑑から開いた)初訪問。
-        var noDate = ShareCardModel(subject: firstVisit(date: nil), size: .story, photo: photo, boxStyle: .whiteLine, locationShape: factory.locationShape(for: town))
-        for boxSize in ShareCardBoxSize.allCases {
-            noDate.boxSize = boxSize
-            try write(noDate, name: "nagoya-first-visit-nodate-photo-whiteLine-\(boxSize.rawValue)", in: directory)
-        }
+        // 指で動かした例(ドラッグで少し上へずらし、ピンチでポリゴンを大きく)。
+        let draggedDirectory = directory.appendingPathComponent("dragged")
+        try FileManager.default.createDirectory(at: draggedDirectory, withIntermediateDirectories: true)
+        var dragged = ShareCardModel(
+            subject: samples[1].subject, size: .story, photo: photo, boxStyle: .whiteLine, boxSize: .compact,
+            locationShape: factory.locationShape(for: town)
+        )
+        dragged.position = ShareCardPosition(placement: .bottom, offset: CGSize(width: 0, height: -110), polygonScale: 1.2)
+        try write(dragged, name: "trip-nagoya-highlights-dragged-up-scale1.2", in: draggedDirectory)
+        dragged.position = ShareCardPosition(placement: .center, offset: .zero, polygonScale: 0.6)
+        try write(dragged, name: "trip-nagoya-highlights-center-scale0.6", in: draggedDirectory)
 
-        // とても長いみどころ(箱が伸び、収まらない分だけ本文の文字を小さくして全文を入れる)。
-        let longHighlights = ShareCardSubject.trivia(Self.trivia(.highlights(Self.highlights + Self.highlights)), map: nagoyaMap, highlightedCodes: nagoyaCodes)
-        for size in ShareCardSize.allCases {
-            for boxSize in ShareCardBoxSize.allCases {
-                var long = ShareCardModel(subject: longHighlights, size: size, photo: photo, boxStyle: .whiteLine, locationShape: factory.locationShape(for: town))
-                long.boxSize = boxSize
-                try write(long, name: "nagoya-highlights-long-photo-whiteLine-\(boxSize.rawValue)", in: size == .story ? directory : squareDirectory)
+        try await writeSheetSnapshots(townSubject: townSubject, photo: photo, store: store, in: directory)
+    }
+
+    /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。`ImageRenderer`ではセグメントやメニューが描けないので、
+    /// 窓に載せて`drawHierarchy`で撮る。訪問記録は架空のもの(愛知県の2市区と東京都の1区)をメモリ上のデータベースに入れる。
+    private func writeSheetSnapshots(
+        townSubject: MunicipalityShareSubject, photo: UIImage, store: SilhouetteMapStore, in directory: URL
+    ) async throws {
+        let container = try ModelContainer(
+            for: SavedPlace.self, Municipality.self, VisitedPrefecture.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let rows = [("23101", "愛知県", "名古屋市千種区", "23"), ("23202", "愛知県", "岡崎市", "23"), ("23203", "愛知県", "一宮市", "23"), ("13101", "東京都", "千代田区", "13")]
+        for (code, prefecture, name, prefectureCode) in rows {
+            let municipality = Municipality(
+                code: code, prefectureName: prefecture, municipalityName: name, prefectureKana: "", municipalityKana: "",
+                isPrefecture: false, prefectureCode: prefectureCode, historyTrivia: "", famousThingsTrivia: ""
+            )
+            context.insert(municipality)
+            if code != "23203" {
+                context.insert(SavedPlace(address: name, latitude: 35, longitude: 137, municipality: municipality))
             }
         }
+        try context.save()
 
-        // 「位置を調整」した例(指で動かした後の想定)。
-        let adjustedDirectory = directory.appendingPathComponent("adjusted")
-        try FileManager.default.createDirectory(at: adjustedDirectory, withIntermediateDirectories: true)
-        let aichiSample = try #require(samples.first { $0.name == "aichi" })
-        var adjusted = ShareCardModel(
-            subject: aichiSample.subject, size: .story, photo: photo, boxStyle: .whiteLine,
-            locationShape: factory.locationShape(for: aichiSample.selection)
-        )
-        adjusted.boxSize = .compact
-        // 形を少し大きくして上へ、箱を左へ寄せる(アプリ名は右下のまま)。
-        adjusted.adjustment = ShareCardAdjustment(
-            box: ShareCardElementPlacement(unitOffset: CGSize(width: -0.14, height: 0.02), scale: 0.95),
-            shape: ShareCardElementPlacement(unitOffset: CGSize(width: 0, height: -0.04), scale: 1.12)
-        )
-        try write(adjusted, name: "aichi-photo-whiteLine-compact-moved-left", in: adjustedDirectory)
-        // 箱を右下の角まで下げる(アプリ名は右上へ逃げる)。
-        adjusted.adjustment = ShareCardAdjustment(
-            box: ShareCardElementPlacement(unitOffset: CGSize(width: 0.1, height: 0.13), scale: 1),
-            shape: ShareCardElementPlacement(unitOffset: CGSize(width: 0, height: 0.06), scale: 1.05)
-        )
-        try write(adjusted, name: "aichi-photo-whiteLine-compact-moved-down", in: adjustedDirectory)
-        var adjustedTown = ShareCardModel(
-            subject: samples[1].subject, size: .story, photo: photo, boxStyle: .whiteLine, locationShape: factory.locationShape(for: town)
-        )
-        adjustedTown.boxSize = .compact
-        adjustedTown.adjustment = ShareCardAdjustment(
-            box: ShareCardElementPlacement(unitOffset: CGSize(width: 0, height: -0.42), scale: 1),
-            shape: ShareCardElementPlacement(unitOffset: CGSize(width: 0, height: 0.18), scale: 0.8)
-        )
-        try write(adjustedTown, name: "nagoya-highlights-photo-whiteLine-compact-box-on-top", in: adjustedDirectory)
+        let entries: [(String, ShareCardSheetEntry)] = [
+            ("sheet-trip-town", .town(townSubject, initialKind: .highlights)),
+            ("sheet-prefecture-progress", .region(.prefecture(code: "23"))),
+        ]
+        for (name, entry) in entries {
+            let sheet = ShareCardSheet(entry: entry, silhouetteStore: store, initialPhoto: photo)
+                .modelContainer(container)
+            let windowSize = CGSize(width: 402, height: 1_500)
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: windowSize)
+            let host = UIHostingController(rootView: sheet)
+            window.rootViewController = host
+            window.isHidden = false
+            // 地図の読み込みとカードの書き出しを待つ。
+            try await Task.sleep(for: .seconds(4))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            let image = UIGraphicsImageRenderer(size: windowSize, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            window.isHidden = true
+            try #require(image.pngData()).write(to: directory.appendingPathComponent("\(name).png"))
+        }
     }
 
     private static let highlights = "名古屋市は、愛知県の県庁所在地で、中部地方の中心となる大都市だ。1610年に徳川家康が名古屋城を築き、清須の町をまるごと移した「清須越し」で町ができた。久屋大通と若宮大通は、幅100mの広い道路だ。熱田神宮には、三種の神器の一つ、草薙剣が祀られている。人口は東京23区、横浜市、大阪市に次ぐ多さだ。"

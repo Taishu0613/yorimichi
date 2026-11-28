@@ -5,7 +5,8 @@ import Testing
 import UIKit
 @testable import WAGhack
 
-/// カードの箱の見た目・レイアウト・位置の調整・アプリ名の角・添える形・形の見せ方(1.8.0 (9)で(6)の箱に戻し、(10)で2つのレイアウトにした)、
+/// カードの箱の見た目・大きさ・アプリ名の角・添える形・形の見せ方(1.8.0 (9)で(6)の箱に戻し、(10)で2つの大きさにした)、
+/// ポリゴンの3種・タップで寄せる7つの位置・ドラッグの吸い付き・シェアする内容の3つ(1.8.0 (11))、
 /// 都道府県の「全国の都道府県」・図鑑の入口の縮め方(1.8.0 (7))。
 @MainActor
 struct ShareCardLayoutTests {
@@ -15,8 +16,10 @@ struct ShareCardLayoutTests {
         #expect(ShareCardBoxSize.defaultSize == .standard)
         #expect(ShareCardBoxSize.allCases.map(\.rawValue) == ["standard", "compact"])
         #expect(ShareCardBoxSize.allCases.map(\.title) == ["標準", "小さい箱"])
-        #expect(Set([ShareCardBoxSize.storageKey, ShareCardBoxStyle.storageKey, ShareCardShapeMode.storageKey]).count == 3)
-        #expect(ShareCardModel(subject: .trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: []), size: .story).adjustment == .none)
+        #expect(Set([
+            ShareCardBoxSize.storageKey, ShareCardBoxStyle.storageKey, ShareCardShapeMode.storageKey, ShareCardPolygonStyle.storageKey,
+        ]).count == 4)
+        #expect(ShareCardModel(subject: .trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: []), size: .story).position == .initial)
     }
 
     /// 選んだ値はUserDefaultsに`rawValue`で残る。(5)(6)と同じキー・値にして、前に選んだ見た目を引き継ぐ。
@@ -114,41 +117,198 @@ struct ShareCardLayoutTests {
         #expect(withoutDate.label == "初訪問")
     }
 
-    @Test func 位置の調整はずらせる幅と大きさを範囲に収める() {
-        let cardSize = ShareCardSize.story.pointSize
-        let placement = ShareCardElementPlacement()
-        let moved = placement.moved(by: CGSize(width: 36, height: -64), in: cardSize)
-        #expect(moved.unitOffset == CGSize(width: 0.1, height: -0.1))
-        #expect(moved.offset(in: cardSize) == CGSize(width: 36, height: -64))
-        let far = placement.moved(by: CGSize(width: 10_000, height: -10_000), in: cardSize)
-        #expect(far.unitOffset == CGSize(width: ShareCardElementPlacement.offsetLimit.width, height: -ShareCardElementPlacement.offsetLimit.height))
-        #expect(placement.scaled(by: 10).scale == ShareCardElementPlacement.scaleRange.upperBound)
-        #expect(placement.scaled(by: 0.01).scale == ShareCardElementPlacement.scaleRange.lowerBound)
-        var adjustment = ShareCardAdjustment.none
-        #expect(!adjustment.isAdjusted)
-        adjustment[.shape] = moved
-        #expect(adjustment.isAdjusted)
-        #expect(adjustment.shape == moved)
-        #expect(adjustment.box == ShareCardElementPlacement())
+    // MARK: - ポリゴン(1.8.0 (11))
+
+    @Test func ポリゴンは大きく文章の横なしで初めは大きく() {
+        #expect(ShareCardPolygonStyle.defaultStyle == .large)
+        #expect(ShareCardPolygonStyle.allCases.map(\.rawValue) == ["large", "beside", "none"])
+        #expect(ShareCardPolygonStyle.allCases.map(\.title) == ["大きく", "文章の横", "なし"])
     }
 
-    @Test func アプリ名はふだん右下で箱が重なるときだけ右上() {
+    @Test func 文章の横は写真を敷いたときだけ名前の左に形を添える() {
+        let photo = UIImage()
+        let location = ShareCardShape(map: nil, filledCodes: ["23100"], outlineWidth: 0.5, placeholderSystemImage: "map.fill", isLocation: true)
+        let triviaCard = ShareCardSubject.trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: [])
+        var model = ShareCardModel(subject: triviaCard, size: .story, photo: photo, locationShape: location)
+        #expect(model.showsLargePolygon)
+        #expect(model.besideShape == nil)
+        model.polygonStyle = .beside
+        #expect(!model.showsLargePolygon)
+        #expect(model.besideShape?.isLocation == true)
+        #expect(model.boxShape == nil)
+        model.polygonStyle = .none
+        #expect(!model.showsLargePolygon)
+        #expect(model.besideShape == nil)
+        #expect(model.boxShape == nil)
+        // 写真が無いときは(6)の並びのまま(ポリゴンの種類は使わない)。
+        model.photo = nil
+        model.polygonStyle = .beside
+        #expect(model.besideShape == nil)
+        #expect(model.boxShape?.isLocation == true)
+    }
+
+    @Test func 地図のカードはポリゴンが塗った地図で位置は見出しに小さく添える() throws {
+        let location = ShareCardShape(map: nil, filledCodes: ["23"], outlineWidth: 0.5, placeholderSystemImage: "map.fill", isLocation: true)
+        let aichi = try #require(makeSummary(visitedCodes: ["23101"]).prefectures.first { $0.code == "23" })
+        var model = ShareCardModel(
+            subject: .region(RegionShareCardContent(prefecture: aichi, date: .now), map: nil), size: .story, photo: UIImage(), locationShape: location
+        )
+        #expect(model.boxShape?.isLocation == true)
+        model.polygonStyle = .beside
+        #expect(model.besideShape?.isLocation == false)
+        #expect(model.boxShape?.isLocation == true)
+        // なしは何も添えない。
+        model.polygonStyle = .none
+        #expect(model.besideShape == nil)
+        #expect(model.boxShape == nil)
+    }
+
+    // MARK: - 位置(1.8.0 (11))
+
+    @Test func タップした所をカードの3かける3で7つの位置に分ける() {
+        func at(_ x: CGFloat, _ y: CGFloat) -> ShareCardPlacement { .nearest(toUnitPoint: CGPoint(x: x, y: y)) }
+        #expect(at(0.1, 0.1) == .topLeading)
+        #expect(at(0.5, 0.1) == .top)
+        #expect(at(0.9, 0.1) == .topTrailing)
+        // 真ん中の段は左右も真ん中。
+        #expect(at(0.1, 0.5) == .center)
+        #expect(at(0.5, 0.5) == .center)
+        #expect(at(0.9, 0.5) == .center)
+        #expect(at(0.1, 0.9) == .bottomLeading)
+        #expect(at(0.5, 0.9) == .bottom)
+        #expect(at(0.9, 0.9) == .bottomTrailing)
+        #expect(ShareCardPlacement.defaultPlacement == .bottom)
+        #expect(ShareCardPlacement.allCases.filter(\.isCorner).count == 4)
+    }
+
+    @Test func 寄せた位置の枠は並べる範囲の端か真ん中() {
+        let area = CGRect(x: 10, y: 20, width: 300, height: 500)
+        let size = CGSize(width: 100, height: 50)
+        #expect(ShareCardPlacement.topLeading.frame(of: size, in: area).origin == CGPoint(x: 10, y: 20))
+        #expect(ShareCardPlacement.top.frame(of: size, in: area).origin == CGPoint(x: 110, y: 20))
+        #expect(ShareCardPlacement.center.frame(of: size, in: area).origin == CGPoint(x: 110, y: 245))
+        #expect(ShareCardPlacement.bottomTrailing.frame(of: size, in: area).origin == CGPoint(x: 210, y: 470))
+    }
+
+    @Test func タップで寄せると動かした分は0に戻りポリゴンの大きさは残る() {
+        let position = ShareCardPosition(placement: .bottom, offset: CGSize(width: 30, height: -40), polygonScale: 1.2)
+        #expect(position.placed(at: .topLeading) == ShareCardPosition(placement: .topLeading, offset: .zero, polygonScale: 1.2))
+    }
+
+    @Test func ドラッグを離したとき近い位置に吸い付き遠ければそのまま() {
+        let cardSize = ShareCardSize.story.pointSize
+        let area = ShareCardInsets.photoContentArea(.story)
+        let groupSize = CGSize(width: 200, height: 120)
+        let topLeading = ShareCardPlacement.topLeading.frame(of: groupSize, in: area)
+        let start = ShareCardPosition(placement: .bottom, offset: CGSize(width: -90, height: -300))
+        // 左上に寄せたときの位置からカード幅の8%(28.8pt)以内なら左上に吸い付く。
+        let near = start.snapped(groupFrame: topLeading.offsetBy(dx: 20, dy: 10), in: area, cardSize: cardSize)
+        #expect(near == ShareCardPosition(placement: .topLeading))
+        // どこからも遠ければ、置いた所のまま。
+        let middleLeft = CGRect(x: area.minX + 30, y: area.minY + 130, width: 200, height: 120)
+        #expect(start.snapped(groupFrame: middleLeft, in: area, cardSize: cardSize) == start)
+        // 真ん中がカードの外に出たら、外に出ない所まで戻す。
+        let outside = CGRect(x: cardSize.width - 50, y: 200, width: 200, height: 120)
+        let clamped = start.snapped(groupFrame: outside, in: area, cardSize: cardSize)
+        #expect(clamped.offset.width == start.offset.width - 50)
+        #expect(clamped.offset.height == start.offset.height)
+    }
+
+    @Test func ドラッグ中は真ん中の線に近ければ合わせてガイド線を出す() {
+        let cardSize = CGSize(width: 360, height: 640)
+        let frame = CGRect(x: 80, y: 400, width: 200, height: 100)
+        let aligned = ShareCardPosition.alignedToCenterLines(offset: CGSize(width: 3, height: -127), groupFrameWithoutOffset: frame, cardSize: cardSize)
+        #expect(aligned.offset == CGSize(width: 0, height: -130))
+        #expect(aligned.guides == ShareCardGuides(vertical: true, horizontal: true))
+        let apart = ShareCardPosition.alignedToCenterLines(offset: CGSize(width: 20, height: 0), groupFrameWithoutOffset: frame, cardSize: cardSize)
+        #expect(apart.offset == CGSize(width: 20, height: 0))
+        #expect(!apart.guides.isVisible)
+    }
+
+    @Test func ピンチのポリゴンの大きさは範囲に収める() {
+        let position = ShareCardPosition()
+        #expect(position.scaled(by: 10, from: 1).polygonScale == ShareCardPosition.polygonScaleRange.upperBound)
+        #expect(position.scaled(by: 0.1, from: 1).polygonScale == ShareCardPosition.polygonScaleRange.lowerBound)
+        #expect(abs(position.scaled(by: 1.1, from: 1).polygonScale - 1.1) < 0.0001)
+    }
+
+    @Test func アプリ名はふだん右下で重なれば右上それも重なれば左下() {
         for size in ShareCardSize.allCases {
-            let bottom = ShareCardAppMark.cornerFrame(.bottomTrailing, size: size)
-            let top = ShareCardAppMark.cornerFrame(.topTrailing, size: size)
-            // どちらもカードの右端から小さな余白だけあけた角。
+            let frame = { (corner: ShareCardLogoCorner) in ShareCardAppMark.cornerFrame(corner, size: size) }
+            let bottom = frame(.bottomTrailing)
+            // どれもカードの端から小さな余白だけあけた角。
             #expect(bottom.maxX == size.pointSize.width - ShareCardAppMark.margin(for: size))
             #expect(bottom.maxY == size.pointSize.height - ShareCardAppMark.margin(for: size))
-            #expect(top.minY == ShareCardAppMark.margin(for: size))
-            // レイアウトの位置の箱(並べる範囲の下端まで)は、右下のアプリ名に掛からない。
-            let insets = ShareCardInsets.photoContent(size)
-            let boxBottom = size.pointSize.height - insets.bottom
-            let box = CGRect(x: insets.leading, y: boxBottom - 120, width: size.pointSize.width - insets.leading - insets.trailing, height: 120)
-            #expect(ShareCardLogoCorner.corner(avoiding: box, bottomLogoFrame: bottom) == .bottomTrailing)
-            // 箱を下へずらして重なったら右上。
-            #expect(ShareCardLogoCorner.corner(avoiding: box.offsetBy(dx: 0, dy: 80), bottomLogoFrame: bottom) == .topTrailing)
+            #expect(frame(.topTrailing).minY == ShareCardAppMark.margin(for: size))
+            #expect(frame(.bottomLeading).minX == ShareCardAppMark.margin(for: size))
+            // 下に寄せた箱(並べる範囲の下端まで)は、右下のアプリ名に掛からない。
+            let area = ShareCardInsets.photoContentArea(size)
+            let box = CGRect(x: area.minX, y: area.maxY - 120, width: area.width, height: 120)
+            #expect(ShareCardLogoCorner.corner(avoiding: box, logoFrame: frame) == .bottomTrailing)
+            // 右下の角まで下げて重なったら右上。
+            #expect(ShareCardLogoCorner.corner(avoiding: box.offsetBy(dx: 0, dy: 80), logoFrame: frame) == .topTrailing)
+            // 右側の縦いっぱいに重なったら左下。
+            let tall = CGRect(x: size.pointSize.width / 2, y: 0, width: size.pointSize.width / 2, height: size.pointSize.height)
+            #expect(ShareCardLogoCorner.corner(avoiding: tall, logoFrame: frame) == .bottomLeading)
         }
-        #expect(ShareCardLogoCorner.corner(avoiding: nil, bottomLogoFrame: .zero) == .bottomTrailing)
+        #expect(ShareCardLogoCorner.corner(avoiding: nil, logoFrame: { _ in .zero }) == .bottomTrailing)
+    }
+
+    // MARK: - シェアする内容(1.8.0 (11))
+
+    @Test func シェアする内容は旅の写真と県と全国の制覇率() {
+        #expect(ShareCardPurpose.allCases.map(\.title) == ["旅の写真", "県の制覇率", "全国の制覇率"])
+        #expect(ShareCardPurpose.available(hasTown: true, hasPrefectures: true, hasDesignatedCities: false) == [.trip, .prefectureProgress, .japanProgress])
+        // まだどこも訪れていなければ全国だけ(街から開いたら旅の写真も)。
+        #expect(ShareCardPurpose.available(hasTown: false, hasPrefectures: false, hasDesignatedCities: false) == [.japanProgress])
+        #expect(ShareCardPurpose.available(hasTown: true, hasPrefectures: false, hasDesignatedCities: false) == [.trip, .japanProgress])
+        #expect(MunicipalityShareKind.allCases.map(\.textTitle) == ["なし", "みどころ", "都市伝説", "できること"])
+    }
+
+    @Test func 開いた場所で初めの内容を決める() {
+        let subject = MunicipalityShareSubject(
+            target: ShareMunicipalityTarget(code: "23100", name: "名古屋市", prefectureName: "愛知県"),
+            isVisited: true, highlightsText: "城がある。", legendText: "", spots: []
+        )
+        #expect(ShareCardPurpose.initial(for: .town(subject, initialKind: nil)) == .trip)
+        #expect(ShareCardPurpose.initial(for: .region(.japan)) == .japanProgress)
+        #expect(ShareCardPurpose.initial(for: .region(.prefecture(code: "23"))) == .prefectureProgress)
+        #expect(ShareCardPurpose.initial(for: .region(.designatedCity(code: "23100"))) == .prefectureProgress)
+    }
+
+    @Test func 旅の写真は街かその県の来たカード() {
+        var choice = ShareCardChoice(purpose: .trip, townKind: .legend)
+        let town = choice.selection(townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: [])
+        #expect(town.target == .town)
+        #expect(town.townKind == .legend)
+        choice.tripPlace = .prefecture
+        let prefecture = choice.selection(townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: [])
+        #expect(prefecture.target == .region(.prefecture(code: "23")))
+        #expect(prefecture.isNationwidePrefecture)
+        // 街から開いていなければ、選んだ県(無ければ候補の先頭)の来たカード。
+        #expect(choice.selection(townPrefectureCode: nil, prefectureCodes: ["13", "23"], designatedCityCodes: []).target == .region(.prefecture(code: "13")))
+        choice.regionScope = .designatedCity(code: "23100")
+        #expect(choice.selection(townPrefectureCode: nil, prefectureCodes: ["13", "23"], designatedCityCodes: ["23100"]).target == .region(.prefecture(code: "23")))
+    }
+
+    @Test func 県の制覇率は選んだ県か政令市で無ければ街の県か候補の先頭() {
+        var choice = ShareCardChoice(purpose: .prefectureProgress)
+        #expect(choice.selection(townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: []).target == .region(.prefecture(code: "23")))
+        #expect(choice.selection(townPrefectureCode: nil, prefectureCodes: ["13", "23"], designatedCityCodes: []).target == .region(.prefecture(code: "13")))
+        #expect(choice.selection(townPrefectureCode: nil, prefectureCodes: [], designatedCityCodes: ["23100"]).target == .region(.designatedCity(code: "23100")))
+        choice.regionScope = .designatedCity(code: "23100")
+        let city = choice.selection(townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: ["23100"])
+        #expect(city.target == .region(.designatedCity(code: "23100")))
+        #expect(!city.isNationwidePrefecture)
+        // 選んだものが候補に無ければ(訪問記録が消えたなど)初めの候補に戻す。
+        choice.regionScope = .prefecture(code: "47")
+        #expect(choice.selection(townPrefectureCode: nil, prefectureCodes: ["13"], designatedCityCodes: []).target == .region(.prefecture(code: "13")))
+        // 全国の制覇率は塗りの単位を引き継ぐ。
+        choice.purpose = .japanProgress
+        choice.fill = .prefectures
+        let japan = choice.selection(townPrefectureCode: nil, prefectureCodes: ["13"], designatedCityCodes: [])
+        #expect(japan.target == .region(.japan))
+        #expect(japan.fill == .prefectures)
     }
 
     // MARK: - 全国の都道府県

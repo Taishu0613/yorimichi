@@ -1,16 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// シェア画面の共通の骨組み。プレビュー→選択肢→注意書き→シェアするボタンの順に並べる。
+/// シェア画面の共通の骨組み。プレビュー→選択肢→縦長/正方形→注意書き→シェアするボタンの順に並べる。
 ///
 /// 地図・市区町村のシェア(`ShareCardSheet`)とバッジのシェアで同じ並びにして、どこから開いても迷わないようにする。
-/// プレビューには共有するのと同じ画像(`ShareCardRenderer`の結果)を縮めて出す。
-/// 画面用に別のViewを組むと、書き出した画像と見た目がずれることがあるため。
-struct ShareCardSheetScaffold<Controls: View>: View {
+/// プレビューはふだん共有するのと同じ画像(`ShareCardRenderer`の結果)を縮めて出す(`ShareCardPreview`)。
+/// 写真を敷いたカードはタップ・ドラッグで動かすので、同じViewを同じ外観で描くプレビュー(`ShareCardInteractivePreview`)を渡す。
+struct ShareCardSheetScaffold<Preview: View, Controls: View>: View {
     let navigationTitle: String
     let footnote: String
     let rendered: RenderedShareCard?
     @Binding var size: ShareCardSize
+    /// プレビューの上で指を動かしている間はスクロールさせない(縦にドラッグすると、箱より先にスクロールが動くため)。
+    var isScrollDisabled = false
+    @ViewBuilder let preview: () -> Preview
     @ViewBuilder let controls: () -> Controls
 
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +22,7 @@ struct ShareCardSheetScaffold<Controls: View>: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    ShareCardPreview(rendered: rendered, size: size)
+                    preview()
                     VStack(alignment: .leading, spacing: 14) {
                         controls()
                         ShareCardSizePicker(size: $size)
@@ -30,6 +33,7 @@ struct ShareCardSheetScaffold<Controls: View>: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
+            .scrollDisabled(isScrollDisabled)
             .background(Pop.paper.ignoresSafeArea())
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -42,13 +46,27 @@ struct ShareCardSheetScaffold<Controls: View>: View {
     }
 }
 
-/// 縦長・正方形を選ぶ。
+extension ShareCardSheetScaffold where Preview == ShareCardPreview {
+    /// 共有する画像をそのまま縮めて見せるプレビュー(バッジのシェアなど)。
+    init(
+        navigationTitle: String, footnote: String, rendered: RenderedShareCard?, size: Binding<ShareCardSize>,
+        @ViewBuilder controls: @escaping () -> Controls
+    ) {
+        self.init(
+            navigationTitle: navigationTitle, footnote: footnote, rendered: rendered, size: size,
+            preview: { ShareCardPreview(rendered: rendered, size: size.wrappedValue) }, controls: controls
+        )
+    }
+}
+
+/// 縦長・正方形を選ぶ(シェア画面のいちばん下、1.8.0 (11))。
 struct ShareCardSizePicker: View {
     @Binding var size: ShareCardSize
 
     var body: some View {
-        ShareCardLabeledControl("形") {
-            Picker("形", selection: $size) {
+        // 「形」はポリゴンの行の見出しに使うので、こちらは「サイズ」(1.8.0 (11))。
+        ShareCardLabeledControl("サイズ") {
+            Picker("サイズ", selection: $size) {
                 ForEach(ShareCardSize.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)

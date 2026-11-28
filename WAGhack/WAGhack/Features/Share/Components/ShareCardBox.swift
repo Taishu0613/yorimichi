@@ -27,33 +27,51 @@ extension View {
     }
 }
 
-/// 写真を敷いたカードの並び(1.8.0 (10))。上に大きな形(ポリゴン)、その下に箱。
+/// 写真を敷いたカードの並び。ポリゴン「大きく」なら上に大きなポリゴン、その下に箱(1.8.0 (10))。それ以外は箱だけ(1.8.0 (11))。
 ///
-/// 形は箱の残りの広さいっぱいに描く(箱を小さくするほど形が大きくなる)。箱は中身の高さのまま(本文が長ければ伸びる)。
-/// 「位置を調整」でずらした分(`adjustment`)は、この並びの位置からのずれと大きさとして描く(並び自体は変えない)。
-/// 箱の枠(ずらす前)は`ShareCardBoxBoundsKey`で`ShareCardCanvas`に渡し、アプリ名を箱と重ならない角に置くのに使う。
+/// ポリゴンと箱はひとまとまりにして、7つの位置(`ShareCardPlacement`)のどれかに寄せ、指で動かした分(`ShareCardPosition.offset`)だけずらす。
+/// - ポリゴンは高さを並べる範囲の`polygonHeightRatio`までにし、ピンチの倍率(`polygonScale`)を掛ける。箱が長い(本文の長い豆知識)ときは
+///   残りの広さまで縮む(`minimumPolygonHeight`は下回らない)。箱は中身の高さのまま(本文が長ければ伸びる)。
+/// - 四隅に寄せるときは、まとまりを少し小さめの幅(`cornerWidthRatio`)にして角に寄せる。
+/// 箱の枠は`ShareCardBoxBoundsKey`で`ShareCardCanvas`に渡し、アプリ名を箱と重ならない角に置くのに使う。
+/// まとまりの枠は`ShareCardGroupFrameKey`でシェア画面のプレビューに渡し、ドラッグを離したときの吸い付きに使う。
 struct ShareCardPhotoComposition<Polygon: View, Box: View>: View {
-    let size: ShareCardSize
-    let adjustment: ShareCardAdjustment
+    let model: ShareCardModel
     var spacing: CGFloat = 10
-    /// 形に残す最低限の高さ。本文の長い豆知識でも形が消えないようにする(`TriviaShareCardView`は収まらなければ本文を小さくする)。
+    /// ポリゴンに残す最低限の高さ。本文の長い豆知識でも形が消えないようにする(`TriviaShareCardView`は収まらなければ本文を小さくする)。
     var minimumPolygonHeight: CGFloat = 0
     @ViewBuilder let polygon: () -> Polygon
     @ViewBuilder let box: () -> Box
 
+    /// 並べる範囲の高さに対する、ポリゴンの高さの上限(ピンチで0.6〜1.4倍)。
+    static var polygonHeightRatio: CGFloat { 0.6 }
+    /// 四隅に寄せるときの、並べる範囲の幅に対するまとまりの幅。
+    static var cornerWidthRatio: CGFloat { 0.75 }
+
     var body: some View {
-        let cardSize = size.pointSize
-        VStack(spacing: spacing) {
-            polygon()
-                .frame(maxWidth: .infinity, minHeight: minimumPolygonHeight, maxHeight: .infinity)
-                .adjusted(by: adjustment.shape, in: cardSize)
+        let size = model.size
+        let position = model.position
+        let area = ShareCardInsets.photoContentArea(size)
+        let polygonHeight = area.height * Self.polygonHeightRatio * position.polygonScale
+        VStack(alignment: position.placement.horizontalAlignment, spacing: spacing) {
+            if model.showsLargePolygon {
+                polygon()
+                    .frame(maxWidth: .infinity, minHeight: min(minimumPolygonHeight, polygonHeight), maxHeight: polygonHeight)
+            }
             box()
                 .layoutPriority(1)
                 .anchorPreference(key: ShareCardBoxBoundsKey.self, value: .bounds) { $0 }
-                .adjusted(by: adjustment.box, in: cardSize)
         }
+        .frame(maxWidth: position.placement.isCorner ? area.width * Self.cornerWidthRatio : .infinity)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: ShareCardGroupFrameKey.self, value: proxy.frame(in: .named(ShareCardCanvas.coordinateSpace)))
+            }
+        }
+        .offset(position.offset)
         // 大きさはカード(`ShareCardSize.pointSize`)の枠から受け取る。ここで高さを決めないのは、豆知識のカードが
         // `ViewThatFits`で本文の大きさを選ぶとき、この並びの本来の高さで収まるかを見るため。
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: position.placement.alignment)
         .padding(ShareCardInsets.photoContent(size))
     }
 }
@@ -67,11 +85,13 @@ struct ShareCardBoxBoundsKey: PreferenceKey {
     }
 }
 
-extension View {
-    /// 「位置を調整」のずれと大きさ。並びの位置は変えず、描く位置だけを動かす。
-    func adjusted(by placement: ShareCardElementPlacement, in cardSize: CGSize) -> some View {
-        scaleEffect(placement.scale)
-            .offset(placement.offset(in: cardSize))
+/// 写真を敷いたカードの、ポリゴンと箱のまとまりの枠(カードのpt、指でずらした後)。
+/// 豆知識のカードは`ViewThatFits`で同じ並びを何度か組むので、描いたもの(最後に届いた値ではなく、空でない最初の値)を使う。
+struct ShareCardGroupFrameKey: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = value ?? nextValue()
     }
 }
 
@@ -131,5 +151,31 @@ struct ShareCardBoxShape: View {
         let size = ShareCardShapeView.frameSize(for: shape, side: side)
         ShareCardShapeView(shape: shape, boxStyle: boxStyle)
             .frame(width: size.width, height: size.height)
+    }
+}
+
+/// ポリゴン「文章の横」(1.8.0 (11))。箱の中の名前・見出しの左に、中くらいの形を添える。形が無ければ中身だけ。
+struct ShareCardBesideShape<Content: View>: View {
+    let shape: ShareCardShape?
+    let boxStyle: ShareCardBoxStyle
+    /// 形を収める四方の大きさ。
+    let side: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if let shape {
+            HStack(alignment: .center, spacing: max(6, side * 0.16)) {
+                ShareCardBoxShape(shape: shape, boxStyle: boxStyle, side: side)
+                content()
+            }
+        } else {
+            content()
+        }
+    }
+
+    /// 形を添えたときに増える幅(幅を決めている小さい箱で、中身の幅を保つため)。
+    static func extraWidth(shape: ShareCardShape?, side: CGFloat) -> CGFloat {
+        guard let shape else { return 0 }
+        return ShareCardShapeView.frameSize(for: shape, side: side).width + max(6, side * 0.16)
     }
 }

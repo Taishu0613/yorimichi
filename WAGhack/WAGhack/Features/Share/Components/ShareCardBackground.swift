@@ -80,6 +80,16 @@ enum ShareCardInsets {
         case .square: EdgeInsets(top: 14, leading: 16, bottom: 44, trailing: 16)
         }
     }
+
+    /// 形と箱を並べる範囲(カードのpt)。7つの位置(`ShareCardPlacement`)はこの範囲の中で寄せる。
+    static func photoContentArea(_ size: ShareCardSize) -> CGRect {
+        let insets = photoContent(size)
+        let cardSize = size.pointSize
+        return CGRect(
+            x: insets.leading, y: insets.top,
+            width: cardSize.width - insets.leading - insets.trailing, height: cardSize.height - insets.top - insets.bottom
+        )
+    }
 }
 
 extension ShareCardAppMark {
@@ -99,7 +109,7 @@ extension ShareCardAppMark {
         }
     }
 
-    /// 写真の上に置いたアプリ名(白い札)のおおよその枠。右下か右上の角に置いた位置で返す。
+    /// 写真の上に置いたアプリ名(白い札)のおおよその枠。右下・右上・左下の角に置いた位置で返す。
     /// 箱と重なるかを決めるだけなので、字の幅は1文字あたりロゴの約0.6倍とみて少し広めに取る。
     static func cornerFrame(_ corner: ShareCardLogoCorner, size: ShareCardSize) -> CGRect {
         let cardSize = size.pointSize
@@ -108,6 +118,7 @@ extension ShareCardAppMark {
         let width = logoSize * (1 + 0.2 + 0.4 + 4 * 0.6) + 8
         let height = logoSize * 1.3
         let y = corner == .topTrailing ? margin : cardSize.height - margin - height
-        return CGRect(x: cardSize.width - margin - width, y: y, width: width, height: height)
+        let x = corner == .bottomLeading ? margin : cardSize.width - margin - width
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 }

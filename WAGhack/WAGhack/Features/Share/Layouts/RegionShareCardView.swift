@@ -5,7 +5,8 @@ import UIKit
 ///
 /// 1.8.0 (6)の見た目。「全国の都道府県」(1.8.0 (7))も同じ形で、日本地図の都道府県を塗ってその県を強く示す。
 /// 「日本の中の位置」を選ぶと、見出しの右に日本地図の中のその県を小さく添える(`ShareCardModel.boxShape`)。
-/// 写真ありは上に塗った地図を大きく、その下に箱(標準・小さい箱、1.8.0 (10))。
+/// 写真ありはポリゴン「大きく」なら上に塗った地図を大きく、その下に箱(標準・小さい箱、1.8.0 (10))。
+/// 「文章の横」なら見出しの左に形を中くらいで添える(`ShareCardModel.besideShape`、1.8.0 (11))。
 /// 載せるのは塗った地図と件数・称号だけで、ピン・座標・住所・訪問日時は載せない。
 struct RegionShareCardView: View {
     let content: RegionShareCardContent
@@ -114,9 +115,9 @@ struct RegionShareCardView: View {
 
     // MARK: - 写真あり(1.8.0 (10))
 
-    /// 上に塗った地図を大きく、その下に見出しと制覇率の箱。
+    /// 上に塗った地図を大きく(ポリゴン「大きく」のとき)、その下に見出しと制覇率の箱。
     private var photoLayout: some View {
-        ShareCardPhotoComposition(size: layout, adjustment: model.adjustment, spacing: isStory ? 12 : 8) {
+        ShareCardPhotoComposition(model: model, spacing: isStory ? 12 : 8) {
             photoMap
         } box: {
             switch model.boxSize {
@@ -129,19 +130,21 @@ struct RegionShareCardView: View {
     /// 標準: (9)の箱の中身のまま、余白と文字を少し詰める。
     private var standardBox: some View {
         VStack(alignment: .leading, spacing: isStory ? 8 : 5) {
-            HStack(alignment: .center, spacing: 8) {
-                if isStory {
-                    VStack(alignment: .leading, spacing: 2) {
-                        heading(size: 22, style: boxStyle)
-                        dateLabel(size: 12, style: boxStyle)
+            ShareCardBesideShape(shape: model.besideShape, boxStyle: boxStyle, side: isStory ? 60 : 42) {
+                HStack(alignment: .center, spacing: 8) {
+                    if isStory {
+                        VStack(alignment: .leading, spacing: 2) {
+                            heading(size: 22, style: boxStyle)
+                            dateLabel(size: 12, style: boxStyle)
+                        }
+                        Spacer(minLength: 8)
+                    } else {
+                        heading(size: 18, style: boxStyle)
+                        Spacer(minLength: 8)
+                        dateLabel(size: 10, style: boxStyle)
                     }
-                    Spacer(minLength: 8)
-                } else {
-                    heading(size: 18, style: boxStyle)
-                    Spacer(minLength: 8)
-                    dateLabel(size: 10, style: boxStyle)
+                    locator(side: isStory ? 40 : 26, style: boxStyle)
                 }
-                locator(side: isStory ? 40 : 26, style: boxStyle)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -164,32 +167,37 @@ struct RegionShareCardView: View {
 
     /// 小さい箱: 見出しと日付を1行に、大きな制覇率の右にn/Nを縦に添え、細い棒。
     /// 達成の札と「あと何市区町村で」は載せない(「そこはいらない」との声)。
+    /// 「文章の横」の形は中身の左に添え、そのぶん箱を広げる(中身の幅は変えない)。
     private var compactBox: some View {
-        VStack(alignment: .leading, spacing: isStory ? 4 : 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                heading(size: isStory ? 16 : 14, style: boxStyle)
-                Spacer(minLength: 6)
-                dateLabel(size: isStory ? 10 : 9, style: boxStyle)
-            }
-            HStack(alignment: .center, spacing: 8) {
-                percentage(size: isStory ? 34 : 26, style: boxStyle)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(content.visitedCount.formatted())
-                        .font(.system(size: isStory ? 16 : 13, weight: .black, design: .rounded))
-                        .foregroundStyle(boxStyle.primary())
-                    Text("/ \(content.totalCount.formatted()) \(content.unit)")
-                        .font(.system(size: isStory ? 10 : 9, weight: .bold, design: .rounded))
-                        .foregroundStyle(boxStyle.secondary())
+        let besideSide: CGFloat = isStory ? 48 : 38
+        let baseWidth: CGFloat = isStory ? 236 : 196
+        return ShareCardBesideShape(shape: model.besideShape, boxStyle: boxStyle, side: besideSide) {
+            VStack(alignment: .leading, spacing: isStory ? 4 : 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    heading(size: isStory ? 16 : 14, style: boxStyle)
+                    Spacer(minLength: 6)
+                    dateLabel(size: isStory ? 10 : 9, style: boxStyle)
                 }
-                .monospacedDigit()
-                .lineLimit(1)
-                Spacer(minLength: 0)
-                locator(side: isStory ? 30 : 24, style: boxStyle)
+                HStack(alignment: .center, spacing: 8) {
+                    percentage(size: isStory ? 34 : 26, style: boxStyle)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(content.visitedCount.formatted())
+                            .font(.system(size: isStory ? 16 : 13, weight: .black, design: .rounded))
+                            .foregroundStyle(boxStyle.primary())
+                        Text("/ \(content.totalCount.formatted()) \(content.unit)")
+                            .font(.system(size: isStory ? 10 : 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(boxStyle.secondary())
+                    }
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    locator(side: isStory ? 30 : 24, style: boxStyle)
+                }
+                ShareCardThinProgressBar(fraction: content.fraction, style: boxStyle, height: isStory ? 5 : 4)
             }
-            ShareCardThinProgressBar(fraction: content.fraction, style: boxStyle, height: isStory ? 5 : 4)
         }
         .padding(isStory ? 10 : 8)
-        .frame(width: isStory ? 236 : 196)
+        .frame(width: baseWidth + ShareCardBesideShape<EmptyView>.extraWidth(shape: model.besideShape, side: besideSide))
         .shareCardBox(boxStyle, fill: Color.white.opacity(0.9), shadow: Pop.yellow.opacity(0.8), cornerRadius: 12, shadowOffset: 3)
     }
 

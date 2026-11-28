@@ -3,39 +3,119 @@ import SwiftUI
 
 // シェア画面(`ShareCardSheet`)の選択肢。状態は持たず、シェア画面の状態をBindingで受け取って変えるだけ。
 
-/// 「全国 / 都道府県 / 政令指定都市」と、都道府県・政令指定都市ならどれをシェアするか。
-struct ShareCardRegionScopeControls: View {
+/// 県の制覇率・旅の写真(県)で、どの都道府県(と政令指定都市)にするかを選ぶ1行(1.8.0 (11))。
+/// 訪れたものだけを制覇率の高い順に並べ、政令指定都市はメニューの下の区切りに入れる(行を増やさないため)。
+struct ShareCardRegionPicker: View {
     let candidates: ShareScopeCandidates
-    @Binding var kind: ShareScopeKind
-    @Binding var prefectureCode: String?
-    @Binding var cityCode: String?
+    @Binding var selection: ShareScope
+    /// 政令指定都市も選べるか(県の制覇率だけ。旅の写真の県は都道府県だけ)。
+    let includesDesignatedCities: Bool
 
     var body: some View {
-        let kinds = candidates.availableKinds
-        // まだどこも訪れていないときは全国しか無いので、範囲の選択は出さない。
-        if kinds.count > 1 {
-            ShareCardLabeledControl("範囲") {
-                Picker("範囲", selection: $kind) {
-                    ForEach(kinds) { Text($0.title).tag($0) }
+        HStack {
+            Text(includesDesignatedCities && !candidates.designatedCities.isEmpty ? "都道府県・政令市" : "都道府県")
+                .font(.subheadline.weight(.heavy))
+                .foregroundStyle(Pop.ink)
+            Spacer(minLength: 8)
+            Picker("都道府県", selection: $selection) {
+                Section {
+                    ForEach(candidates.prefectures, id: \.code) { prefecture in
+                        Text("\(prefecture.name)　\(prefecture.progress.percentageText)").tag(ShareScope.prefecture(code: prefecture.code))
+                    }
                 }
-                .pickerStyle(.segmented)
+                if includesDesignatedCities, !candidates.designatedCities.isEmpty {
+                    Section("政令指定都市") {
+                        ForEach(candidates.designatedCities, id: \.code) { city in
+                            Text("\(city.name)　\(city.progress.visited)/\(city.progress.total)区").tag(ShareScope.designatedCity(code: city.code))
+                        }
+                    }
+                }
+            }
+            .pickerStyle(.menu)
+            .tint(Pop.theme)
+        }
+    }
+}
+
+/// 小さなチップを1行に並べる選択肢(旅の写真の文章、1.8.0 (11))。セグメントより軽く見せ、「どれか1つ」を選ぶ。
+struct ShareCardChips<Value: Hashable & Identifiable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [Value]
+    let label: (Value) -> String
+
+    var body: some View {
+        ShareCardLabeledControl(title) {
+            HStack(spacing: 6) {
+                ForEach(options) { option in
+                    let isSelected = option == selection
+                    Button {
+                        selection = option
+                    } label: {
+                        Text(label(option))
+                            .font(.footnote.weight(.bold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(isSelected ? Color.white : Pop.ink)
+                            .background(isSelected ? Pop.theme : Pop.themeTint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
             }
         }
-        switch kind {
-        case .japan:
-            EmptyView()
-        case .prefecture:
-            ShareCardMenuPicker(
-                title: "都道府県",
-                selection: Binding(get: { prefectureCode ?? candidates.prefectures.first?.code ?? "" }, set: { prefectureCode = $0 }),
-                options: candidates.prefectures.map { ($0.code, "\($0.name)　\($0.progress.percentageText)") }
-            )
-        case .designatedCity:
-            ShareCardMenuPicker(
-                title: "政令指定都市",
-                selection: Binding(get: { cityCode ?? candidates.designatedCities.first?.code ?? "" }, set: { cityCode = $0 }),
-                options: candidates.designatedCities.map { ($0.code, "\($0.name)　\($0.progress.visited)/\($0.progress.total)区") }
-            )
+    }
+}
+
+/// 「形」の行(1.8.0 (11))。ポリゴンを大きく・文章の横・なしから選び、ポリゴンがあるときだけ右端の小さな切り替えで
+/// 「形だけ / 県(日本)の中の位置」を選ぶ。
+struct ShareCardPolygonControls: View {
+    @Binding var polygonStyle: ShareCardPolygonStyle
+    @Binding var shapeMode: ShareCardShapeMode
+    /// 位置の切り替えの見出し(「県の中の位置」「日本の中の位置」)。nilなら位置を選べない範囲(全国など)。
+    let locationTitle: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("形")
+                    .font(.subheadline.weight(.heavy))
+                    .foregroundStyle(Pop.ink)
+                Spacer(minLength: 8)
+                if let locationTitle, polygonStyle != .none {
+                    Toggle(isOn: Binding(get: { shapeMode == .location }, set: { shapeMode = $0 ? .location : .shapeOnly })) {
+                        Text(locationTitle)
+                            .font(.caption.weight(.bold))
+                    }
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .tint(Pop.theme)
+                }
+            }
+            Picker("形", selection: $polygonStyle) {
+                ForEach(ShareCardPolygonStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
+/// 「箱」の行(1.8.0 (11))。見た目(アプリの色・白の線・黒の線)と大きさ(標準・小さい箱)を1つの見出しにまとめる。
+struct ShareCardBoxControls: View {
+    @Binding var boxStyle: ShareCardBoxStyle
+    @Binding var boxSize: ShareCardBoxSize
+
+    var body: some View {
+        ShareCardLabeledControl("箱") {
+            Picker("箱の見た目", selection: $boxStyle) {
+                ForEach(ShareCardBoxStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Picker("箱の大きさ", selection: $boxSize) {
+                ForEach(ShareCardBoxSize.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
         }
     }
 }
@@ -84,7 +164,8 @@ struct ShareCardSegmentedControl<Value: Hashable & Identifiable>: View {
     }
 }
 
-/// 背景の写真を選ぶ・外す。写真はどのカードでも全面の背景なので、まだ無ければ「写真を選ぶ」を目立たせる。
+/// 背景の写真を選ぶ・外す。写真はどのカードでも全面の背景で、カードの印象を大きく変えるので、シェア画面のいちばん上に置く(1.8.0 (11))。
+/// まだ無ければ「写真を選ぶ」を目立たせる。
 struct ShareCardPhotoControls: View {
     @Binding var photoItem: PhotosPickerItem?
     @Binding var photo: UIImage?
@@ -116,7 +197,7 @@ struct ShareCardPhotoControls: View {
             }
             if photo == nil {
                 // 写真が無い間は、その範囲の本物の地図を薄く敷いて描いている。
-                Text("写真を選ぶと、写真が主役のカードになります(今は地図を敷いています)")
+                Text("写真を選ぶと、写真が主役のカードになり、形や箱を選べます(今は地図を敷いています)")
                     .font(.footnote)
                     .foregroundStyle(Pop.muted)
             }
@@ -125,33 +206,6 @@ struct ShareCardPhotoControls: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-        }
-    }
-}
-
-/// 「位置を調整」(1.8.0 (10)。(8)の「ステッカーを貼る」を作り変えた)。押すと箱と形を指で動かす画面(`ShareCardPositionEditor`)を開く。
-/// 調整したら「元に戻す」でレイアウトの位置に戻せる。
-struct ShareCardPositionControls: View {
-    @Binding var adjustment: ShareCardAdjustment
-    let onAdjust: () -> Void
-
-    var body: some View {
-        ShareCardLabeledControl("位置") {
-            HStack(spacing: 10) {
-                Button("位置を調整", systemImage: "hand.draw", action: onAdjust)
-                    .buttonStyle(.bordered)
-                    .tint(Pop.theme)
-                if adjustment.isAdjusted {
-                    Button("元に戻す", systemImage: "arrow.counterclockwise") {
-                        adjustment = .none
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Pop.muted)
-                }
-            }
-            Text("箱と形を指で動かしたり、大きさを変えたりできます")
-                .font(.footnote)
-                .foregroundStyle(Pop.muted)
         }
     }
 }

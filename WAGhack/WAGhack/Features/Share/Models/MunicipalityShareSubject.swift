@@ -18,6 +18,14 @@ enum MunicipalityShareKind: String, CaseIterable, Identifiable, Hashable {
         case .spots: "できること"
         }
     }
+
+    /// シェア画面の「文章」のチップの見出し(1.8.0 (11))。初訪問のカードは話題の文章を載せないので「なし」。
+    var textTitle: String {
+        switch self {
+        case .firstVisit: "なし"
+        default: title
+        }
+    }
 }
 
 /// 市区町村のシェア画面に渡す、その街のカードの材料。

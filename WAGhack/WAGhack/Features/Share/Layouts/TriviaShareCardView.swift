@@ -5,7 +5,7 @@ import UIKit
 ///
 /// - 写真なし: 上に市区町村の形(本物の地図を薄く敷く)と名前、下に話題のカード。
 /// - 写真あり(1.8.0 (10)): 写真をカードいっぱいに(暗くせず)敷き、上にその街の形を大きく(「県の中の位置」なら県の形の中で塗る)、
-///   その下に名前と話題の箱。標準は(9)の名前のパネルと話題のカード、小さい箱は見出し(話題＋名前)を1行にして余白と行間を詰める。
+///   その下に名前と話題の箱。(11)からポリゴン「文章の横」なら名前の左に形を中くらいで添え、「なし」なら箱だけ。標準は(9)の名前のパネルと話題のカード、小さい箱は見出し(話題＋名前)を1行にして余白と行間を詰める。
 ///
 /// 本文は省略しない(1.8.0 (9))。長いときは箱が伸び、それでもカードに収まらないときだけ、本文の文字を少しずつ小さくして全文を入れる
 /// (`textScales`を大きい順に試し、収まる最初の大きさで描く。どれも収まらなければいちばん小さい大きさ)。
@@ -86,9 +86,7 @@ struct TriviaShareCardView: View {
 
     /// 上にその街の形を大きく、その下に名前と話題の箱。本文が長いときは形が小さくなり、それでも収まらなければ本文の文字を小さくする。
     private func photoLayout(textScale: CGFloat) -> some View {
-        ShareCardPhotoComposition(
-            size: layout, adjustment: model.adjustment, spacing: isStory ? 10 : 8, minimumPolygonHeight: isStory ? 90 : 56
-        ) {
+        ShareCardPhotoComposition(model: model, spacing: isStory ? 10 : 8, minimumPolygonHeight: isStory ? 90 : 56) {
             ShareCardPhotoShape(shape: model.shape, boxStyle: boxStyle)
         } box: {
             switch model.boxSize {
@@ -113,24 +111,9 @@ struct TriviaShareCardView: View {
         let headingSize: CGFloat = isStory ? 14 : 12
         let textColor = boxStyle.primary(isLegend ? Pop.onNight : Pop.ink)
         return VStack(alignment: .leading, spacing: baseFontSize * 0.45) {
-            HStack(alignment: .center, spacing: 6) {
-                PopIconBadge(
-                    systemImage: systemImage,
-                    fill: isLegend ? Pop.legend : iconFill,
-                    foreground: isLegend ? .white : Pop.inkOnAccent,
-                    size: isStory ? 20 : 16
-                )
-                MarkerHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
-                Text(content.municipalityName)
-                    .font(.system(size: headingSize, weight: .black))
-                    .foregroundStyle(textColor)
-                Spacer(minLength: 4)
-                Text(compactBadgeText)
-                    .font(.system(size: headingSize * 0.68, weight: .heavy, design: .rounded))
-                    .foregroundStyle(boxStyle.secondary(isLegend ? Pop.onNight.opacity(0.7) : Pop.muted))
+            ShareCardBesideShape(shape: model.besideShape, boxStyle: boxStyle, side: isStory ? 40 : 32) {
+                compactHeading(headingSize: headingSize, textColor: textColor)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
             topicText(fontSize: baseFontSize * textScale, color: textColor, lineSpacingRatio: 0.15)
             legendNote(fontSize: baseFontSize * 0.8)
         }
@@ -143,6 +126,28 @@ struct TriviaShareCardView: View {
             cornerRadius: 12,
             shadowOffset: 3
         )
+    }
+
+    /// 小さい箱の見出しの1行(話題・名前・都道府県と訪問の印)。
+    private func compactHeading(headingSize: CGFloat, textColor: Color) -> some View {
+        HStack(alignment: .center, spacing: 6) {
+            PopIconBadge(
+                systemImage: systemImage,
+                fill: isLegend ? Pop.legend : iconFill,
+                foreground: isLegend ? .white : Pop.inkOnAccent,
+                size: isStory ? 20 : 16
+            )
+            MarkerHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+            Text(content.municipalityName)
+                .font(.system(size: headingSize, weight: .black))
+                .foregroundStyle(textColor)
+            Spacer(minLength: 4)
+            Text(compactBadgeText)
+                .font(.system(size: headingSize * 0.68, weight: .heavy, design: .rounded))
+                .foregroundStyle(boxStyle.secondary(isLegend ? Pop.onNight.opacity(0.7) : Pop.muted))
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 
     /// 小さい箱で名前の右に添える、都道府県と訪問の印(標準の箱の2つの札と同じ中身)。
@@ -164,10 +169,12 @@ struct TriviaShareCardView: View {
         .shareCardBox(boxStyle, fill: Color.white.opacity(0.9), shadow: Pop.theme.opacity(0.35), shadowOffset: 3)
     }
 
-    /// 名前。形を添えるとき(`ShareCardModel.boxShape`)は名前の左に置く。
+    /// 名前。形を添えるとき(「文章の横」の`ShareCardModel.besideShape`は中くらい、位置の`boxShape`は小さく)は名前の左に置く。
     private func nameRow(nameSize: CGFloat, style: ShareCardBoxStyle, marker: Color, foreground: Color) -> some View {
         HStack(alignment: .center, spacing: 10) {
-            if let shape = model.boxShape {
+            if let shape = model.besideShape {
+                ShareCardBoxShape(shape: shape, boxStyle: style, side: nameSize * 2.2)
+            } else if let shape = model.boxShape {
                 ShareCardBoxShape(shape: shape, boxStyle: style, side: nameSize * 1.5)
             }
             MarkerHeading(content.municipalityName, size: nameSize, marker: marker, foreground: foreground)
