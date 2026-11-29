@@ -54,6 +54,22 @@ nonisolated enum DesignatedCityOutline {
         return rings.sorted { $0.boundingBox.longerSideMeters > $1.boundingBox.longerSideMeters }
     }
 
+    /// 政令指定都市の区を市ごとにまとめた、市の外周の境界(シェアの県の線画で区の境を描かないため、1.8.0 (17))。
+    /// `code`は`DesignatedCity.key`(境界データに市そのもののコードが無いため)、`name`は市の名前。区でない境界は返さない。
+    /// 区は都道府県単位のファイルにまとまっているので、渡した境界にその市の区は全部入っている前提。
+    static func cityBoundaries(ofWardsIn boundaries: [AdministrativeBoundary]) -> [AdministrativeBoundary] {
+        let wardsByCity = Dictionary(grouping: boundaries.compactMap { boundary in
+            DesignatedCity.cityName(ofWard: boundary.name).map { (name: $0, ward: boundary) }
+        }) { DesignatedCity.key(prefectureCode: $0.ward.prefectureCode, cityName: $0.name) }
+        return wardsByCity.keys.sorted().compactMap { key in
+            guard let wards = wardsByCity[key], let first = wards.first else { return nil }
+            return AdministrativeBoundary(
+                code: key, name: first.name, prefectureCode: first.ward.prefectureCode,
+                polygons: rings(of: wards.flatMap { $0.ward.polygons })
+            )
+        }
+    }
+
     /// 頂点を完全一致で比べるためのキー(`CLLocationCoordinate2D`はHashableでないため)。
     private struct Point: Hashable {
         let latitude: Double

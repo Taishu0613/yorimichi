@@ -104,6 +104,21 @@ struct ShareCardShapeView: View {
                 outlineWidth: max(shape.outlineWidth, 0.5),
                 style: style
             )
+            .overlay {
+                if let pin = shape.pin {
+                    GeometryReader { proxy in
+                        // 形は縦横比を保って枠の真ん中に収まる(`SilhouetteShape`)ので、ピンも同じ収め方で置く。
+                        let fitted = CGRect(origin: .zero, size: proxy.size).fitted(aspectRatio: map.aspectRatio)
+                        let height = ShareCardMapPin.height(forShapeSide: min(fitted.width, fitted.height))
+                        ShareCardMapPin(height: height)
+                            .position(
+                                x: fitted.minX + pin.x * fitted.width,
+                                // ピンの先(下の尖り)を重心に合わせる。
+                                y: fitted.minY + pin.y * fitted.height - height / 2
+                            )
+                    }
+                }
+            }
         } else {
             Image(systemName: shape.placeholderSystemImage)
                 .resizable()
@@ -128,5 +143,56 @@ struct ShareCardShapeView: View {
             return CGSize(width: side, height: side / min(aspectRatio, 2.2))
         }
         return CGSize(width: side * max(aspectRatio, 0.45), height: side)
+    }
+}
+
+/// 「県の中の位置」でその街に立てる、地図アプリのような小さなピン(1.8.0 (17))。アプリの色の涙形に白い縁取りと白い点。
+/// 下の尖りが場所を指す。写真の上でも分かるよう、ごく軽い影を落とす。
+struct ShareCardMapPin: View {
+    let height: CGFloat
+
+    /// 形の短い辺に対するピンの高さ。小さな「文章の横」の形でも見え、大きな形では大きくなりすぎない範囲に収める。
+    static func height(forShapeSide side: CGFloat) -> CGFloat {
+        min(max(side * 0.14, 11), 34)
+    }
+
+    var body: some View {
+        let width = height * 0.72
+        ZStack {
+            ShareCardPinShape()
+                .fill(Pop.theme)
+            ShareCardPinShape()
+                .stroke(Color.white, style: StrokeStyle(lineWidth: max(height * 0.08, 1.2), lineJoin: .round))
+            Circle()
+                .fill(Color.white)
+                .frame(width: width * 0.36, height: width * 0.36)
+                .offset(y: -(height - width) / 2)
+        }
+        .frame(width: width, height: height)
+        .shadow(color: .black.opacity(0.3), radius: max(height * 0.06, 1), y: max(height * 0.03, 0.5))
+        .accessibilityHidden(true)
+    }
+}
+
+/// ピンの涙形。上は丸く、下に向かって細くなり、下の端の1点で終わる。
+private struct ShareCardPinShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = rect.width / 2
+        let center = CGPoint(x: rect.midX, y: rect.minY + radius)
+        let tip = CGPoint(x: rect.midX, y: rect.maxY)
+        // 先端から円に引いた接線の接点は、真下の向き(π/2)から±acos(半径/距離)の所。右の接点から上を回って左の接点まで円をたどる。
+        let distance = max(tip.y - center.y, radius)
+        let spread = acos(radius / distance)
+        let start = CGFloat.pi / 2 - spread
+        let sweep = 2 * CGFloat.pi - 2 * spread
+        let steps = 32
+        var path = Path()
+        path.move(to: tip)
+        for step in 0...steps {
+            let angle = start - sweep * CGFloat(step) / CGFloat(steps)
+            path.addLine(to: CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle)))
+        }
+        path.closeSubpath()
+        return path
     }
 }

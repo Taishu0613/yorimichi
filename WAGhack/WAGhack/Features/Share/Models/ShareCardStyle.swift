@@ -157,10 +157,37 @@ nonisolated enum ShareCardPolygonStyle: String, CaseIterable, Identifiable, Hash
     static let defaultStyle: ShareCardPolygonStyle = .large
 }
 
+/// 写真を敷いたカードで、ポリゴン「大きく」のときのポリゴンとテキスト(箱)の並び(1.8.0 (17))。
+/// シェア画面の「レイアウト」の下の「並び」で選び、最後に選んだものを覚えておく。値はUserDefaultsに残るので`rawValue`は変えない。
+/// 「ポリゴンとテキストの位置をもうちょっとレイアウトでバリエーションほしい」との声から、ボタンを増やしすぎない3つにした。
+/// 縦書き・線の地図はレイアウトが並びを決めるので使わない。
+nonisolated enum ShareCardStacking: String, CaseIterable, Identifiable, Hashable {
+    /// 上に形・下に文字((16)までの並び)。
+    case stacked
+    /// 左に形・右に文字。
+    case sideBySide
+    /// 文字の下に形を大きく敷く(形は背景寄りに、カードの真ん中に大きく)。
+    case overlaid
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .stacked: "上下"
+        case .sideBySide: "左右"
+        case .overlaid: "重ねる"
+        }
+    }
+
+    static let storageKey = "shareCardStacking"
+    static let defaultStacking: ShareCardStacking = .stacked
+}
+
 /// 「ポリゴン内容」(1.8.0 (8)で「県の中の位置」を足し、(15)で3択にした)。シェア画面の「ポリゴンについて」の「ポリゴン内容」で選び、最後に選んだものを覚えておく。
 ///
 /// 「その街が何県のどこか分かるように」との声から「県の中の位置」を足し、(15)で「都道府県そのもの(市区町村分けなし)も選びたい」との声から
-/// 「都道府県だけ」を足した。選べるのは街のカードだけ(`ShareCardSelection.canShowLocation`)。
+/// 「都道府県だけ」を足した。選べるのは街から開いた旅の写真だけ(`ShareCardChoice.canChoosePolygonContent`)。
+/// (17)から、都道府県だけを選ぶと県のカード(「〇〇県に来た！」)になる(`ShareTripPlace`)。
 /// 県・全国の制覇率のカードはもともと塗った地図なので選ばせない(写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える)。
 /// 値はUserDefaultsに残るので`rawValue`は変えない(`shapeOnly`・`location`は(8)からの値)。
 nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashable {

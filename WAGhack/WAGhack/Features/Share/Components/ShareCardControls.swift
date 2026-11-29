@@ -93,10 +93,13 @@ struct ShareCardChips<Value: Hashable & Identifiable>: View {
 
 /// 「レイアウト」(1.8.0 (14)。(15)から箱の見た目・枠線をこの下に小さく出す)。標準・小さい箱・縦書き・線の地図。
 /// 箱の見た目(アプリの色・白の線・黒の線)と枠線(あり・なし)は、箱を使うレイアウト(標準・小さい箱)のときだけ出す。
+/// 並び(上下・左右・重ねる、1.8.0 (17))は、そのうえポリゴン「大きく」のときだけ(ほかはポリゴンと文字を並べないため)。
 struct ShareCardArrangementControls: View {
     @Binding var arrangement: ShareCardArrangement
     @Binding var boxStyle: ShareCardBoxStyle
     @Binding var border: ShareCardBorder
+    @Binding var stacking: ShareCardStacking
+    let showsStacking: Bool
 
     var body: some View {
         ShareCardLabeledControl("レイアウト") {
@@ -110,6 +113,12 @@ struct ShareCardArrangementControls: View {
                     ShareCardSegmentedPicker(title: "枠線", selection: $border, options: ShareCardBorder.allCases, label: \.title)
                         .controlSize(.small)
                 }
+                if showsStacking {
+                    ShareCardSubRow("並び") {
+                        ShareCardSegmentedPicker(title: "並び", selection: $stacking, options: ShareCardStacking.allCases, label: \.title)
+                            .controlSize(.small)
+                    }
+                }
             }
         }
     }
@@ -117,22 +126,35 @@ struct ShareCardArrangementControls: View {
 
 /// 「ポリゴンについて」(1.8.0 (15)。(11)〜(14)は「形」の行と、その右端の「県の中の位置」の切り替え)。
 /// - ポリゴンの表示(〜(14)の「形」): 大きく・文章の横・なし。縦書き・線の地図でも選べる(大きく・文章の横はそのレイアウトの決まった置き方)。
-/// - ポリゴン内容(〜(14)の「県の中の位置」): 市区町村だけ・県の中の位置・都道府県だけ。街のカードで、表示が「なし」でないときだけ。
+/// - ポリゴン内容(〜(14)の「県の中の位置」): 市区町村だけ・県の中の位置・都道府県だけ。街から開いた旅の写真だけ。
+///   (17)から街のカードか県のカードかもこれで決める(都道府県だけ=県のカード)ので、表示が「なし」でも・写真が無くても出す。
+/// 出すものが無ければ見出しごと出さない。
 struct ShareCardPolygonControls: View {
     @Binding var polygonStyle: ShareCardPolygonStyle
     @Binding var shapeMode: ShareCardShapeMode
-    /// ポリゴン内容を選べるか(街のカードだけ。`ShareCardSelection.canShowLocation`)。
+    /// ポリゴンの表示を出すか(写真・動画を敷いたときだけ)。
+    let showsPolygonStyle: Bool
+    /// ポリゴン内容を選べるか(`ShareCardChoice.canChoosePolygonContent`)。
     let canChoosePlace: Bool
 
     var body: some View {
-        ShareCardLabeledControl("ポリゴンについて") {
+        if showsPolygonStyle || canChoosePlace {
+            ShareCardLabeledControl("ポリゴンについて") {
+                rows
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        if showsPolygonStyle {
             ShareCardSubRow("ポリゴンの表示") {
                 ShareCardSegmentedPicker(title: "ポリゴンの表示", selection: $polygonStyle, options: ShareCardPolygonStyle.allCases, label: \.title)
             }
-            if canChoosePlace, polygonStyle != .none {
-                ShareCardSubRow("ポリゴン内容") {
-                    ShareCardSegmentedPicker(title: "ポリゴン内容", selection: $shapeMode, options: ShareCardShapeMode.allCases, label: \.title)
-                }
+        }
+        if canChoosePlace {
+            ShareCardSubRow("ポリゴン内容") {
+                ShareCardSegmentedPicker(title: "ポリゴン内容", selection: $shapeMode, options: ShareCardShapeMode.allCases, label: \.title)
             }
         }
     }

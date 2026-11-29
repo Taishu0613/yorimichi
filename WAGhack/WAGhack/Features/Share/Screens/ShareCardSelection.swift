@@ -20,10 +20,6 @@ struct ShareCardSelection: Hashable {
         return false
     }
 
-    /// 「ポリゴン内容」(市区町村だけ・県の中の位置・都道府県だけ)を選べるか。街のカードだけ(1.8.0 (15))。
-    /// 県・全国の制覇率のカードは、ポリゴンがもともと訪れた所を塗った地図なので選ばせない。
-    var canShowLocation: Bool { target == .town }
-
     /// 形を差し替えるのに使う「ポリゴン内容」(`ShareCardSubjectFactory.locationShape`)。
     /// - 街: 選んだもの。
     /// - 都道府県・政令指定都市: 写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える(`location`)。

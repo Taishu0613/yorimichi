@@ -43,20 +43,19 @@ nonisolated enum ShareCardPurpose: String, CaseIterable, Identifiable, Hashable 
     }
 }
 
-/// 旅の写真で主役にする場所(街から開いたときだけ選べる)。
-nonisolated enum ShareTripPlace: String, CaseIterable, Identifiable, Hashable {
+/// 旅の写真で主役にする場所(街から開いたときだけ)。
+///
+/// 1.8.0 (16)までは写真の下の「〇〇市 / 〇〇県」の切り替えで選んだが、(17)で「ポリゴン内容」にまとめた
+/// (「写真選択時の下の〇〇市と〇〇県の選択、ポリゴンの内容と統合できると思う」との声)。
+/// 市区町村だけ・県の中の位置なら街のカード、都道府県だけなら県のカード(`init(shapeMode:)`)。
+nonisolated enum ShareTripPlace: Hashable {
     /// その街の名前の写真カード(初訪問・みどころ・都市伝説・できること)。
     case town
     /// その県の「〇〇県に来た！」のカード(全国の都道府県を塗り、その県を強く示す)。
     case prefecture
 
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .town: "街"
-        case .prefecture: "県"
-        }
+    init(shapeMode: ShareCardShapeMode) {
+        self = shapeMode == .prefectureOnly ? .prefecture : .town
     }
 }
 
@@ -65,24 +64,32 @@ nonisolated enum ShareTripPlace: String, CaseIterable, Identifiable, Hashable {
 /// 状態はシェア画面が持ち、ここは決め方だけを持つ(テストできるよう、集計ではなくコードの一覧を受け取る)。
 struct ShareCardChoice: Hashable {
     var purpose: ShareCardPurpose
-    var tripPlace: ShareTripPlace = .town
     /// 県の制覇率で選んだ都道府県・政令指定都市(旅の写真の県もここから県を取る)。nilなら初めの候補。
     var regionScope: ShareScope?
     var townKind: MunicipalityShareKind = .highlights
     var spotIndex = 0
     var fill: ShareCardFill = .municipalities
 
+    /// 「ポリゴン内容」を選べるか(1.8.0 (17))。街から開いた旅の写真だけ。県のカード(都道府県だけ)でも、街のカードに戻せるよう出す。
+    /// 県・全国の制覇率のカードは、ポリゴンがもともと訪れた所を塗った地図なので選ばせない。
+    func canChoosePolygonContent(hasTown: Bool) -> Bool {
+        hasTown && purpose == .trip
+    }
+
     /// - Parameters:
+    ///   - shapeMode: 「ポリゴン内容」。街から開いた旅の写真で、街のカードか県のカードかを決める(`ShareTripPlace`)。
     ///   - townPrefectureCode: 街から開いたときのその街の都道府県コード。それ以外はnil。
     ///   - prefectureCodes: 選べる都道府県(制覇率の高い順)。
     ///   - designatedCityCodes: 選べる政令指定都市(制覇率の高い順)。
-    func selection(townPrefectureCode: String?, prefectureCodes: [String], designatedCityCodes: [String]) -> ShareCardSelection {
+    func selection(
+        shapeMode: ShareCardShapeMode = .defaultMode, townPrefectureCode: String?, prefectureCodes: [String], designatedCityCodes: [String]
+    ) -> ShareCardSelection {
         var selection = ShareCardSelection(
             target: .region(.japan), townKind: townKind, spotIndex: spotIndex, fill: fill, prefectureFocus: .municipalities
         )
         switch purpose {
         case .trip:
-            if townPrefectureCode != nil, tripPlace == .town {
+            if townPrefectureCode != nil, ShareTripPlace(shapeMode: shapeMode) == .town {
                 selection.target = .town
             } else if let code = tripPrefectureCode(townPrefectureCode: townPrefectureCode, prefectureCodes: prefectureCodes) {
                 selection.target = .region(.prefecture(code: code))

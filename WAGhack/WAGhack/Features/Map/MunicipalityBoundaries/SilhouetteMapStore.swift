@@ -26,6 +26,8 @@ final class SilhouetteMapStore {
     private(set) var sharePrefectureMaps: [String: SilhouetteMap] = [:]
     /// シェア用のカードに大きく描く、政令指定都市(区画=区)の地図。市そのものの行政区域コード(5桁)ごと。
     private(set) var shareDesignatedCityMaps: [String: SilhouetteMap] = [:]
+    /// シェア用のカードの「県の中の位置」「都道府県だけ」と線の地図に描く、政令指定都市をまとめた県の地図(1.8.0 (17))。都道府県コード(2桁)ごと。
+    private(set) var shareLocationPrefectureMaps: [String: ShareLocationPrefectureMap] = [:]
     /// シェア用のカード(豆知識・初訪問)に描く、市区町村単体の地図。行政区域コード(5桁)ごと。
     private(set) var shareMunicipalityMaps: [String: SilhouetteMap] = [:]
 
@@ -128,6 +130,39 @@ final class SilhouetteMapStore {
             }.value
             try Task.checkCancellation()
             self.sharePrefectureMaps[code] = map
+        }
+    }
+
+    /// 街のカードの「県の中の位置」「都道府県だけ」に描く県の地図を用意する(1.8.0 (17))。読み込み済み・読み込み中なら何もしない。
+    ///
+    /// 県の制覇率のカード(`sharePrefectureMaps`、訪れた区を塗る)と違い、政令指定都市を1つの市として描きたい
+    /// (「岩倉市を選んだときに名古屋市は区分けなしで」との声)。区の地図に、区をまとめた市の外形(`DesignatedCityOutline`)を
+    /// 区画として足しておき、描くときに市と区のどちらを使うかを選ぶ(`ShareLocationPrefectureMap.map(showingWardsOf:)`)。
+    /// 選んだ街が区なら、その市だけは区に分けて描くため。読み込みと間引きは`loadSharePrefectureMapIfNeeded`と同じ細かさ。
+    func loadShareLocationPrefectureMapIfNeeded(code: String) async {
+        guard shareLocationPrefectureMaps[code] == nil else { return }
+        await load(key: "share-location-prefecture-\(code)") { repository, manifest in
+            let loadFilter = BoundaryPieceFilter(visibleWidthMeters: 100_000)
+            let prefecture = try await repository.boundaries(
+                in: manifest.files(in: .prefectures, lod: Self.shareRegionLOD, prefectureCode: code),
+                pieceFilter: loadFilter
+            ).first
+            let municipalities = try await repository.boundaries(
+                in: manifest.files(in: .municipalities, lod: Self.shareRegionLOD, prefectureCode: code),
+                pieceFilter: loadFilter
+            )
+            guard let prefecture else {
+                self.logger.error("都道府県\(code, privacy: .public)の境界ファイルが見つかりません")
+                return
+            }
+            let builder = BoundarySilhouetteBuilder(targetPoints: Self.shareCardMapResolution, projectionKind: .mercator)
+            let locationMap = await Task.detached(priority: .userInitiated) { () -> ShareLocationPrefectureMap? in
+                let cities = DesignatedCityOutline.cityBoundaries(ofWardsIn: municipalities)
+                guard let map = builder.prefectureMap(of: prefecture, municipalities: municipalities + cities) else { return nil }
+                return ShareLocationPrefectureMap(map: map, wardsIn: municipalities)
+            }.value
+            try Task.checkCancellation()
+            self.shareLocationPrefectureMaps[code] = locationMap
         }
     }
 
@@ -270,4 +305,43 @@ nonisolated struct ShareCardMaps: Sendable {
     let prefectureMap: SilhouetteMap
     /// 区画=市区町村(行政区域コード5桁。政令指定都市は区)。
     let municipalityMap: SilhouetteMap
+}
+
+/// 政令指定都市を1つの市にまとめて描ける県の地図(シェアの「県の中の位置」「都道府県だけ」、1.8.0 (17))。
+///
+/// `map`には区(5桁のコード)と、区をまとめた市(`DesignatedCity.key`のコード、`DesignatedCityOutline.cityBoundaries`)の両方が
+/// 区画として入っている。そのままでは同じ所を2回描くので、`map(showingWardsOf:)`でどちらか一方だけを残して描く。
+nonisolated struct ShareLocationPrefectureMap: Sendable {
+    let map: SilhouetteMap
+    /// 区のコード → その区の市の`DesignatedCity.key`。
+    let cityKeyByWardCode: [String: String]
+
+    init(map: SilhouetteMap, cityKeyByWardCode: [String: String]) {
+        self.map = map
+        self.cityKeyByWardCode = cityKeyByWardCode
+    }
+
+    /// 境界データの区の名前(「名古屋市中区」)から、区と市の対応を作る。
+    init(map: SilhouetteMap, wardsIn municipalities: [AdministrativeBoundary]) {
+        var cityKeys: [String: String] = [:]
+        for municipality in municipalities {
+            guard let cityName = DesignatedCity.cityName(ofWard: municipality.name) else { continue }
+            cityKeys[municipality.code] = DesignatedCity.key(prefectureCode: municipality.prefectureCode, cityName: cityName)
+        }
+        self.init(map: map, cityKeyByWardCode: cityKeys)
+    }
+
+    /// 描く地図。政令指定都市はふだん市の外形1つで描き、`cityKey`の市だけは区に分けて描く(選んだ街がその市の区のとき)。
+    func map(showingWardsOf cityKey: String?) -> SilhouetteMap {
+        let cityKeys = Set(cityKeyByWardCode.values)
+        let areas = map.areas.filter { area in
+            if let wardCity = cityKeyByWardCode[area.code] { return wardCity == cityKey }
+            if cityKeys.contains(area.code) { return area.code != cityKey }
+            return true
+        }
+        return SilhouetteMap(
+            areas: areas, aspectRatio: map.aspectRatio, insetFrame: map.insetFrame, geoFrame: map.geoFrame,
+            insetContentFrame: map.insetContentFrame, insetGeoFrame: map.insetGeoFrame
+        )
+    }
 }

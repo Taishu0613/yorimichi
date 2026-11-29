@@ -21,6 +21,8 @@ struct ShareCardModel {
     var arrangement: ShareCardArrangement = .defaultArrangement
     /// 写真を敷いたときのポリゴン。写真が無いカードは並びが決まっているので使わない。
     var polygonStyle: ShareCardPolygonStyle = .defaultStyle
+    /// 写真を敷いて、ポリゴン「大きく」のときのポリゴンとテキストの並び(1.8.0 (17))。
+    var stacking: ShareCardStacking = .defaultStacking
     /// 写真を敷いたときの、まとまりの位置とポリゴンの大きさ。写真が無いカードでは使わない。
     var position: ShareCardPosition = .initial
     /// 「ポリゴン内容」で差し替える形(`ShareCardSubjectFactory.locationShape`)。街は県の中の位置か県の外形、県・政令市は日本の中の位置。

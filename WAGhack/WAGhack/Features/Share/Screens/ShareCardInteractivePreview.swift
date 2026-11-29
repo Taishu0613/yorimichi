@@ -4,8 +4,10 @@ import SwiftUI
 /// シェア画面のプレビュー(1.8.0 (11))。写真を敷いたカードは、プレビューの上で箱(ポリゴン「大きく」ならポリゴンと箱のまとまり)を動かせる。
 ///
 /// - タップ: タップした所に一番近い7つの位置(`ShareCardPlacement`)に寄せる。
-/// - ドラッグ: モードの切り替えなしで、そのまま指で動かす。離したとき7つの位置の近くなら吸い付く(`ShareCardPosition.snapped`)。
+/// - ドラッグ: モードの切り替えなしで、そのまま指で動かす。1.8.0 (17)から、ポリゴンとテキスト(箱)の触った方だけが動く
+///   (どちらにも触れていなければテキスト)。離したとき7つの位置の近くなら吸い付く(`ShareCardPosition.snapDelta`)。
 ///   インスタのストーリーズのように、真ん中の線に合うと細いガイド線を出す。
+/// - 動かしたら、プレビューの右上に小さな↺を出し、押すとレイアウトの初めの位置に戻す(1.8.0 (17))。
 /// - ピンチ: ポリゴン「大きく」のとき、ポリゴンの大きさを変える(0.6〜1.4倍)。
 /// (10)の「位置を調整」(別の画面)と(9)の「タップで上・真ん中・下」を、ボタンを増やさずにここへまとめた。
 ///
@@ -24,11 +26,14 @@ struct ShareCardInteractivePreview: View {
     @Binding var position: ShareCardPosition
     /// 指を動かしている間はtrue。シェア画面はこの間スクロールを止め、共有する画像の書き出しを離すまで待つ。
     @Binding var isInteracting: Bool
+    /// ↺で戻す位置(レイアウトごとの初めの位置)。今の位置がこれと違うときだけ↺を出す。
+    var initialPosition: ShareCardPosition = .initial
     /// 動画のステッカーのとき、下に流す動画と、その大きさ(縦横比を決める)。
     var video: (player: AVPlayer, displaySize: CGSize)? = nil
 
-    /// まとまりの枠(カードのpt、ずらした後)。ドラッグを始めたときの位置と、離したときの吸い付きに使う。
-    @State private var groupFrame: CGRect?
+    /// 箱とポリゴンの枠(カードのpt、ずらした後)。触った方を決めるのと、離したときの吸い付きに使う。
+    @State private var textFrame: CGRect?
+    @State private var polygonFrame: CGRect?
     @State private var dragStart: DragStart?
     @State private var magnifyStart: CGFloat?
     @State private var guides = ShareCardGuides()
@@ -36,10 +41,18 @@ struct ShareCardInteractivePreview: View {
     /// これより短い指の動きはタップとみなす(画面のpt)。
     private static let tapSlop: CGFloat = 6
 
+    /// 指で動かすもの。
+    private enum DragTarget {
+        case text
+        case polygon
+    }
+
     private struct DragStart {
+        let target: DragTarget
+        /// 指を置いたときのずれ(`offset`か`polygonOffset`)。
         let offset: CGSize
-        /// ずらす前の(寄せた位置の)まとまりの枠。
-        let baseFrame: CGRect
+        /// 指を置いたときの、動かすものの枠(カードのpt)。
+        let frame: CGRect
         var hasMoved = false
     }
 
@@ -47,7 +60,10 @@ struct ShareCardInteractivePreview: View {
         if let model, model.usesPhotoLayout, model.size == size {
             VStack(spacing: 8) {
                 livePreview(model)
-                Label(model.isVideoSticker ? "タップで寄せる・ドラッグで動かす・ピンチで大きさ" : "タップで寄せる・ドラッグで動かす", systemImage: "hand.tap")
+                Label(
+                    model.isVideoSticker ? "タップで寄せる・形と文字はドラッグで別々に・ピンチで大きさ" : "タップで寄せる・形と文字はドラッグで別々に動かす",
+                    systemImage: "hand.tap"
+                )
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Pop.muted)
             }
@@ -75,8 +91,11 @@ struct ShareCardInteractivePreview: View {
                     .frame(width: cardSize.width, height: cardSize.height)
                     .environment(\.colorScheme, .light)
                     .dynamicTypeSize(.large)
-                    .onPreferenceChange(ShareCardGroupFrameKey.self) { frame in
-                        Task { @MainActor in groupFrame = frame }
+                    .onPreferenceChange(ShareCardTextFrameKey.self) { frame in
+                        Task { @MainActor in textFrame = frame }
+                    }
+                    .onPreferenceChange(ShareCardPolygonFrameKey.self) { frame in
+                        Task { @MainActor in polygonFrame = frame }
                     }
                     .overlay { guideLines(cardSize: cardSize) }
                     .scaleEffect(scale, anchor: .topLeading)
@@ -92,10 +111,33 @@ struct ShareCardInteractivePreview: View {
             .accessibilityElement()
             .accessibilityLabel(model.isVideoSticker ? "シェアする動画のプレビュー" : "シェアする画像のプレビュー")
             .accessibilityHint("タップした所に箱を寄せます")
+            // まとめた読み上げ(`accessibilityElement`)の外に置き、↺はボタンとして読み上げる。
+            .overlay(alignment: .topTrailing) { resetButton }
         }
         .aspectRatio(aspectRatio, contentMode: .fit)
         .frame(maxHeight: 440)
         .frame(maxWidth: .infinity)
+    }
+
+    /// 動かした位置を初めの位置に戻す小さなボタン(書き出す画像には入らない)。動かしていないときは出さない。
+    @ViewBuilder
+    private var resetButton: some View {
+        if position != initialPosition, !isInteracting {
+            Button {
+                withAnimation(.snappy) { position = initialPosition }
+            } label: {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Pop.ink)
+                    .frame(width: 30, height: 30)
+                    .background(.regularMaterial, in: Circle())
+                    .overlay(Circle().stroke(Pop.border, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .padding(8)
+            .accessibilityLabel("位置を元に戻す")
+            .transition(.opacity)
+        }
     }
 
     /// 真ん中の線に合ったときの細いガイド線(書き出す画像には入らない)。
@@ -121,26 +163,23 @@ struct ShareCardInteractivePreview: View {
     // MARK: - 指の動き
 
     /// タップとドラッグを1つで受ける(minimumDistance 0)。指を置いた時点でスクロールを止めるため。
+    ///
+    /// ずれ(`offset`・`polygonOffset`)は動画のステッカーの大きさ(`contentScale`)の中で掛かるので、
+    /// 画面での動き(カードのpt)を`contentScale`で割ってからずれに足す。
     private func dragGesture(scale: CGFloat, cardSize: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 isInteracting = true
-                var start = dragStart ?? DragStart(
-                    offset: position.offset,
-                    baseFrame: (groupFrame ?? .zero).offsetBy(dx: -position.offset.width, dy: -position.offset.height)
-                )
+                var start = dragStart ?? makeDragStart(at: CGPoint(x: value.startLocation.x / scale, y: value.startLocation.y / scale))
                 if !start.hasMoved, hypot(value.translation.width, value.translation.height) < Self.tapSlop {
                     dragStart = start
                     return
                 }
                 start.hasMoved = true
                 dragStart = start
-                let raw = CGSize(
-                    width: start.offset.width + value.translation.width / scale,
-                    height: start.offset.height + value.translation.height / scale
-                )
-                let aligned = ShareCardPosition.alignedToCenterLines(offset: raw, groupFrameWithoutOffset: start.baseFrame, cardSize: cardSize)
-                position.offset = aligned.offset
+                let moved = CGSize(width: value.translation.width / scale, height: value.translation.height / scale)
+                let aligned = ShareCardPosition.alignedToCenterLines(offset: moved, groupFrameWithoutOffset: start.frame, cardSize: cardSize)
+                setOffset(for: start, visualDelta: aligned.offset)
                 guides = aligned.guides
             }
             .onEnded { value in
@@ -150,16 +189,52 @@ struct ShareCardInteractivePreview: View {
                     isInteracting = magnifyStart != nil
                 }
                 guard let start = dragStart, start.hasMoved else {
-                    // タップ: タップした所に一番近い位置へ寄せる。
+                    // タップ: タップした所に一番近い位置へまとまりを寄せる。
                     let point = CGPoint(x: value.location.x / scale / cardSize.width, y: value.location.y / scale / cardSize.height)
                     withAnimation(.snappy) { position = position.placed(at: .nearest(toUnitPoint: point)) }
                     return
                 }
-                let frame = start.baseFrame.offsetBy(dx: position.offset.width, dy: position.offset.height)
+                let moved = CGSize(
+                    width: (currentOffset(of: start.target).width - start.offset.width) * position.contentScale,
+                    height: (currentOffset(of: start.target).height - start.offset.height) * position.contentScale
+                )
+                let frame = start.frame.offsetBy(dx: moved.width, dy: moved.height)
+                let snap = ShareCardPosition.snapDelta(for: frame, in: ShareCardInsets.photoContentArea(size), cardSize: cardSize)
                 withAnimation(.snappy) {
-                    position = position.snapped(groupFrame: frame, in: ShareCardInsets.photoContentArea(size), cardSize: cardSize)
+                    setOffset(for: start, visualDelta: CGSize(width: moved.width + snap.width, height: moved.height + snap.height))
                 }
             }
+    }
+
+    /// 指を置いた所で、動かすものを決める。箱を先に見る(重ねる並びでは箱がポリゴンの上にあるため)。
+    private func makeDragStart(at point: CGPoint) -> DragStart {
+        if let textFrame, textFrame.contains(point) {
+            return DragStart(target: .text, offset: position.offset, frame: textFrame)
+        }
+        if let polygonFrame, polygonFrame.contains(point) {
+            return DragStart(target: .polygon, offset: position.polygonOffset, frame: polygonFrame)
+        }
+        return DragStart(target: .text, offset: position.offset, frame: textFrame ?? .zero)
+    }
+
+    private func currentOffset(of target: DragTarget) -> CGSize {
+        switch target {
+        case .text: position.offset
+        case .polygon: position.polygonOffset
+        }
+    }
+
+    /// 指を置いたときのずれに、画面での動き(カードのpt)を足す。
+    private func setOffset(for start: DragStart, visualDelta: CGSize) {
+        let contentScale = max(position.contentScale, 0.01)
+        let offset = CGSize(
+            width: start.offset.width + visualDelta.width / contentScale,
+            height: start.offset.height + visualDelta.height / contentScale
+        )
+        switch start.target {
+        case .text: position.offset = offset
+        case .polygon: position.polygonOffset = offset
+        }
     }
 
     /// ピンチ。動画のステッカーはまとまり全体の大きさ、写真のカードはポリゴン「大きく」のときのポリゴンの大きさ。

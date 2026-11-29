@@ -114,12 +114,18 @@ struct ShareCardSubheading: View {
 
 /// 写真を敷いたカードの並び。ポリゴン「大きく」なら上に大きなポリゴン、その下に箱(1.8.0 (10))。それ以外は箱だけ(1.8.0 (11))。
 ///
-/// ポリゴンと箱はひとまとまりにして、7つの位置(`ShareCardPlacement`)のどれかに寄せ、指で動かした分(`ShareCardPosition.offset`)だけずらす。
+/// ポリゴン「大きく」の並びは3つ(`ShareCardStacking`、1.8.0 (17))。
+/// - 上下: 上にポリゴン、下に箱((16)までの並び)。
+/// - 左右: 左にポリゴン、右に箱。ポリゴンの幅は並べる範囲の`sideWidthRatio`まで(箱の幅が決まっていれば残りの幅)。
+/// - 重ねる: ポリゴンを並べる範囲の真ん中に大きく敷き、その上に箱。
+/// ポリゴンと箱(重ねるなら箱だけ)はひとまとまりにして、7つの位置(`ShareCardPlacement`)のどれかに寄せる。
+/// 指で動かした分は、箱は`ShareCardPosition.offset`、ポリゴンは`ShareCardPosition.polygonOffset`で別々にずらす(1.8.0 (17))。
 /// - ポリゴンは高さを並べる範囲の`polygonHeightRatio`までにし、ピンチの倍率(`polygonScale`)を掛ける。箱が長い(本文の長い豆知識)ときは
 ///   残りの広さまで縮む(`minimumPolygonHeight`は下回らない)。箱は中身の高さのまま(本文が長ければ伸びる)。
 /// - 四隅に寄せるときは、まとまりを少し小さめの幅(`cornerWidthRatio`)にして角に寄せる。
 /// 箱の枠は`ShareCardBoxBoundsKey`で`ShareCardCanvas`に渡し、アプリ名を箱と重ならない角に置くのに使う。
-/// まとまりの枠は`ShareCardGroupFrameKey`でシェア画面のプレビューに渡し、ドラッグを離したときの吸い付きに使う。
+/// ポリゴンと箱の枠は`ShareCardPolygonFrameKey`・`ShareCardTextFrameKey`でシェア画面のプレビューに渡し、
+/// 触った方を動かすのと、離したときの吸い付きに使う。
 struct ShareCardPhotoComposition<Polygon: View, Box: View>: View {
     let model: ShareCardModel
     var spacing: CGFloat = 10
@@ -132,35 +138,94 @@ struct ShareCardPhotoComposition<Polygon: View, Box: View>: View {
     static var polygonHeightRatio: CGFloat { 0.6 }
     /// 四隅に寄せるときの、並べる範囲の幅に対するまとまりの幅。
     static var cornerWidthRatio: CGFloat { 0.75 }
+    /// 左右に並べるときの、並べる範囲の幅に対するポリゴンの幅の上限。
+    static var sideWidthRatio: CGFloat { 0.4 }
+    /// 左右に並べるときの、ポリゴンの最低限の幅(箱の幅が決まっている小さい箱でも形が消えないように)。
+    static var minimumSideWidth: CGFloat { 60 }
+    /// 重ねるときの、並べる範囲に対するポリゴンの大きさ。
+    static var overlaidSizeRatio: CGFloat { 0.9 }
+
+    /// 実際の並び。ポリゴン「大きく」でなければ箱だけなので、上下として扱う。
+    private var stacking: ShareCardStacking {
+        model.showsLargePolygon ? model.stacking : .stacked
+    }
 
     var body: some View {
         let size = model.size
         let position = model.position
         let area = ShareCardInsets.photoContentArea(size)
-        let polygonHeight = area.height * Self.polygonHeightRatio * position.polygonScale
-        VStack(alignment: position.placement.horizontalAlignment, spacing: spacing) {
-            if model.showsLargePolygon {
-                polygon()
-                    .frame(maxWidth: .infinity, minHeight: min(minimumPolygonHeight, polygonHeight), maxHeight: polygonHeight)
+        ZStack {
+            if model.showsLargePolygon, stacking == .overlaid {
+                // 箱の位置に関わらず、範囲の真ん中に大きく敷く。
+                measuredPolygon
+                    .frame(
+                        width: area.width * Self.overlaidSizeRatio * position.polygonScale,
+                        height: area.height * Self.overlaidSizeRatio * position.polygonScale
+                    )
+                    .scaleEffect(position.contentScale)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            box()
-                .layoutPriority(1)
-                .anchorPreference(key: ShareCardBoxBoundsKey.self, value: .bounds) { $0 }
+            group(area: area, position: position)
+                .frame(maxWidth: position.placement.isCorner ? area.width * Self.cornerWidthRatio : .infinity)
+                // 動画のステッカーの大きさ(ピンチ、1.8.0 (14))。寄せた角・辺を基準に縮めるので、角に寄せたまま大きさだけが変わる。
+                // 測った枠(`ShareCardTextFrameKey`など)にもこの倍率が入る(吸い付きを縮めた後の大きさで決めるため)。
+                .scaleEffect(position.contentScale, anchor: position.placement.unitPoint)
+                // 大きさはカード(`ShareCardSize.pointSize`)の枠から受け取る。ここで高さを決めないのは、豆知識のカードが
+                // `ViewThatFits`で本文の大きさを選ぶとき、この並びの本来の高さで収まるかを見るため。
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: position.placement.alignment)
         }
-        .frame(maxWidth: position.placement.isCorner ? area.width * Self.cornerWidthRatio : .infinity)
-        .background {
-            GeometryReader { proxy in
-                Color.clear.preference(key: ShareCardGroupFrameKey.self, value: proxy.frame(in: .named(ShareCardCanvas.coordinateSpace)))
-            }
-        }
-        // 動画のステッカーの大きさ(ピンチ、1.8.0 (14))。寄せた角・辺を基準に縮めるので、角に寄せたまま大きさだけが変わる。
-        // 測った枠(`ShareCardGroupFrameKey`)にもこの倍率が入る(吸い付きを縮めた後の大きさで決めるため)。
-        .scaleEffect(position.contentScale, anchor: position.placement.unitPoint)
-        .offset(position.offset)
-        // 大きさはカード(`ShareCardSize.pointSize`)の枠から受け取る。ここで高さを決めないのは、豆知識のカードが
-        // `ViewThatFits`で本文の大きさを選ぶとき、この並びの本来の高さで収まるかを見るため。
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: position.placement.alignment)
         .padding(ShareCardInsets.photoContent(size))
+    }
+
+    @ViewBuilder
+    private func group(area: CGRect, position: ShareCardPosition) -> some View {
+        let polygonHeight = area.height * Self.polygonHeightRatio * position.polygonScale
+        switch stacking {
+        case .stacked:
+            VStack(alignment: position.placement.horizontalAlignment, spacing: spacing) {
+                if model.showsLargePolygon {
+                    measuredPolygon
+                        .frame(maxWidth: .infinity, minHeight: min(minimumPolygonHeight, polygonHeight), maxHeight: polygonHeight)
+                }
+                measuredBox
+                    .layoutPriority(1)
+            }
+        case .sideBySide:
+            // ポリゴンに優先度を付け、箱が縮められる幅を残して先に上限(`sideWidthRatio`)まで取らせる。箱は残りの幅になる。
+            // 幅の決まった小さい箱は縮められないので、ポリゴンの方が残りの幅に縮む(`minimumSideWidth`までは保つ)。
+            let sideWidth = area.width * Self.sideWidthRatio * position.polygonScale
+            HStack(alignment: .center, spacing: spacing) {
+                measuredPolygon
+                    .frame(minWidth: min(Self.minimumSideWidth, sideWidth), idealWidth: sideWidth, maxWidth: sideWidth, maxHeight: polygonHeight * 0.6)
+                    .layoutPriority(1)
+                measuredBox
+            }
+        case .overlaid:
+            measuredBox
+        }
+    }
+
+    /// ポリゴン。指でずらした分(`polygonOffset`)だけずらし、ずらした後の枠をプレビューに渡す。
+    private var measuredPolygon: some View {
+        polygon()
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: ShareCardPolygonFrameKey.self, value: proxy.frame(in: .named(ShareCardCanvas.coordinateSpace)))
+                }
+            }
+            .offset(model.position.polygonOffset)
+    }
+
+    /// 箱。指でずらした分(`offset`)だけずらし、ずらした後の枠をプレビューとアプリ名の置き場所に渡す。
+    private var measuredBox: some View {
+        box()
+            .anchorPreference(key: ShareCardBoxBoundsKey.self, value: .bounds) { $0 }
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: ShareCardTextFrameKey.self, value: proxy.frame(in: .named(ShareCardCanvas.coordinateSpace)))
+                }
+            }
+            .offset(model.position.offset)
     }
 }
 
@@ -173,9 +238,18 @@ struct ShareCardBoxBoundsKey: PreferenceKey {
     }
 }
 
-/// 写真を敷いたカードの、ポリゴンと箱のまとまりの枠(カードのpt、指でずらした後)。
+/// 写真を敷いたカードの、箱(テキストのまとまり)の枠(カードのpt、指でずらした後、1.8.0 (17))。
 /// 豆知識のカードは`ViewThatFits`で同じ並びを何度か組むので、描いたもの(最後に届いた値ではなく、空でない最初の値)を使う。
-struct ShareCardGroupFrameKey: PreferenceKey {
+struct ShareCardTextFrameKey: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// 写真を敷いたカードの、大きなポリゴンの枠(カードのpt、指でずらした後、1.8.0 (17))。ポリゴン「大きく」のときだけ届く。
+struct ShareCardPolygonFrameKey: PreferenceKey {
     static let defaultValue: CGRect? = nil
 
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {

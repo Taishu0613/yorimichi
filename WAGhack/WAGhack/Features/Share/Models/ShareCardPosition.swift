@@ -94,13 +94,18 @@ nonisolated enum ShareCardPlacement: String, CaseIterable, Hashable {
 
 /// 写真を敷いたカードの、まとまりの位置とポリゴンの大きさ(1.8.0 (11))。
 ///
-/// - タップ: 7つの位置(`placement`)のどれかに寄せ、指で動かした分(`offset`)は0に戻す。
-/// - ドラッグ: 寄せた位置からのずれ(`offset`、カードのpt)。離したとき7つの位置の近くなら吸い付く(`snapped(groupFrame:in:cardSize:)`)。
+/// - タップ: まとまり(ポリゴンと箱)を7つの位置(`placement`)のどれかに寄せ、箱を指で動かした分(`offset`)は0に戻す。
+///   ポリゴンを別に動かした分(`polygonOffset`)はそのまま(まとまりの中のずれとして一緒に動く)。
+/// - ドラッグ(1.8.0 (17)から触った方だけ): 箱は`offset`、ポリゴンは`polygonOffset`(どちらもカードのpt)。
+///   離したとき、その枠が7つの位置の近くなら吸い付く(`snapDelta(for:in:cardSize:)`)。
 /// - ピンチ: ポリゴン「大きく」のときのポリゴンの大きさ(`polygonScale`)。動画のステッカーでは、まとまり全体の大きさ(`contentScale`、1.8.0 (14))。
 /// シェア画面を開いている間だけ持ち、内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す。
 nonisolated struct ShareCardPosition: Hashable {
     var placement: ShareCardPlacement = .defaultPlacement
+    /// 箱(テキストのまとまり)を指でずらした分。
     var offset: CGSize = .zero
+    /// 大きなポリゴンを指でずらした分(1.8.0 (17))。
+    var polygonOffset: CGSize = .zero
     var polygonScale: CGFloat = 1
     /// 動画のステッカーの大きさ(まとまり全体に掛ける倍率)。写真のカードでは1のまま。
     var contentScale: CGFloat = 1
@@ -119,9 +124,11 @@ nonisolated struct ShareCardPosition: Hashable {
     /// ドラッグ中に真ん中の線へ吸い付き、ガイド線を出す近さ(pt)。
     static let guideTolerance: CGFloat = 4
 
-    /// タップした所に寄せる。ポリゴンの大きさはそのまま。
+    /// タップした所に寄せる。ポリゴンの大きさと、ポリゴンを別にずらした分はそのまま。
     func placed(at placement: ShareCardPlacement) -> ShareCardPosition {
-        ShareCardPosition(placement: placement, offset: .zero, polygonScale: polygonScale, contentScale: contentScale)
+        ShareCardPosition(
+            placement: placement, offset: .zero, polygonOffset: polygonOffset, polygonScale: polygonScale, contentScale: contentScale
+        )
     }
 
     /// 動画のステッカーのピンチ。範囲に収める。
@@ -137,24 +144,26 @@ nonisolated struct ShareCardPosition: Hashable {
         return scaled
     }
 
-    /// ドラッグを離したとき。まとまりの今の枠(`groupFrame`、ずらした後)の真ん中が、7つの位置のどれかに寄せたときの真ん中から
-    /// カード幅の8%以内なら、その位置に吸い付く。どこにも近くなければ、まとまりの真ん中がカードの外に出ない範囲でそのまま置く。
-    func snapped(groupFrame: CGRect, in area: CGRect, cardSize: CGSize) -> ShareCardPosition {
-        let limit = cardSize.width * Self.snapDistanceRatio
+    /// ドラッグを離したときに、動かしたもの(箱かポリゴン)の枠(`frame`、ずらした後)をさらにずらす量(カードのpt、1.8.0 (17))。
+    /// 枠の真ん中が、同じ大きさの枠を7つの位置のどれかに寄せたときの真ん中からカード幅の8%以内なら、その位置に吸い付く。
+    /// どこにも近くなければ、枠の真ん中がカードの外に出ない範囲でそのまま置く。
+    /// 寄せる位置(`placement`)は変えない(もう一方を動かさないため)。ずらす量をそれぞれのずれ(`offset`・`polygonOffset`)に足す。
+    static func snapDelta(for frame: CGRect, in area: CGRect, cardSize: CGSize) -> CGSize {
+        let limit = cardSize.width * snapDistanceRatio
         let nearest = ShareCardPlacement.allCases
-            .map { ($0, Self.distance($0.frame(of: groupFrame.size, in: area).center, groupFrame.center)) }
-            .min { $0.1 < $1.1 }
-        if let nearest, nearest.1 <= limit {
-            return placed(at: nearest.0)
+            .map { $0.frame(of: frame.size, in: area).center }
+            .min { distance($0, frame.center) < distance($1, frame.center) }
+        if let nearest, distance(nearest, frame.center) <= limit {
+            return CGSize(width: nearest.x - frame.center.x, height: nearest.y - frame.center.y)
         }
-        var kept = self
-        let center = groupFrame.center
-        kept.offset.width += min(max(center.x, 0), cardSize.width) - center.x
-        kept.offset.height += min(max(center.y, 0), cardSize.height) - center.y
-        return kept
+        let center = frame.center
+        return CGSize(
+            width: min(max(center.x, 0), cardSize.width) - center.x,
+            height: min(max(center.y, 0), cardSize.height) - center.y
+        )
     }
 
-    /// ドラッグ中、まとまりの真ん中がカードの真ん中の線に近ければ線に合わせる。合わせた線(縦・横)も返す(ガイド線を出すため)。
+    /// ドラッグ中、動かしているもの(箱かポリゴン)の真ん中がカードの真ん中の線に近ければ線に合わせる。合わせた線(縦・横)も返す(ガイド線を出すため)。
     static func alignedToCenterLines(
         offset: CGSize, groupFrameWithoutOffset frame: CGRect, cardSize: CGSize
     ) -> (offset: CGSize, guides: ShareCardGuides) {

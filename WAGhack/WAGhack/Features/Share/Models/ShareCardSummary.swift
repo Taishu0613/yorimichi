@@ -39,6 +39,8 @@ struct ShareCardShape {
     var isLocation = false
     /// 区画の境の線を描かず、外形だけを描くか(「都道府県だけ」の県の形、1.8.0 (15))。線画のときに使う。
     var drawsOuterOutlineOnly = false
+    /// 立てるピンの先の位置(地図の0〜1の座標)。「県の中の位置」でその街の重心に立てる(1.8.0 (17))。nilなら立てない。
+    var pin: CGPoint? = nil
 }
 
 extension ShareCardSubject {
@@ -106,5 +108,30 @@ extension ShareCardSubject {
                 placeholderSystemImage: content.kind == .designatedCity ? "building.columns.fill" : "map.fill"
             )
         )
+    }
+}
+
+extension SilhouetteMap {
+    /// `codes`の区画のうち、いちばん大きい輪(島)の重心(0〜1の座標)。ピンを立てる所(1.8.0 (17))。区画が無ければnil。
+    ///
+    /// 離島まで混ぜて重心を取ると海の上に出ることがあるので、本体の輪だけで求める。
+    /// 0〜1の座標は横と縦で縮尺が違うが、重心は拡大・縮小しても同じ点に写るので、そのまま求めてよい。
+    func centroid(of codes: Set<String>) -> CGPoint? {
+        let rings = areas.filter { codes.contains($0.code) }.flatMap(\.rings)
+        let measured = rings.compactMap { ring -> (area: CGFloat, center: CGPoint)? in
+            guard ring.count >= 3 else { return nil }
+            var doubledArea: CGFloat = 0
+            var x: CGFloat = 0
+            var y: CGFloat = 0
+            for (start, end) in zip(ring, ring.dropFirst() + [ring[0]]) {
+                let cross = start.x * end.y - end.x * start.y
+                doubledArea += cross
+                x += (start.x + end.x) * cross
+                y += (start.y + end.y) * cross
+            }
+            guard abs(doubledArea) > .ulpOfOne else { return nil }
+            return (abs(doubledArea) / 2, CGPoint(x: x / (3 * doubledArea), y: y / (3 * doubledArea)))
+        }
+        return measured.max { $0.area < $1.area }?.center
     }
 }

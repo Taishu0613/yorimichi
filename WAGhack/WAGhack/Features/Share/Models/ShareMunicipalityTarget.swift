@@ -44,18 +44,23 @@ struct ShareMunicipalityTarget: Hashable {
     var prefectureCode: String { String(code.prefix(2)) }
 
     /// 「ポリゴン内容」で選んだ形(1.8.0 (8)、(15)で3択)。県の地図(区画=市区町村)を使う。
-    /// - 県の中の位置: 県の地図を描き、この街を塗る。県の地図では政令指定都市が区に分かれているので、市そのものなら区のコードも塗る。
+    /// 県の地図では、政令指定都市は区に分けず1つの市として描く(1.8.0 (17)、`ShareLocationPrefectureMap`)。
+    /// ただし選んだ街がその市の区なら、どの区か分かるようその市だけ区に分けて描く(ほかの政令指定都市はまとめたまま)。
+    /// - 県の中の位置: 県の地図を描き、この街を塗って、塗りの重心にピンを立てる(小さな町でも場所が分かるように、1.8.0 (17))。
     /// - 都道府県だけ: 県の地図の区画をすべて塗り、外形だけを描く(`ShareCardShape.drawsOuterOutlineOnly`)。
     /// 市区町村だけのとき・県の地図がまだ無いときはnil(その街だけの形で描く)。
     func locationShape(for mode: ShareCardShapeMode, in store: SilhouetteMapStore) -> ShareCardShape? {
-        guard mode.usesPrefectureMap, let map = store.sharePrefectureMaps[prefectureCode] else { return nil }
+        guard mode.usesPrefectureMap, let locationMap = store.shareLocationPrefectureMaps[prefectureCode] else { return nil }
+        let map = locationMap.map(showingWardsOf: wardCityKey)
         switch mode {
         case .shapeOnly:
             return nil
         case .location:
+            let filledCodes: Set<String> = [locationAreaCode]
             return ShareCardShape(
-                map: map, filledCodes: (wardCodes ?? []).union([code]), outlineWidth: 0.4,
-                placeholderSystemImage: "mappin.and.ellipse", isLocation: true
+                map: map, filledCodes: filledCodes, outlineWidth: 0.4,
+                placeholderSystemImage: "mappin.and.ellipse", isLocation: true,
+                pin: map.centroid(of: filledCodes)
             )
         case .prefectureOnly:
             return ShareCardShape(
@@ -65,8 +70,20 @@ struct ShareMunicipalityTarget: Hashable {
         }
     }
 
+    /// 県の地図でこの街を塗る区画のコード。政令指定都市そのものは区をまとめた市の区画(`DesignatedCity.key`)。
+    var locationAreaCode: String {
+        wardCodes == nil ? code : DesignatedCity.key(prefectureCode: prefectureCode, cityName: name)
+    }
+
+    /// この街が政令指定都市の区なら、その市の`DesignatedCity.key`(県の地図でその市だけ区に分けて描くため)。
+    /// 東京都の特別区は名前に「市」が無いので対象外(`DesignatedCity.cityName(ofWard:)`)。
+    var wardCityKey: String? {
+        guard wardCodes == nil, let cityName = DesignatedCity.cityName(ofWard: name) else { return nil }
+        return DesignatedCity.key(prefectureCode: prefectureCode, cityName: cityName)
+    }
+
     func loadLocationMap(in store: SilhouetteMapStore) async {
-        await store.loadSharePrefectureMapIfNeeded(code: prefectureCode)
+        await store.loadShareLocationPrefectureMapIfNeeded(code: prefectureCode)
     }
 
     /// 本物の地図を撮り分けるときの名前。

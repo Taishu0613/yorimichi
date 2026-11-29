@@ -349,6 +349,22 @@ struct DesignatedCityOutlineTests {
         #expect(ring.boundingBox == GeoBoundingBox(minLongitude: 0, minLatitude: 0, maxLongitude: 2, maxLatitude: 1))
     }
 
+    /// 1.8.0 (17): シェアの県の線画で、政令指定都市の区を1つの市にまとめる。区でない市町村と特別区はまとめない。
+    @Test func 政令指定都市の区を市ごとにまとめた境界を作る() throws {
+        let boundaries = [
+            AdministrativeBoundary(code: "23101", name: "名古屋市千種区", prefectureCode: "23", polygons: [square([(0, 0), (0, 1), (1, 1), (1, 0)])]),
+            AdministrativeBoundary(code: "23102", name: "名古屋市東区", prefectureCode: "23", polygons: [square([(1, 0), (2, 0), (2, 1), (1, 1)])]),
+            AdministrativeBoundary(code: "23219", name: "岩倉市", prefectureCode: "23", polygons: [square([(3, 0), (3, 1), (4, 1), (4, 0)])]),
+        ]
+        let cities = DesignatedCityOutline.cityBoundaries(ofWardsIn: boundaries)
+        let city = try #require(cities.first)
+        #expect(cities.count == 1)
+        #expect(city.code == DesignatedCity.key(prefectureCode: "23", cityName: "名古屋市"))
+        #expect(city.name == "名古屋市")
+        #expect(city.polygons.count == 1)
+        #expect(city.polygons.first?.boundingBox == GeoBoundingBox(minLongitude: 0, minLatitude: 0, maxLongitude: 2, maxLatitude: 1))
+    }
+
     private func square(_ points: [(Double, Double)]) -> BoundaryPolygon {
         let coordinates = (points + [points[0]]).map { CLLocationCoordinate2D(latitude: $0.1, longitude: $0.0) }
         return BoundaryPolygon(exterior: coordinates, holes: [], boundingBox: GeoBoundingBox(enclosing: coordinates)!)

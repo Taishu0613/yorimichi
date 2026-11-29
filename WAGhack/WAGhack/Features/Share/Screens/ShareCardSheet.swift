@@ -22,17 +22,20 @@ enum ShareCardSheetEntry {
 ///    動画(1.8.0 (14))を選ぶと、カードは動画に重ねる透明なステッカーになり(`ShareCardModel.isVideoSticker`)、サイズは縦長に決まる。
 ///    30秒より長い動画は、プレビューの下のスライダーで使う30秒を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
 /// 2. シェアするタイプ(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
-///    - 旅の写真: 街から開いたら「街 / 県」(名前で出す)。県は「〇〇県に来た！」(全国の都道府県を塗ったカード)。
+///    - 旅の写真: 街から開いたら、ポリゴン内容で街か県かが決まる(1.8.0 (17)。(16)までは写真の下の「〇〇市 / 〇〇県」)。
+///      市区町村だけ・県の中の位置なら街のカード、都道府県だけなら「〇〇県に来た！」(全国の都道府県を塗ったカード)。
 ///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
 ///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
 /// 3. レイアウト(写真・動画を敷いたときだけ、1.8.0 (14)): 標準・小さい箱・縦書き・線の地図。
-///    箱を使うレイアウト(標準・小さい箱)のときだけ、その下に小さく箱の見た目(アプリの色・白の線・黒の線)と枠線(あり・なし)。
+///    箱を使うレイアウト(標準・小さい箱)のときだけ、その下に小さく箱の見た目(アプリの色・白の線・黒の線)と枠線(あり・なし)、
+///    ポリゴン「大きく」なら並び(上下・左右・重ねる、1.8.0 (17))。
 /// 4. ポリゴンについて(写真・動画を敷いたときだけ): ポリゴンの表示(大きく / 文章の横 / なし)と、
-///    街のカードならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ)。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
+///    街から開いた旅の写真ならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ。写真が無くても出す。街か県のカードかも決める)。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
 /// 5. テキストについて: 街のカードのテキスト内容(なし(初訪問)・みどころ・都市伝説・スポット)、初訪問なら情報(全国・県内・年月日、1.8.0 (12))、
 ///    スポットが複数あれば載せるスポット、写真・動画を敷いたときは書体(ゴシック・明朝、1.8.0 (13))。選ぶものが無ければ見出しごと出さない。
 /// 6. 縦長 / 正方形(`ShareCardSheetScaffold`)。
 /// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
+/// ドラッグはポリゴンとテキスト(箱)の触った方だけを動かし(1.8.0 (17))、動かしたらプレビューの角の↺で初めの位置に戻せる。
 /// 動かした位置は、内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す(そのカードのためのものなので)。
 /// 写真・箱の見た目・大きさ・書体・枠線・ポリゴン・位置の見せ方は、内容を変えてもそのまま残す(写真と位置のほかは最後に選んだものを覚えておく)。
 ///
@@ -76,6 +79,8 @@ struct ShareCardSheet: View {
     @State private var videoExporter = ShareVideoExportController()
     @AppStorage(ShareCardBoxStyle.storageKey) private var boxStyle: ShareCardBoxStyle = .defaultStyle
     @AppStorage(ShareCardArrangement.storageKey) private var arrangement: ShareCardArrangement = .defaultArrangement
+    /// ポリゴン「大きく」のときのポリゴンとテキストの並び(1.8.0 (17))。
+    @AppStorage(ShareCardStacking.storageKey) private var stacking: ShareCardStacking = .defaultStacking
     @AppStorage(ShareCardShapeMode.storageKey) private var shapeMode: ShareCardShapeMode = .defaultMode
     @AppStorage(ShareCardPolygonStyle.storageKey) private var polygonStyle: ShareCardPolygonStyle = .defaultStyle
     @AppStorage(ShareCardTypeface.storageKey) private var typeface: ShareCardTypeface = .defaultTypeface
@@ -146,6 +151,7 @@ struct ShareCardSheet: View {
             VStack(spacing: 6) {
                 ShareCardInteractivePreview(
                     model: model, rendered: rendered, size: size, position: $position, isInteracting: $isInteracting,
+                    initialPosition: .initial(for: arrangement),
                     video: video.map { (player: playback.player as AVPlayer, displaySize: $0.displaySize) }
                 )
                 if let video, video.needsTrimming {
@@ -165,9 +171,16 @@ struct ShareCardSheet: View {
             // レイアウト・ポリゴンを選べるのは写真・動画を敷いたときだけ。写真が無いカードは(6)の地図の枠と箱の並びが決まっていて、
             // 箱はアプリの色で描く(`ShareCardModel.effectiveBoxStyle`)。
             if hasBackground {
-                ShareCardArrangementControls(arrangement: $arrangement, boxStyle: $boxStyle, border: $border)
-                ShareCardPolygonControls(polygonStyle: $polygonStyle, shapeMode: $shapeMode, canChoosePlace: selection.canShowLocation)
+                ShareCardArrangementControls(
+                    arrangement: $arrangement, boxStyle: $boxStyle, border: $border, stacking: $stacking,
+                    showsStacking: polygonStyle == .large
+                )
             }
+            // ポリゴン内容は街のカードか県のカードかも決めるので、写真が無くても出す(写真が無いときはポリゴンの表示を出さない)。
+            ShareCardPolygonControls(
+                polygonStyle: $polygonStyle, shapeMode: $shapeMode, showsPolygonStyle: hasBackground,
+                canChoosePlace: choice.canChoosePolygonContent(hasTown: townSubject != nil)
+            )
             textControls(selection: selection, hasBackground: hasBackground)
         } footer: {
             if video != nil {
@@ -180,7 +193,9 @@ struct ShareCardSheet: View {
             }
         }
         // 動かした位置はそのカードのためのもの。内容・範囲・ポリゴンの種類・レイアウト・背景(写真か動画か)を変えたら初めの位置に戻す。
-        .onChange(of: PositionScope(selection: selection, polygonStyle: polygonStyle, arrangement: arrangement, isVideo: video != nil)) {
+        .onChange(of: PositionScope(
+            selection: selection, polygonStyle: polygonStyle, arrangement: arrangement, stacking: stacking, isVideo: video != nil
+        )) {
             position = .initial(for: arrangement)
         }
         .onAppear {
@@ -220,7 +235,7 @@ struct ShareCardSheet: View {
             selection: selection, size: size, isMapReady: isMapReady,
             hasBackdrop: backdropKey.flatMap(snapshotStore.backdrop(for:)) != nil,
             photoID: photo.map(ObjectIdentifier.init), videoURL: video?.url, boxStyle: boxStyle, arrangement: arrangement, typeface: typeface, border: border,
-            polygonStyle: polygonStyle,
+            polygonStyle: polygonStyle, stacking: stacking,
             position: isInteracting ? nil : position,
             shapePlace: shapePlace, hasLocationShape: locationShape != nil, infoLine: infoLine,
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
@@ -235,7 +250,8 @@ struct ShareCardSheet: View {
                 subject: subject, size: video == nil ? size : .story, photo: video == nil ? photo : nil, isVideoSticker: video != nil,
                 // 写真・動画があるときは本物の地図を使わない。
                 backdrop: hasBackground ? nil : backdropKey.flatMap(snapshotStore.backdrop(for:)),
-                boxStyle: boxStyle, arrangement: arrangement, polygonStyle: polygonStyle, position: position, locationShape: locationShape,
+                boxStyle: boxStyle, arrangement: arrangement, polygonStyle: polygonStyle, stacking: stacking, position: position,
+                locationShape: locationShape,
                 typeface: typeface, border: border
             )
             self.model = model
@@ -280,6 +296,7 @@ struct ShareCardSheet: View {
 
     private func makeSelection(candidates: ShareScopeCandidates) -> ShareCardSelection {
         choice.selection(
+            shapeMode: shapeMode,
             townPrefectureCode: townSubject.map { String($0.target.code.prefix(2)) },
             prefectureCodes: candidates.prefectures.map(\.code),
             designatedCityCodes: candidates.designatedCities.map(\.code)
@@ -309,18 +326,10 @@ struct ShareCardSheet: View {
         }
     }
 
-    /// 旅の写真。街から開いたら「街 / 県」。それ以外から開いたら県を選ぶ1行。
+    /// 旅の写真。街から開いたら選ぶものは無い(街か県かは「ポリゴン内容」で決める、1.8.0 (17))。それ以外から開いたら県を選ぶ1行。
     @ViewBuilder
     private func tripControls(candidates: ShareScopeCandidates) -> some View {
-        if let townSubject {
-            // 「街 / 県」は、どちらの名前が主役のカードになるかが分かるよう名前で出す(名前が無いときだけ「街」「県」)。
-            // 「ポリゴン内容」と取り違えないよう、見出しは付けずに「シェアするタイプ」のすぐ下に置く(1.8.0 (15))。
-            let names: [ShareTripPlace: String] = [.town: townSubject.target.name, .prefecture: townSubject.target.prefectureName]
-            ShareCardSegmentedPicker(
-                title: "旅の写真にする場所", selection: $choice.tripPlace, options: ShareTripPlace.allCases,
-                label: { names[$0].flatMap { $0.isEmpty ? nil : $0 } ?? $0.title }
-            )
-        } else {
+        if townSubject == nil {
             regionPicker(candidates: candidates, includesDesignatedCities: false)
         }
     }
@@ -403,6 +412,7 @@ struct ShareCardSheet: View {
         let selection: ShareCardSelection
         let polygonStyle: ShareCardPolygonStyle
         let arrangement: ShareCardArrangement
+        let stacking: ShareCardStacking
         let isVideo: Bool
     }
 
@@ -418,6 +428,7 @@ struct ShareCardSheet: View {
         let typeface: ShareCardTypeface
         let border: ShareCardBorder
         let polygonStyle: ShareCardPolygonStyle
+        let stacking: ShareCardStacking
         /// 指で動かしている間はnil(離したときに描き直す)。
         let position: ShareCardPosition?
         let shapePlace: ShareCardShapeMode

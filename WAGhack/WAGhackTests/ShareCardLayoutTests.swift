@@ -23,9 +23,52 @@ struct ShareCardLayoutTests {
         #expect(ShareCardPosition.initial(for: .lineMap).placement == .bottom)
         #expect(Set([
             ShareCardArrangement.storageKey, ShareCardBoxStyle.storageKey, ShareCardShapeMode.storageKey, ShareCardPolygonStyle.storageKey,
-            ShareCardTypeface.storageKey, ShareCardBorder.storageKey,
-        ]).count == 6)
+            ShareCardTypeface.storageKey, ShareCardBorder.storageKey, ShareCardStacking.storageKey,
+        ]).count == 7)
         #expect(ShareCardModel(subject: .trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: []), size: .story).position == .initial)
+    }
+
+    /// 1.8.0 (17): ポリゴン「大きく」のときの並び。初めは(16)までと同じ上下。
+    @Test func 並びは上下_左右_重ねるで初めは上下() {
+        #expect(ShareCardStacking.defaultStacking == .stacked)
+        #expect(ShareCardStacking.allCases.map(\.rawValue) == ["stacked", "sideBySide", "overlaid"])
+        #expect(ShareCardStacking.allCases.map(\.title) == ["上下", "左右", "重ねる"])
+        #expect(ShareCardModel(subject: .trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: []), size: .story).stacking == .stacked)
+    }
+
+    // MARK: - 県の線画の政令指定都市とピン(1.8.0 (17))
+
+    /// 県の線画では政令指定都市を1つの市で描き、選んだ街がその市の区なら、その市だけ区に分けて描く。
+    @Test func 県の線画は政令指定都市を市で描き選んだ区の市だけ区に分ける() {
+        let nagoya = DesignatedCity.key(prefectureCode: "23", cityName: "名古屋市")
+        let toyota = "23211"
+        let map = SilhouetteMap(
+            areas: [nagoya, "23101", "23106", toyota].map { SilhouetteMap.Area(code: $0, rings: []) }, aspectRatio: 1, insetFrame: nil
+        )
+        let locationMap = ShareLocationPrefectureMap(map: map, cityKeyByWardCode: ["23101": nagoya, "23106": nagoya])
+        #expect(locationMap.map(showingWardsOf: nil).areas.map(\.code) == [nagoya, toyota])
+        #expect(locationMap.map(showingWardsOf: nagoya).areas.map(\.code) == ["23101", "23106", toyota])
+
+        let ward = ShareMunicipalityTarget(code: "23106", name: "名古屋市中区", prefectureName: "愛知県")
+        #expect(ward.wardCityKey == nagoya)
+        #expect(ward.locationAreaCode == "23106")
+        let city = ShareMunicipalityTarget(code: "23100", name: "名古屋市", prefectureName: "愛知県", wardCodes: ["23101", "23106"])
+        #expect(city.wardCityKey == nil)
+        #expect(city.locationAreaCode == nagoya)
+        // 東京都の特別区は政令指定都市の区ではない。
+        #expect(ShareMunicipalityTarget(code: "13101", name: "千代田区", prefectureName: "東京都").wardCityKey == nil)
+    }
+
+    @Test func ピンは塗る区画のいちばん大きい輪の重心に立てる() throws {
+        let large = [CGPoint(x: 0, y: 0), CGPoint(x: 0.4, y: 0), CGPoint(x: 0.4, y: 0.4), CGPoint(x: 0, y: 0.4), CGPoint(x: 0, y: 0)]
+        let island = [CGPoint(x: 0.9, y: 0.9), CGPoint(x: 1, y: 0.9), CGPoint(x: 1, y: 1), CGPoint(x: 0.9, y: 0.9)]
+        let map = SilhouetteMap(
+            areas: [SilhouetteMap.Area(code: "a", rings: [large, island]), SilhouetteMap.Area(code: "b", rings: [])], aspectRatio: 1, insetFrame: nil
+        )
+        let pin = try #require(map.centroid(of: ["a"]))
+        #expect(abs(pin.x - 0.2) < 0.0001)
+        #expect(abs(pin.y - 0.2) < 0.0001)
+        #expect(map.centroid(of: ["b"]) == nil)
     }
 
     /// 選んだ値はUserDefaultsに`rawValue`で残る。(5)(6)と同じキー・値にして、前に選んだ見た目を引き継ぐ。
@@ -138,12 +181,12 @@ struct ShareCardLayoutTests {
         #expect((scales.last ?? 0) >= 0.6)
     }
 
-    /// 1.8.0 (15): 「ポリゴン内容」を選べるのは街のカードだけ。県・政令市は写真が無いカードだけ(6)のまま日本の中の位置を添える。
-    @Test func 場所を選べるのは街のカードだけで県は写真が無いときだけ日本の中の位置() {
-        #expect(selection(.town).canShowLocation)
-        #expect(!selection(.region(.prefecture(code: "23"))).canShowLocation)
-        #expect(!selection(.region(.designatedCity(code: "23100"))).canShowLocation)
-        #expect(!selection(.region(.japan)).canShowLocation)
+    /// 1.8.0 (17): 「ポリゴン内容」を選べるのは街から開いた旅の写真だけ(県のカードでも出す)。県・政令市は写真が無いカードだけ(6)のまま日本の中の位置を添える。
+    @Test func 場所を選べるのは街から開いた旅の写真だけで県は写真が無いときだけ日本の中の位置() {
+        #expect(ShareCardChoice(purpose: .trip).canChoosePolygonContent(hasTown: true))
+        #expect(!ShareCardChoice(purpose: .trip).canChoosePolygonContent(hasTown: false))
+        #expect(!ShareCardChoice(purpose: .prefectureProgress).canChoosePolygonContent(hasTown: true))
+        #expect(!ShareCardChoice(purpose: .japanProgress).canChoosePolygonContent(hasTown: true))
 
         for mode in ShareCardShapeMode.allCases {
             #expect(selection(.town).shapePlace(chosen: mode, hasBackground: true) == mode)
@@ -239,28 +282,29 @@ struct ShareCardLayoutTests {
         #expect(ShareCardPlacement.bottomTrailing.frame(of: size, in: area).origin == CGPoint(x: 210, y: 470))
     }
 
-    @Test func タップで寄せると動かした分は0に戻りポリゴンの大きさは残る() {
-        let position = ShareCardPosition(placement: .bottom, offset: CGSize(width: 30, height: -40), polygonScale: 1.2)
-        #expect(position.placed(at: .topLeading) == ShareCardPosition(placement: .topLeading, offset: .zero, polygonScale: 1.2))
+    @Test func タップで寄せると文字を動かした分は0に戻りポリゴンのずれと大きさは残る() {
+        let position = ShareCardPosition(
+            placement: .bottom, offset: CGSize(width: 30, height: -40), polygonOffset: CGSize(width: 5, height: 6), polygonScale: 1.2
+        )
+        #expect(position.placed(at: .topLeading) == ShareCardPosition(
+            placement: .topLeading, offset: .zero, polygonOffset: CGSize(width: 5, height: 6), polygonScale: 1.2
+        ))
     }
 
-    @Test func ドラッグを離したとき近い位置に吸い付き遠ければそのまま() {
+    /// 1.8.0 (17): 箱とポリゴンは別々に動かすので、寄せる位置は変えず、動かしたものの枠だけを7つの位置に吸い付ける。
+    @Test func ドラッグを離したとき動かしたものの枠が近い位置に吸い付き遠ければそのまま() {
         let cardSize = ShareCardSize.story.pointSize
         let area = ShareCardInsets.photoContentArea(.story)
-        let groupSize = CGSize(width: 200, height: 120)
-        let topLeading = ShareCardPlacement.topLeading.frame(of: groupSize, in: area)
-        let start = ShareCardPosition(placement: .bottom, offset: CGSize(width: -90, height: -300))
+        let itemSize = CGSize(width: 200, height: 120)
+        let topLeading = ShareCardPlacement.topLeading.frame(of: itemSize, in: area)
         // 左上に寄せたときの位置からカード幅の8%(28.8pt)以内なら左上に吸い付く。
-        let near = start.snapped(groupFrame: topLeading.offsetBy(dx: 20, dy: 10), in: area, cardSize: cardSize)
-        #expect(near == ShareCardPosition(placement: .topLeading))
+        #expect(ShareCardPosition.snapDelta(for: topLeading.offsetBy(dx: 20, dy: 10), in: area, cardSize: cardSize) == CGSize(width: -20, height: -10))
         // どこからも遠ければ、置いた所のまま。
         let middleLeft = CGRect(x: area.minX + 30, y: area.minY + 130, width: 200, height: 120)
-        #expect(start.snapped(groupFrame: middleLeft, in: area, cardSize: cardSize) == start)
+        #expect(ShareCardPosition.snapDelta(for: middleLeft, in: area, cardSize: cardSize) == .zero)
         // 真ん中がカードの外に出たら、外に出ない所まで戻す。
         let outside = CGRect(x: cardSize.width - 50, y: 200, width: 200, height: 120)
-        let clamped = start.snapped(groupFrame: outside, in: area, cardSize: cardSize)
-        #expect(clamped.offset.width == start.offset.width - 50)
-        #expect(clamped.offset.height == start.offset.height)
+        #expect(ShareCardPosition.snapDelta(for: outside, in: area, cardSize: cardSize) == CGSize(width: -50, height: 0))
     }
 
     @Test func ドラッグ中は真ん中の線に近ければ合わせてガイド線を出す() {
@@ -325,13 +369,15 @@ struct ShareCardLayoutTests {
         #expect(ShareCardPurpose.initial(for: .region(.designatedCity(code: "23100"))) == .prefectureProgress)
     }
 
-    @Test func 旅の写真は街かその県の来たカード() {
+    /// 1.8.0 (17): 街か県かは「ポリゴン内容」で決める(都道府県だけなら県のカード)。
+    @Test func 旅の写真はポリゴン内容で街かその県の来たカード() {
         var choice = ShareCardChoice(purpose: .trip, townKind: .legend)
-        let town = choice.selection(townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: [])
-        #expect(town.target == .town)
-        #expect(town.townKind == .legend)
-        choice.tripPlace = .prefecture
-        let prefecture = choice.selection(townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: [])
+        for mode in [ShareCardShapeMode.shapeOnly, .location] {
+            let town = choice.selection(shapeMode: mode, townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: [])
+            #expect(town.target == .town)
+            #expect(town.townKind == .legend)
+        }
+        let prefecture = choice.selection(shapeMode: .prefectureOnly, townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: [])
         #expect(prefecture.target == .region(.prefecture(code: "23")))
         #expect(prefecture.isNationwidePrefecture)
         // 街から開いていなければ、選んだ県(無ければ候補の先頭)の来たカード。
