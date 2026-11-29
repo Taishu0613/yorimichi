@@ -8,7 +8,7 @@ import UIKit
 
 /// 1.8.0 (15)の見本。名古屋市の初訪問を、ポリゴンの場所3種(市区町村だけ／県の中の位置／都道府県だけ)× 形「大きく」で3枚、
 /// 縦書き・線の地図で1枚ずつ(名古屋城の明るい石垣・空の上で小さい字が読めるか)、スポット(名古屋城)を1枚、
-/// シェア画面全体(見出し「ポリゴン」「テキスト」が写る長さ)を1枚書き出す。
+/// シェア画面全体(見出し「ポリゴンについて」「テキストについて」が写る長さ)を1枚書き出す。
 /// ふだんのテストでは動かさない。
 ///
 /// `TEST_RUNNER_SHARE_CARD_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/ShareCardSampleRenderer ...`
@@ -117,7 +117,7 @@ struct ShareCardSampleRenderer {
         try await writeSheetSnapshot(townSubject: townSubject, photo: nagoyaPhoto, store: store, in: directory)
     }
 
-    /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。初訪問で開き、見出し「ポリゴン」「テキスト」まで写るようにする。`ImageRenderer`ではセグメントやメニューが描けないので、
+    /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。初訪問で開き、見出し「ポリゴンについて」「テキストについて」まで写るようにする。`ImageRenderer`ではセグメントやメニューが描けないので、
     /// 窓に載せて`drawHierarchy`で撮る。訪問記録は架空のもの(愛知県の2市区と東京都の1区)をメモリ上のデータベースに入れる。
     private func writeSheetSnapshot(
         townSubject: MunicipalityShareSubject, photo: UIImage, store: SilhouetteMapStore, in directory: URL

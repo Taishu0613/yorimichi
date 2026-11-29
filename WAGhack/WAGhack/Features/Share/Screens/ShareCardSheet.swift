@@ -16,19 +16,20 @@ enum ShareCardSheetEntry {
 
 /// 地図・市区町村のカードをシェアする画面(1.8.0 (5)で地図のシェアと市区町村のシェアを1つにした)。
 ///
-/// 1.8.0 (11)で、ボタンを増やさずに使いみちの順に並べ直し、(15)で「ポリゴン」「テキスト」の見出しにまとめた(上から)。
+/// 1.8.0 (11)で、ボタンを増やさずに使いみちの順に並べ直し、(15)で「ポリゴンについて」「テキストについて」の見出しにまとめた(上から)。
+/// 見出しの名前は(15)でユーザーが決めた(「シェアする内容」→「シェアするタイプ」、「形」→「ポリゴンの表示」、「文章」→「テキスト内容」)。
 /// 1. 背景: 写真・動画を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
 ///    動画(1.8.0 (14))を選ぶと、カードは動画に重ねる透明なステッカーになり(`ShareCardModel.isVideoSticker`)、サイズは縦長に決まる。
 ///    30秒より長い動画は、プレビューの下のスライダーで使う30秒を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
-/// 2. シェアする内容(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
+/// 2. シェアするタイプ(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
 ///    - 旅の写真: 街から開いたら「街 / 県」(名前で出す)。県は「〇〇県に来た！」(全国の都道府県を塗ったカード)。
 ///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
 ///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
 /// 3. レイアウト(写真・動画を敷いたときだけ、1.8.0 (14)): 標準・小さい箱・縦書き・線の地図。
 ///    箱を使うレイアウト(標準・小さい箱)のときだけ、その下に小さく箱の見た目(アプリの色・白の線・黒の線)と枠線(あり・なし)。
-/// 4. ポリゴン(写真・動画を敷いたときだけ): 形(大きく / 文章の横 / なし)と、街のカードなら場所(市区町村だけ / 県の中の位置 / 都道府県だけ)。
-///    縦書き・線の地図でも形を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
-/// 5. テキスト: 街のカードの文章(なし(初訪問)・みどころ・都市伝説・スポット)、初訪問なら情報(全国・県内・年月日、1.8.0 (12))、
+/// 4. ポリゴンについて(写真・動画を敷いたときだけ): ポリゴンの表示(大きく / 文章の横 / なし)と、
+///    街のカードならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ)。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
+/// 5. テキストについて: 街のカードのテキスト内容(なし(初訪問)・みどころ・都市伝説・スポット)、初訪問なら情報(全国・県内・年月日、1.8.0 (12))、
 ///    スポットが複数あれば載せるスポット、写真・動画を敷いたときは書体(ゴシック・明朝、1.8.0 (13))。選ぶものが無ければ見出しごと出さない。
 /// 6. 縦長 / 正方形(`ShareCardSheetScaffold`)。
 /// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
@@ -129,7 +130,7 @@ struct ShareCardSheet: View {
         let backdropKey = factory.backdropKey(for: selection, size: size)
         let isMapReady = factory.isMapReady(for: selection)
         let hasBackground = photo != nil || video != nil
-        // 「場所」は街のカードだけが選ぶ。県・政令市は写真が無いときだけ日本の中の位置を添える(`ShareCardSelection.shapePlace`)。
+        // 「ポリゴン内容」は街のカードだけが選ぶ。県・政令市は写真が無いときだけ日本の中の位置を添える(`ShareCardSelection.shapePlace`)。
         // 縦書き・線の地図の線の地図も、この形を使う。
         let shapePlace = selection.shapePlace(chosen: shapeMode, hasBackground: hasBackground)
         let usesLocation = shapePlace.usesPrefectureMap
@@ -285,7 +286,7 @@ struct ShareCardSheet: View {
         )
     }
 
-    // MARK: - シェアする内容
+    // MARK: - シェアするタイプ
 
     @ViewBuilder
     private func purposeControls(candidates: ShareScopeCandidates) -> some View {
@@ -295,7 +296,7 @@ struct ShareCardSheet: View {
         )
         // まだどこも訪れていないとき(全国しか無いとき)は、内容の選択を出さない。
         if purposes.count > 1 {
-            ShareCardSegmentedControl(title: "シェアする内容", selection: $choice.purpose, options: purposes, label: \.title)
+            ShareCardSegmentedControl(title: "シェアするタイプ", selection: $choice.purpose, options: purposes, label: \.title)
         }
         switch purposes.contains(choice.purpose) ? choice.purpose : .japanProgress {
         case .trip:
@@ -313,7 +314,7 @@ struct ShareCardSheet: View {
     private func tripControls(candidates: ShareScopeCandidates) -> some View {
         if let townSubject {
             // 「街 / 県」は、どちらの名前が主役のカードになるかが分かるよう名前で出す(名前が無いときだけ「街」「県」)。
-            // ポリゴンの「場所」と取り違えないよう、見出しは付けずに「シェアする内容」のすぐ下に置く(1.8.0 (15))。
+            // 「ポリゴン内容」と取り違えないよう、見出しは付けずに「シェアするタイプ」のすぐ下に置く(1.8.0 (15))。
             let names: [ShareTripPlace: String] = [.town: townSubject.target.name, .prefecture: townSubject.target.prefectureName]
             ShareCardSegmentedPicker(
                 title: "旅の写真にする場所", selection: $choice.tripPlace, options: ShareTripPlace.allCases,
@@ -326,7 +327,7 @@ struct ShareCardSheet: View {
 
     // MARK: - テキスト
 
-    /// 「テキスト」(1.8.0 (15))。街のカードの文章・情報・載せるスポットと、写真・動画を敷いたときの書体。選ぶものが無ければ出さない。
+    /// 「テキストについて」(1.8.0 (15))。街のカードのテキスト内容・情報・載せるスポットと、写真・動画を敷いたときの書体。選ぶものが無ければ出さない。
     @ViewBuilder
     private func textControls(selection: ShareCardSelection, hasBackground: Bool) -> some View {
         let townSubject = selection.target == .town ? self.townSubject : nil
@@ -337,9 +338,9 @@ struct ShareCardSheet: View {
         let spots = selection.townKind == .spots ? townSubject?.spots ?? [] : []
         let showsSpots = spots.count > 1
         if showsKinds || showsInfo || showsSpots || hasBackground {
-            ShareCardLabeledControl("テキスト") {
+            ShareCardLabeledControl("テキストについて") {
                 if showsKinds {
-                    ShareCardSubRow("文章") {
+                    ShareCardSubRow("テキスト内容") {
                         ShareCardChips(selection: $choice.townKind, options: kinds, label: \.textTitle)
                     }
                 }

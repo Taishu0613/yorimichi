@@ -37,8 +37,9 @@ struct ShareCardRegionPicker: View {
     }
 }
 
-/// 見出し(「レイアウト」「ポリゴン」「テキスト」)の下に並べる1行(1.8.0 (15))。左に小さな見出し、右に選択肢。
-/// 見出しの幅をそろえて選択肢の左端を縦にそろえ、行の間は`ShareCardLabeledControl`の間隔にそろえる。
+/// 見出し(「レイアウト」「ポリゴンについて」「テキストについて」)の下に並べる1行(1.8.0 (15))。小さな見出しの下に選択肢。
+/// 「ポリゴンの表示」「テキスト内容」のような長い見出しでも選択肢を狭めないよう、見出しは選択肢の上に置く。
+/// 行の間は`ShareCardLabeledControl`の間隔にそろえる。
 struct ShareCardSubRow<Control: View>: View {
     let title: String
     @ViewBuilder let control: () -> Control
@@ -48,16 +49,12 @@ struct ShareCardSubRow<Control: View>: View {
         self.control = control
     }
 
-    /// 小さな見出しの幅。いちばん長い「スポット」が1行に入る幅。
-    static var titleWidth: CGFloat { 48 }
-
     var body: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(Pop.muted)
                 .lineLimit(1)
-                .frame(width: Self.titleWidth, alignment: .leading)
                 // 選択肢(Picker)に同じ見出しを付けて読み上げるので、ここは読み上げない。
                 .accessibilityHidden(true)
             control()
@@ -118,23 +115,23 @@ struct ShareCardArrangementControls: View {
     }
 }
 
-/// 「ポリゴン」(1.8.0 (15)。(11)〜(14)は「形」の行と、その右端の「県の中の位置」の切り替え)。
-/// - 形: 大きく・文章の横・なし。縦書き・線の地図でも選べる(大きく・文章の横はそのレイアウトの決まった置き方)。
-/// - 場所: 市区町村だけ・県の中の位置・都道府県だけ。街のカードで、形が「なし」でないときだけ。
+/// 「ポリゴンについて」(1.8.0 (15)。(11)〜(14)は「形」の行と、その右端の「県の中の位置」の切り替え)。
+/// - ポリゴンの表示(〜(14)の「形」): 大きく・文章の横・なし。縦書き・線の地図でも選べる(大きく・文章の横はそのレイアウトの決まった置き方)。
+/// - ポリゴン内容(〜(14)の「県の中の位置」): 市区町村だけ・県の中の位置・都道府県だけ。街のカードで、表示が「なし」でないときだけ。
 struct ShareCardPolygonControls: View {
     @Binding var polygonStyle: ShareCardPolygonStyle
     @Binding var shapeMode: ShareCardShapeMode
-    /// 場所を選べるか(街のカードだけ。`ShareCardSelection.canShowLocation`)。
+    /// ポリゴン内容を選べるか(街のカードだけ。`ShareCardSelection.canShowLocation`)。
     let canChoosePlace: Bool
 
     var body: some View {
-        ShareCardLabeledControl("ポリゴン") {
-            ShareCardSubRow("形") {
-                ShareCardSegmentedPicker(title: "形", selection: $polygonStyle, options: ShareCardPolygonStyle.allCases, label: \.title)
+        ShareCardLabeledControl("ポリゴンについて") {
+            ShareCardSubRow("ポリゴンの表示") {
+                ShareCardSegmentedPicker(title: "ポリゴンの表示", selection: $polygonStyle, options: ShareCardPolygonStyle.allCases, label: \.title)
             }
             if canChoosePlace, polygonStyle != .none {
-                ShareCardSubRow("場所") {
-                    ShareCardSegmentedPicker(title: "場所", selection: $shapeMode, options: ShareCardShapeMode.allCases, label: \.title)
+                ShareCardSubRow("ポリゴン内容") {
+                    ShareCardSegmentedPicker(title: "ポリゴン内容", selection: $shapeMode, options: ShareCardShapeMode.allCases, label: \.title)
                 }
             }
         }
@@ -177,7 +174,7 @@ struct ShareCardMenuPicker<Value: Hashable>: View {
     }
 }
 
-/// 見出しの付いた、項目が少ない選択肢のセグメント(シェアする内容・塗り)。
+/// 見出しの付いた、項目が少ない選択肢のセグメント(シェアするタイプ・塗り)。
 struct ShareCardSegmentedControl<Value: Hashable & Identifiable>: View {
     let title: String
     @Binding var selection: Value

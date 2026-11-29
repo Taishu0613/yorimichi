@@ -131,7 +131,7 @@ nonisolated enum ShareCardArrangement: String, CaseIterable, Identifiable, Hasha
     static let defaultArrangement: ShareCardArrangement = .standard
 }
 
-/// 写真を敷いたカードのポリゴン(1.8.0 (11))。シェア画面の「ポリゴン」の「形」で選び、最後に選んだものを覚えておく。
+/// 写真を敷いたカードのポリゴン(1.8.0 (11))。シェア画面の「ポリゴンについて」の「ポリゴンの表示」で選び、最後に選んだものを覚えておく。
 ///
 /// 縦書き・線の地図(1.8.0 (15)から)では、大きく・文章の横はそのレイアウトの決まった所に線の地図を添え、なしなら添えない。
 /// 値はUserDefaultsに残るので`rawValue`は変えない。
@@ -157,7 +157,7 @@ nonisolated enum ShareCardPolygonStyle: String, CaseIterable, Identifiable, Hash
     static let defaultStyle: ShareCardPolygonStyle = .large
 }
 
-/// ポリゴンの「場所」(1.8.0 (8)で「県の中の位置」を足し、(15)で3択にした)。シェア画面の「ポリゴン」の「場所」で選び、最後に選んだものを覚えておく。
+/// 「ポリゴン内容」(1.8.0 (8)で「県の中の位置」を足し、(15)で3択にした)。シェア画面の「ポリゴンについて」の「ポリゴン内容」で選び、最後に選んだものを覚えておく。
 ///
 /// 「その街が何県のどこか分かるように」との声から「県の中の位置」を足し、(15)で「都道府県そのもの(市区町村分けなし)も選びたい」との声から
 /// 「都道府県だけ」を足した。選べるのは街のカードだけ(`ShareCardSelection.canShowLocation`)。
@@ -188,7 +188,7 @@ nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashabl
     static let defaultMode: ShareCardShapeMode = .location
 }
 
-/// 写真を敷いたカードの書体(1.8.0 (13))。シェア画面の「テキスト」の「書体」で選び((13)(14)は「箱」の行の下)、最後に選んだものを覚えておく。
+/// 写真を敷いたカードの書体(1.8.0 (13))。シェア画面の「テキストについて」の「書体」で選び((13)(14)は「箱」の行の下)、最後に選んだものを覚えておく。
 ///
 /// 明朝は、太い明朝を横に詰めた映画のタイトルのような見出しにする。外部の書体は同梱せず(使用許諾の問題を避けるため)、
 /// iOSに入っているヒラギノ明朝だけを使う。見出し(市区町村名・スポット名・大きな数字・アプリ名)だけを横に詰め、本文は詰めない。

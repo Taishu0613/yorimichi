@@ -20,11 +20,11 @@ struct ShareCardSelection: Hashable {
         return false
     }
 
-    /// ポリゴンの「場所」(市区町村だけ・県の中の位置・都道府県だけ)を選べるか。街のカードだけ(1.8.0 (15))。
+    /// 「ポリゴン内容」(市区町村だけ・県の中の位置・都道府県だけ)を選べるか。街のカードだけ(1.8.0 (15))。
     /// 県・全国の制覇率のカードは、ポリゴンがもともと訪れた所を塗った地図なので選ばせない。
     var canShowLocation: Bool { target == .town }
 
-    /// 形を差し替えるのに使う「場所」(`ShareCardSubjectFactory.locationShape`)。
+    /// 形を差し替えるのに使う「ポリゴン内容」(`ShareCardSubjectFactory.locationShape`)。
     /// - 街: 選んだもの。
     /// - 都道府県・政令指定都市: 写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える(`location`)。
     ///   写真・動画を敷いたカードには添えない(シェア画面で選べないものを出さないため)。
@@ -91,7 +91,7 @@ struct ShareCardSubjectFactory {
         }
     }
 
-    /// 「場所」で差し替える形(1.8.0 (8)、(15)で街は3択)。市区町村だけ・一回り大きな地図がまだ無いときはnil。
+    /// 「ポリゴン内容」で差し替える形(1.8.0 (8)、(15)で街は3択)。市区町村だけ・一回り大きな地図がまだ無いときはnil。
     ///
     /// - この街: その県の地図で、県の中の位置か県の外形(`ShareMunicipalityTarget.locationShape(for:in:)`)。
     /// - 都道府県・政令指定都市: 日本地図(区画=都道府県)を薄く描き、その県を塗る。小さく描くので、進捗の隣の日本地図(`japanMap`)で足りる。
@@ -108,7 +108,7 @@ struct ShareCardSubjectFactory {
         }
     }
 
-    /// 「場所」に使う地図(街は県の地図、都道府県・政令指定都市は日本地図)を用意する。
+    /// 「ポリゴン内容」に使う地図(街は県の地図、都道府県・政令指定都市は日本地図)を用意する。
     func loadLocationMap(for selection: ShareCardSelection) async {
         switch selection.target {
         case .town: await townSubject?.target.loadLocationMap(in: store)

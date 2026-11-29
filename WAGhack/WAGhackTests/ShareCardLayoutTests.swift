@@ -138,7 +138,7 @@ struct ShareCardLayoutTests {
         #expect((scales.last ?? 0) >= 0.6)
     }
 
-    /// 1.8.0 (15): 「場所」を選べるのは街のカードだけ。県・政令市は写真が無いカードだけ(6)のまま日本の中の位置を添える。
+    /// 1.8.0 (15): 「ポリゴン内容」を選べるのは街のカードだけ。県・政令市は写真が無いカードだけ(6)のまま日本の中の位置を添える。
     @Test func 場所を選べるのは街のカードだけで県は写真が無いときだけ日本の中の位置() {
         #expect(selection(.town).canShowLocation)
         #expect(!selection(.region(.prefecture(code: "23"))).canShowLocation)
