@@ -3,7 +3,8 @@ import UIKit
 
 /// 都道府県・政令指定都市のシェア用カード。区画(市区町村・区)を塗った地図を大きく描き、制覇率を主役の数字にする。
 ///
-/// 1.8.0 (6)の見た目。「全国の都道府県」(1.8.0 (7))も同じ形で、日本地図の都道府県を塗ってその県を強く示す。
+/// 1.8.0 (6)の見た目。旅の写真の県のカード(1.8.0 (7))も同じ形で、全国の都道府県を数える。
+/// 県のカードの地図は(18)からその県だけで、県全体を塗り、写真の上では中の市区町村の線を描かず外形だけにする。
 /// 「日本の中の位置」を選ぶと、見出しの右に日本地図の中のその県を小さく添える(`ShareCardModel.boxShape`)。
 /// 写真ありはポリゴン「大きく」なら上に塗った地図を大きく、その下に箱(標準・小さい箱、1.8.0 (10))。
 /// 「文章の横」なら見出しの左に形を中くらいで添える(`ShareCardModel.besideShape`、1.8.0 (11))。
@@ -224,21 +225,22 @@ struct RegionShareCardView: View {
     /// 全国のカードより区画が大きいので、隙間を埋める縁取りは少し太くてもよい。
     private func mapView(box: ShareCardMapBox) -> some View {
         ShareMapCanvas(
-            map: map, visitedCodes: content.visitedCodes, emphasizedCodes: content.emphasizedCodes, box: box, backdrop: backdrop,
+            map: map, visitedCodes: content.visitedCodes, box: box, backdrop: backdrop,
             outlineWidth: outlineWidth, placeholderSystemImage: placeholderSystemImage
         )
     }
 
-    /// 写真の上に描く地図。未訪問は線だけにして写真を透かす。
+    /// 写真の上に描く地図。未訪問は線だけにして写真を透かす。県のカードは外形だけ(1.8.0 (18))。
     private var photoMap: some View {
         ShareCardPhotoMap(
-            map: map, visitedCodes: content.visitedCodes, emphasizedCodes: content.emphasizedCodes, outlineWidth: outlineWidth,
-            placeholderSystemImage: placeholderSystemImage, lineColor: boxStyle == .blackLine ? .black : .white
+            map: map, visitedCodes: content.visitedCodes, outlineWidth: outlineWidth,
+            placeholderSystemImage: placeholderSystemImage, lineColor: boxStyle == .blackLine ? .black : .white,
+            drawsOuterOutlineOnly: content.kind == .prefectureArrival
         )
     }
 
-    /// 全国の都道府県は日本地図なので、全国のカードと同じく細い縁取りにする。
-    private var outlineWidth: CGFloat { content.kind == .nationwidePrefecture ? 0.4 : 0.6 }
+    /// 県・政令市の地図は全国のカードより区画が大きいので、隙間を埋める縁取りは少し太くてもよい。
+    private var outlineWidth: CGFloat { 0.6 }
 
     private var placeholderSystemImage: String { content.kind == .designatedCity ? "building.columns.fill" : "map.fill" }
 

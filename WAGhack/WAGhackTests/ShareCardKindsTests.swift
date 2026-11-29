@@ -122,6 +122,42 @@ struct ShareCardKindsTests {
         #expect(TriviaShareCardContent.spotTopic(plain) == .spot(name: "名城公園", action: "公園を歩く", detail: nil))
     }
 
+    /// 1.8.0 (18): スポットの「カスタム」はスポット名と説明をそれぞれ30文字まで。31文字目からは入らない。
+    @Test func カスタムのスポットは30文字までで残りの文字数を数える() {
+        let thirtyOne = String(repeating: "あ", count: 31)
+        #expect(ShareCardCustomSpot.limited(thirtyOne).count == 30)
+        #expect(ShareCardCustomSpot.limited("大須の古着屋めぐり") == "大須の古着屋めぐり")
+        #expect(ShareCardCustomSpot.remainingCount(of: "") == 30)
+        #expect(ShareCardCustomSpot.remainingCount(of: "大須の古着屋めぐり") == 21)
+        #expect(ShareCardCustomSpot.remainingCount(of: thirtyOne) == 0)
+    }
+
+    /// 1.8.0 (18): カスタムを選ぶと、見出しはスポット名、本文は説明。空なら見出し(仮の字)を出さない。
+    @MainActor @Test func カスタムのスポットは書いた名前と説明を載せ空なら見出しを出さない() {
+        let subject = MunicipalityShareSubject(
+            target: ShareMunicipalityTarget(code: "23100", name: "名古屋市", prefectureName: "愛知県"),
+            isVisited: true, highlightsText: "", legendText: "",
+            spots: [YorimichiSpot(rank: 1, name: "名古屋城", experience: .castle, action: nil, reason: nil)]
+        )
+        let custom = ShareCardCustomSpot(name: "大須の古着屋めぐり", detail: "レトロな古着を探して1日歩き回った")
+        #expect(subject.topic(for: .spots, spot: .custom, customSpot: custom)
+            == .spot(name: "大須の古着屋めぐり", action: nil, detail: "レトロな古着を探して1日歩き回った"))
+        // マスタのスポットを選んでいれば、書いたものは使わない。
+        #expect(subject.topic(for: .spots, spot: .first, customSpot: custom) == TriviaShareCardContent.spotTopic(subject.spots[0]))
+        #expect(subject.topic(for: .spots, spot: .listed(index: 1), customSpot: custom) == nil)
+
+        let blank = ShareCardCustomSpot(name: "  ", detail: "")
+        let topic = subject.topic(for: .spots, spot: .custom, customSpot: blank)
+        #expect(topic == .spot(name: "", action: nil, detail: nil))
+        let content = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: .spot(name: "", action: nil, detail: nil))
+        #expect(!content.hasTitle)
+        #expect(content.shareText == "名古屋市のスポット #よりみち\n\(url)")
+        #expect(content.shareTitle == "名古屋市のスポット")
+        // 縦書き・線の地図では、名前の所が空にならないよう市区町村名を載せる。
+        let editorial = ShareCardSubject.trivia(content, map: nil, highlightedCodes: []).editorialContent()
+        #expect(editorial.name == "名古屋市")
+    }
+
     @Test func 初訪問の共有文は全国の訪問数を添え_0件なら数を書かない() {
         let content = FirstVisitShareCardContent(
             municipalityName: "名古屋市", prefectureName: "愛知県", progress: ExplorationCount(visited: 123, total: 1_918)

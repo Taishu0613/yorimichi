@@ -108,9 +108,11 @@ struct ShareCardEditorialTests {
         #expect(content.name == "愛知県")
         #expect(content.subtitle == "市区町村めぐり")
         #expect(content.infoItems == ["制覇率 \(regionContent.percentageText)", "1 / 2 市区町村", regionContent.dateText])
-        // 全国の都道府県は「〇〇に来た！」を名前にする。
-        let nationwide = ShareCardSubject.region(RegionShareCardContent(nationwide: aichi, summary: summary, date: .now), map: nil).editorialContent()
-        #expect(nationwide.name == "愛知県に来た！")
+        // 旅の写真の県のカードも名前は県名だけ(1.8.0 (18)。(17)までは「〇〇に来た！」)。
+        let arrival = ShareCardSubject.region(
+            RegionShareCardContent(arrival: aichi, summary: summary, areaCodes: [], date: .now), map: nil
+        ).editorialContent()
+        #expect(arrival.name == "愛知県")
     }
 
     @Test func 縦書きは長音を回しかっこを縦の字にして小さい字を寄せる() {

@@ -68,6 +68,7 @@ struct ShareMapCanvas: View {
 /// 写真の上に描く地図。与えられた広さいっぱいに、縦横比を保って区画を塗る(本物の地図は敷かない)。
 /// 1.8.0 (14)から、どの区画も白い線で輪郭を描き、訪れた所だけを塗るくっきりした線画にする(`SilhouetteMapView.Style.lineArt`)。
 /// 黒の線の箱のときだけ線を黒にする(明るい写真の上で白い線が見えないため)。
+/// 旅の写真の県のカードは、区画の境を描かず外形だけにする(`drawsOuterOutlineOnly`、1.8.0 (18))。
 struct ShareCardPhotoMap: View {
     let map: SilhouetteMap?
     let visitedCodes: Set<String>
@@ -75,6 +76,7 @@ struct ShareCardPhotoMap: View {
     var outlineWidth: CGFloat = 0.6
     var placeholderSystemImage = "map.fill"
     var lineColor: Color = .white
+    var drawsOuterOutlineOnly = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -82,7 +84,8 @@ struct ShareCardPhotoMap: View {
                 map: map, visitedCodes: visitedCodes, emphasizedCodes: emphasizedCodes,
                 box: ShareCardMapBox(width: proxy.size.width, height: proxy.size.height, padding: 0, bottomPadding: 0),
                 backdrop: nil, outlineWidth: outlineWidth, placeholderSystemImage: placeholderSystemImage,
-                cornerRadius: 0, isOverPhoto: true, overPhotoStyle: .lineArt(line: lineColor)
+                cornerRadius: 0, isOverPhoto: true,
+                overPhotoStyle: drawsOuterOutlineOnly ? .outerLineArt(line: lineColor) : .lineArt(line: lineColor)
             )
         }
     }

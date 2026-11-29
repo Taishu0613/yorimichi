@@ -51,7 +51,7 @@ nonisolated enum ShareCardPurpose: String, CaseIterable, Identifiable, Hashable 
 nonisolated enum ShareTripPlace: Hashable {
     /// その街の名前の写真カード(初訪問・みどころ・都市伝説・できること)。
     case town
-    /// その県の「〇〇県に来た！」のカード(全国の都道府県を塗り、その県を強く示す)。
+    /// その県のカード(全国の都道府県を数え、地図はその県の外形だけ。1.8.0 (18))。
     case prefecture
 
     init(shapeMode: ShareCardShapeMode) {
@@ -67,7 +67,7 @@ struct ShareCardChoice: Hashable {
     /// 県の制覇率で選んだ都道府県・政令指定都市(旅の写真の県もここから県を取る)。nilなら初めの候補。
     var regionScope: ShareScope?
     var townKind: MunicipalityShareKind = .highlights
-    var spotIndex = 0
+    var spot: ShareCardSpotChoice = .first
     var fill: ShareCardFill = .municipalities
 
     /// 「ポリゴン内容」を選べるか(1.8.0 (17))。街から開いた旅の写真だけ。県のカード(都道府県だけ)でも、街のカードに戻せるよう出す。
@@ -85,7 +85,7 @@ struct ShareCardChoice: Hashable {
         shapeMode: ShareCardShapeMode = .defaultMode, townPrefectureCode: String?, prefectureCodes: [String], designatedCityCodes: [String]
     ) -> ShareCardSelection {
         var selection = ShareCardSelection(
-            target: .region(.japan), townKind: townKind, spotIndex: spotIndex, fill: fill, prefectureFocus: .municipalities
+            target: .region(.japan), townKind: townKind, spot: spot, fill: fill, prefectureFocus: .municipalities
         )
         switch purpose {
         case .trip:
@@ -93,7 +93,7 @@ struct ShareCardChoice: Hashable {
                 selection.target = .town
             } else if let code = tripPrefectureCode(townPrefectureCode: townPrefectureCode, prefectureCodes: prefectureCodes) {
                 selection.target = .region(.prefecture(code: code))
-                selection.prefectureFocus = .nationwide
+                selection.prefectureFocus = .arrival
             }
         case .prefectureProgress:
             if let scope = progressScope(

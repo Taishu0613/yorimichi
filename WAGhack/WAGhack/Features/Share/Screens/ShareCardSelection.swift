@@ -7,16 +7,16 @@ struct ShareCardSelection: Hashable {
     var target: ShareCardTarget
     /// この街のカードの種類(`target == .town`のときだけ使う)。
     var townKind: MunicipalityShareKind
-    /// この街でできることで載せるスポットの位置(`MunicipalityShareSubject.spots`の添字)。
-    var spotIndex: Int
+    /// テキスト内容「スポット」で載せるスポット(マスタの1件か、カスタム、1.8.0 (18))。
+    var spot: ShareCardSpotChoice
     /// 全国の地図の塗り。
     var fill: ShareCardFill
-    /// 都道府県のカードで数えるもの(県内の市区町村 / 全国の都道府県)。
+    /// 都道府県のカードの種類(県の制覇率 / 旅の写真の県のカード)。
     var prefectureFocus: PrefectureShareFocus
 
-    /// 都道府県を「全国の都道府県」で見せるか。
-    var isNationwidePrefecture: Bool {
-        if case .region(.prefecture) = target { return prefectureFocus == .nationwide }
+    /// 都道府県を旅の写真の県のカード(全国の都道府県を数え、地図はその県の外形だけ)で見せるか。
+    var isPrefectureArrival: Bool {
+        if case .region(.prefecture) = target { return prefectureFocus == .arrival }
         return false
     }
 
@@ -24,12 +24,12 @@ struct ShareCardSelection: Hashable {
     /// - 街: 選んだもの。
     /// - 都道府県・政令指定都市: 写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える(`location`)。
     ///   写真・動画を敷いたカードには添えない(シェア画面で選べないものを出さないため)。
-    /// - 全国・全国の都道府県: もともと日本地図なので添えない。
+    /// - 全国: もともと日本地図なので添えない。県のカード: 県の外形だけを見せるので添えない(1.8.0 (18))。
     func shapePlace(chosen: ShareCardShapeMode, hasBackground: Bool) -> ShareCardShapeMode {
         switch target {
         case .town: chosen
         case .region(.japan): .shapeOnly
-        case .region(.prefecture): isNationwidePrefecture || hasBackground ? .shapeOnly : .location
+        case .region(.prefecture): isPrefectureArrival || hasBackground ? .shapeOnly : .location
         case .region(.designatedCity): hasBackground ? .shapeOnly : .location
         }
     }
@@ -43,10 +43,10 @@ struct ShareCardSelection: Hashable {
         }
     }
 
-    /// 読み込む地図の範囲。全国の都道府県は日本地図(都道府県の区画)を使うので全国。この街のカードはnil。
+    /// 読み込む地図の範囲。県のカードも県の地図を使う(1.8.0 (18)。(17)までは日本地図)。この街のカードはnil。
     var mapScope: ShareScope? {
         guard case .region(let scope) = target else { return nil }
-        return isNationwidePrefecture ? .japan : scope
+        return scope
     }
 }
 
@@ -81,8 +81,7 @@ struct ShareCardSubjectFactory {
         switch selection.target {
         case .town: townSubject?.target.map(in: store)
         case .region(.japan): store.shareCardMaps?.municipalityMap
-        case .region(.prefecture(let code)):
-            selection.isNationwidePrefecture ? store.shareCardMaps?.prefectureMap : store.sharePrefectureMaps[code]
+        case .region(.prefecture(let code)): store.sharePrefectureMaps[code]
         case .region(.designatedCity(let code)): store.shareDesignatedCityMaps[code]
         }
     }
@@ -123,8 +122,7 @@ struct ShareCardSubjectFactory {
         case .region(.japan):
             return ShareMapSnapshotStore.Key(id: "japan", box: box)
         case .region(.prefecture(let code)):
-            // 全国の都道府県は日本地図(全国のカードと同じ範囲)で撮る。
-            return ShareMapSnapshotStore.Key(id: selection.isNationwidePrefecture ? "japan" : "prefecture-\(code)", box: box)
+            return ShareMapSnapshotStore.Key(id: "prefecture-\(code)", box: box)
         case .region(.designatedCity(let code)):
             return ShareMapSnapshotStore.Key(id: "city-\(code)", box: box)
         }
@@ -135,14 +133,18 @@ struct ShareCardSubjectFactory {
     /// - この街: 写真があれば地図を待たずに描く。写真が無いときは形を読み込み終えてから描く(読み込めなければアイコンだけのカード)。
     /// - 全国: 地図を読み込めないとカードの主役が無くなるので、地図ができるまでは描かない(1.8.0 (1)と同じ)。
     /// - 都道府県・政令指定都市: 読み込みを終えたら、地図が無くても数字だけのカードを描く。
-    /// - Parameter infoLine: 初訪問のカードの箱に載せる情報(1.8.0 (12))。ほかのカードでは使わない。
+    /// - Parameters:
+    ///   - infoLine: 初訪問のカードの箱に載せる情報(1.8.0 (12))。ほかのカードでは使わない。
+    ///   - customSpot: スポットの「カスタム」で書いたスポット名と説明(1.8.0 (18))。カスタムを選んだときだけ使う。
     func subject(
         for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date = .now,
-        infoLine: ShareCardInfoLine = .defaultLine
+        infoLine: ShareCardInfoLine = .defaultLine, customSpot: ShareCardCustomSpot = ShareCardCustomSpot(name: "", detail: "")
     ) -> ShareCardSubject? {
         switch selection.target {
         case .town:
-            return townSubject(for: selection, summary: summary, hasPhoto: hasPhoto, date: date, infoLine: infoLine)
+            return townSubject(
+                for: selection, summary: summary, hasPhoto: hasPhoto, date: date, infoLine: infoLine, customSpot: customSpot
+            )
         case .region(let scope):
             guard isMapReady(for: selection) else { return nil }
             switch scope {
@@ -151,12 +153,15 @@ struct ShareCardSubjectFactory {
                 return .japan(ShareCardContent(summary: summary, date: date), fill: selection.fill, maps: maps)
             case .prefecture(let code):
                 guard let prefecture = summary.prefectures.first(where: { $0.code == code }) else { return nil }
-                if selection.isNationwidePrefecture {
+                let map = store.sharePrefectureMaps[code]
+                if selection.isPrefectureArrival {
+                    // 県のカードは県全体を塗る(1.8.0 (18))。
+                    let areaCodes = map.map { Set($0.areas.map(\.code)) } ?? []
                     return .region(
-                        RegionShareCardContent(nationwide: prefecture, summary: summary, date: date), map: store.shareCardMaps?.prefectureMap
+                        RegionShareCardContent(arrival: prefecture, summary: summary, areaCodes: areaCodes, date: date), map: map
                     )
                 }
-                return .region(RegionShareCardContent(prefecture: prefecture, date: date), map: store.sharePrefectureMaps[code])
+                return .region(RegionShareCardContent(prefecture: prefecture, date: date), map: map)
             case .designatedCity(let code):
                 guard let city = summary.designatedCities.first(where: { $0.code == code }) else { return nil }
                 return .region(RegionShareCardContent(city: city, date: date), map: store.shareDesignatedCityMaps[code])
@@ -165,7 +170,8 @@ struct ShareCardSubjectFactory {
     }
 
     private func townSubject(
-        for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date, infoLine: ShareCardInfoLine
+        for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date, infoLine: ShareCardInfoLine,
+        customSpot: ShareCardCustomSpot
     ) -> ShareCardSubject? {
         // 入口は`canShare`のときだけ出すので、出せる種類が無いことは無い。万一のときは何も描かない。
         guard let townSubject, hasPhoto || isMapReady(for: selection), townSubject.availableKinds.contains(selection.townKind) else {
@@ -184,7 +190,7 @@ struct ShareCardSubjectFactory {
             )
             return .firstVisit(content, map: map, highlightedCodes: highlightedCodes)
         }
-        guard let topic = townSubject.topic(for: selection.townKind, spotIndex: selection.spotIndex) else { return nil }
+        guard let topic = townSubject.topic(for: selection.townKind, spot: selection.spot, customSpot: customSpot) else { return nil }
         let content = TriviaShareCardContent(
             municipalityName: townTarget.name, prefectureName: townTarget.prefectureName, isVisited: townSubject.isVisited, topic: topic
         )

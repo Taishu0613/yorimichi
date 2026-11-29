@@ -128,14 +128,17 @@ struct TriviaShareCardView: View {
     /// 小さい箱の見出しの1行(話題・名前・都道府県と訪問の印)。
     private func compactHeading(headingSize: CGFloat, textColor: Color) -> some View {
         HStack(alignment: .center, spacing: 6) {
-            ShareCardIconBadge(
-                systemImage: systemImage,
-                fill: isLegend ? Pop.legend : iconFill,
-                foreground: isLegend ? .white : Pop.inkOnAccent,
-                size: isStory ? 20 : 16,
-                boxStyle: boxStyle
-            )
-            ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+            // カスタムのスポット名が空なら見出しとアイコンを出さない(1.8.0 (18))。
+            if content.hasTitle {
+                ShareCardIconBadge(
+                    systemImage: systemImage,
+                    fill: isLegend ? Pop.legend : iconFill,
+                    foreground: isLegend ? .white : Pop.inkOnAccent,
+                    size: isStory ? 20 : 16,
+                    boxStyle: boxStyle
+                )
+                ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+            }
             Text(content.municipalityName)
                 .font(typeface.heading(size: headingSize))
                 .tracking(typeface.headingTracking(size: headingSize))
@@ -209,15 +212,18 @@ struct TriviaShareCardView: View {
         let fontSize = baseFontSize * textScale
         let textColor = boxStyle.primary(isLegend ? Pop.onNight : Pop.ink)
         return VStack(alignment: .leading, spacing: baseFontSize * 0.7) {
-            HStack(spacing: 8) {
-                ShareCardIconBadge(
-                    systemImage: systemImage,
-                    fill: isLegend ? Pop.legend : iconFill,
-                    foreground: isLegend ? .white : Pop.inkOnAccent,
-                    size: iconSize,
-                    boxStyle: boxStyle
-                )
-                ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+            // カスタムのスポット名が空なら見出しの行を出さない(1.8.0 (18))。
+            if content.hasTitle {
+                HStack(spacing: 8) {
+                    ShareCardIconBadge(
+                        systemImage: systemImage,
+                        fill: isLegend ? Pop.legend : iconFill,
+                        foreground: isLegend ? .white : Pop.inkOnAccent,
+                        size: iconSize,
+                        boxStyle: boxStyle
+                    )
+                    ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+                }
             }
             topicText(fontSize: fontSize, color: textColor, lineSpacingRatio: 0.3)
             legendNote(fontSize: baseFontSize * 0.8)

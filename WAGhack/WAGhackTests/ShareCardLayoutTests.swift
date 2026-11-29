@@ -169,7 +169,7 @@ struct ShareCardLayoutTests {
         #expect(selection(.town, townKind: .firstVisit).mapBoxKind == .firstVisit)
         #expect(selection(.town, townKind: .legend).mapBoxKind == .trivia)
         #expect(selection(.region(.japan)).mapBoxKind == .japan)
-        #expect(selection(.region(.prefecture(code: "23")), focus: .nationwide).mapBoxKind == .region)
+        #expect(selection(.region(.prefecture(code: "23")), focus: .arrival).mapBoxKind == .region)
         #expect(ShareCardMapBox.box(for: .firstVisit, size: .story) == .firstVisitStory)
         #expect(ShareCardMapBox.box(for: .trivia, size: .square) == .triviaSquare)
     }
@@ -195,7 +195,7 @@ struct ShareCardLayoutTests {
             #expect(selection(.region(.designatedCity(code: "23100"))).shapePlace(chosen: mode, hasBackground: false) == .location)
             #expect(selection(.region(.prefecture(code: "23"))).shapePlace(chosen: mode, hasBackground: true) == .shapeOnly)
             #expect(selection(.region(.japan)).shapePlace(chosen: mode, hasBackground: false) == .shapeOnly)
-            #expect(selection(.region(.prefecture(code: "23")), focus: .nationwide).shapePlace(chosen: mode, hasBackground: false) == .shapeOnly)
+            #expect(selection(.region(.prefecture(code: "23")), focus: .arrival).shapePlace(chosen: mode, hasBackground: false) == .shapeOnly)
         }
     }
 
@@ -379,7 +379,7 @@ struct ShareCardLayoutTests {
         }
         let prefecture = choice.selection(shapeMode: .prefectureOnly, townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: [])
         #expect(prefecture.target == .region(.prefecture(code: "23")))
-        #expect(prefecture.isNationwidePrefecture)
+        #expect(prefecture.isPrefectureArrival)
         // 街から開いていなければ、選んだ県(無ければ候補の先頭)の来たカード。
         #expect(choice.selection(townPrefectureCode: nil, prefectureCodes: ["13", "23"], designatedCityCodes: []).target == .region(.prefecture(code: "13")))
         choice.regionScope = .designatedCity(code: "23100")
@@ -394,7 +394,7 @@ struct ShareCardLayoutTests {
         choice.regionScope = .designatedCity(code: "23100")
         let city = choice.selection(townPrefectureCode: "23", prefectureCodes: ["13", "23"], designatedCityCodes: ["23100"])
         #expect(city.target == .region(.designatedCity(code: "23100")))
-        #expect(!city.isNationwidePrefecture)
+        #expect(!city.isPrefectureArrival)
         // 選んだものが候補に無ければ(訪問記録が消えたなど)初めの候補に戻す。
         choice.regionScope = .prefecture(code: "47")
         #expect(choice.selection(townPrefectureCode: nil, prefectureCodes: ["13"], designatedCityCodes: []).target == .region(.prefecture(code: "13")))
@@ -406,51 +406,54 @@ struct ShareCardLayoutTests {
         #expect(japan.fill == .prefectures)
     }
 
-    // MARK: - 全国の都道府県
+    // MARK: - 旅の写真の県のカード
 
-    @Test func 全国の都道府県は日本地図を読み込み県内の市区町村はその県の地図() {
-        let nationwide = selection(.region(.prefecture(code: "23")), focus: .nationwide)
-        #expect(nationwide.isNationwidePrefecture)
-        #expect(nationwide.mapScope == .japan)
+    /// 1.8.0 (18): 日本地図は出さず、その県の地図だけを使う。
+    @Test func 県のカードはその県の地図だけを読み込む() {
+        let arrival = selection(.region(.prefecture(code: "23")), focus: .arrival)
+        #expect(arrival.isPrefectureArrival)
+        #expect(arrival.mapScope == .prefecture(code: "23"))
         let municipalities = selection(.region(.prefecture(code: "23")), focus: .municipalities)
-        #expect(!municipalities.isNationwidePrefecture)
+        #expect(!municipalities.isPrefectureArrival)
         #expect(municipalities.mapScope == .prefecture(code: "23"))
-        // 都道府県でない範囲では、切り替えが残っていても全国の都道府県にしない。
-        #expect(!selection(.region(.japan), focus: .nationwide).isNationwidePrefecture)
-        #expect(selection(.town, focus: .nationwide).mapScope == nil)
+        // 都道府県でない範囲では、切り替えが残っていても県のカードにしない。
+        #expect(!selection(.region(.japan), focus: .arrival).isPrefectureArrival)
+        #expect(selection(.town, focus: .arrival).mapScope == nil)
     }
 
-    @Test func 全国の都道府県は訪れた都道府県を数えてその県を強く示す() throws {
+    /// 1.8.0 (18): 県全体を塗って外形だけを描き、名前は県名だけ(「〇〇に来た！」は出さない)。数えるのは全国の都道府県((17)のまま)。
+    @Test func 県のカードは県全体を外形だけで塗り名前は県名だけ() throws {
         let summary = makeSummary(visitedCodes: ["23101", "13101", "27102"])
         let aichi = try #require(summary.prefectures.first { $0.code == "23" })
-        let content = RegionShareCardContent(nationwide: aichi, summary: summary, date: .now)
-        #expect(content.kind == .nationwidePrefecture)
+        let content = RegionShareCardContent(arrival: aichi, summary: summary, areaCodes: ["23101", "23102"], date: .now)
+        #expect(content.kind == .prefectureArrival)
         #expect(content.visitedCount == 3)
         #expect(content.totalCount == 4)
-        #expect(content.visitedCodes == ["13", "23", "27"])
-        #expect(content.emphasizedCodes == ["23"])
-        #expect(content.headline == "愛知県に来た！")
+        #expect(content.visitedCodes == ["23101", "23102"])
+        #expect(content.headline == "愛知県")
         let summaryOfCard = ShareCardSubject.region(content, map: nil).summary
+        #expect(summaryOfCard.name == "愛知県")
+        #expect(summaryOfCard.shape.drawsOuterOutlineOnly)
+        #expect(summaryOfCard.shape.filledCodes == ["23101", "23102"])
         let stat = try #require(summaryOfCard.stat)
-        #expect(stat.value == content.percentageText)
         #expect(stat.detail == "3 / 4 都道府県")
-        #expect(summaryOfCard.name == "愛知県に来た！")
+        #expect(!content.shareText.contains("来た"))
         #expect(content.shareText.hasPrefix("3/4都道府県を訪れました(愛知県も制覇) #よりみち\n"))
         #expect(content.shareText.hasSuffix(ShareCardContent.appStoreURL.absoluteString))
     }
 
-    @Test func まだ訪れていない県は来たと書かず制覇とも書かない() throws {
+    @Test func まだ訪れていない県も県名だけで制覇とは書かない() throws {
         let summary = makeSummary(visitedCodes: ["13101"])
         let aichi = try #require(summary.prefectures.first { $0.code == "23" })
-        let content = RegionShareCardContent(nationwide: aichi, summary: summary, date: .now)
-        #expect(content.headline == "次は愛知県へ")
+        let content = RegionShareCardContent(arrival: aichi, summary: summary, areaCodes: [], date: .now)
+        #expect(content.headline == "愛知県")
         #expect(content.shareText.hasPrefix("1/4都道府県を訪れました #よりみち\n"))
     }
 
     @Test func 都道府県をどこも訪れていなければ旅のはじまりとして書く() throws {
         let summary = makeSummary(visitedCodes: [])
         let aichi = try #require(summary.prefectures.first { $0.code == "23" })
-        let content = RegionShareCardContent(nationwide: aichi, summary: summary, date: .now)
+        let content = RegionShareCardContent(arrival: aichi, summary: summary, areaCodes: [], date: .now)
         #expect(content.shareText.hasPrefix("よりみちで都道府県めぐりをはじめました #よりみち\n"))
     }
 
@@ -458,7 +461,7 @@ struct ShareCardLayoutTests {
         let summary = makeSummary(visitedCodes: ["23101"])
         let aichi = try #require(summary.prefectures.first { $0.code == "23" })
         let content = RegionShareCardContent(prefecture: aichi, date: .now)
-        #expect(content.emphasizedCodes.isEmpty)
+        #expect(!ShareCardSubject.region(content, map: nil).summary.shape.drawsOuterOutlineOnly)
         let stat = try #require(ShareCardSubject.region(content, map: nil).summary.stat)
         #expect(stat.value == content.percentageText)
         #expect(stat.detail == "1 / 2 市区町村")
@@ -494,7 +497,7 @@ struct ShareCardLayoutTests {
     private func selection(
         _ target: ShareCardTarget, townKind: MunicipalityShareKind = .highlights, focus: PrefectureShareFocus = .municipalities
     ) -> ShareCardSelection {
-        ShareCardSelection(target: target, townKind: townKind, spotIndex: 0, fill: .municipalities, prefectureFocus: focus)
+        ShareCardSelection(target: target, townKind: townKind, spot: .first, fill: .municipalities, prefectureFocus: focus)
     }
 
     /// 4都道府県(北海道・東京都・愛知県・大阪府)に2市区町村ずつの架空のマスタ。

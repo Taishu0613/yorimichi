@@ -126,7 +126,7 @@ enum ShareCardSubject {
         case .japan: "わたしの日本地図"
         case .region(let content, _): content.headline
         case .firstVisit(let content, _, _): "\(content.municipalityName) 初訪問"
-        case .trivia(let content, _, _): "\(content.municipalityName)の\(content.title)"
+        case .trivia(let content, _, _): content.shareTitle
         }
     }
 }

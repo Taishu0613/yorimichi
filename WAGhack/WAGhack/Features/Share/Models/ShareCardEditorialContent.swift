@@ -5,7 +5,7 @@ import Foundation
 /// 箱のカードは種類ごとに中身の並びが違うが、この2つは「名前(大)・県名など(小)・数字と日付(小)・本文」の同じ並びにするので、
 /// どの種類のカードも一度この形にそろえてから描く(`ShareCardEditorialCardView`)。載せる情報は箱のカードと同じで、本文は省略しない。
 struct ShareCardEditorialContent: Equatable {
-    /// 大きく載せる名前。市区町村名、スポットのカードはスポット名、地図のカードは県・政令市の名前(全国の都道府県は「愛知県に来た！」)。
+    /// 大きく載せる名前。市区町村名、スポットのカードはスポット名、地図のカードは県・政令市の名前。
     let name: String
     /// 名前に添える小さな行。ふだんは県名、スポットは「県名 市区町村名」、地図のカードは何を数えたか。
     let subtitle: String
@@ -38,9 +38,8 @@ extension ShareCardSubject {
             return Self.triviaContent(content)
         case .region(let content, _):
             let stat = summary.stat
-            let name = content.kind == .nationwidePrefecture ? content.headline : content.name
             return ShareCardEditorialContent(
-                name: name, subtitle: "\(content.unit)めぐり",
+                name: content.name, subtitle: "\(content.unit)めぐり",
                 infoItems: [stat.map { "制覇率 \($0.value)" }, stat?.detail, content.dateText].compactMap { $0 }, body: nil
             )
         case .japan(let content, _, _):
@@ -70,9 +69,15 @@ extension ShareCardSubject {
                 body: .init(heading: content.title, lead: nil, text: text, isLegend: content.isLegend)
             )
         case .spot(let name, let action, let detail):
+            let body = action == nil && detail == nil ? nil : ShareCardEditorialContent.Body(heading: nil, lead: action, text: detail, isLegend: false)
+            // カスタムのスポット名が空なら(1.8.0 (18))、名前の所が空にならないよう、ほかの豆知識と同じく市区町村名を大きく載せる。
+            guard !name.isEmpty else {
+                return ShareCardEditorialContent(
+                    name: content.municipalityName, subtitle: content.prefectureName, infoItems: [visit], body: body
+                )
+            }
             // スポットの名前はスポット名なので、どこの街かを小さな行に書く。
             let place = [content.prefectureName, content.municipalityName].filter { !$0.isEmpty }.joined(separator: " ")
-            let body = action == nil && detail == nil ? nil : ShareCardEditorialContent.Body(heading: nil, lead: action, text: detail, isLegend: false)
             return ShareCardEditorialContent(name: name, subtitle: place, infoItems: [visit], body: body)
         }
     }

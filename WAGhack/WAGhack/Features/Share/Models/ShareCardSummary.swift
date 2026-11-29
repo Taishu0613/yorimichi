@@ -30,14 +30,14 @@ struct ShareCardShape {
     /// 読み込めなかったときはnilで、アイコンを代わりに出す。
     let map: SilhouetteMap?
     let filledCodes: Set<String>
-    /// 強く示す区画(都道府県の「全国の都道府県」のその県)。
+    /// 強く示す区画。今は使っていない(1.8.0 (17)までの県のカードで、日本地図の中のその県に使った)。
     var emphasizedCodes: Set<String> = []
     /// 区画の隙間を埋める縁取りの太さ。区画が細かい地図ほど細くする。
     let outlineWidth: CGFloat
     let placeholderSystemImage: String
     /// 一回り大きな範囲の中の位置を示す形か(塗っていない区画を薄く塗りつぶして描く)。
     var isLocation = false
-    /// 区画の境の線を描かず、外形だけを描くか(「都道府県だけ」の県の形、1.8.0 (15))。線画のときに使う。
+    /// 区画の境の線を描かず、外形だけを描くか(「都道府県だけ」の県の形、1.8.0 (15)。(18)から県のカードも)。線画のときに使う。
     var drawsOuterOutlineOnly = false
     /// 立てるピンの先の位置(地図の0〜1の座標)。「県の中の位置」でその街の重心に立てる(1.8.0 (17))。nilなら立てない。
     var pin: CGPoint? = nil
@@ -93,19 +93,20 @@ extension ShareCardSubject {
     }
 
     private func regionSummary(_ content: RegionShareCardContent, map: SilhouetteMap?) -> ShareCardSummary {
-        // 全国の都道府県は数えるのが全国の都道府県なので、県名だけだと県の制覇率に見える。見出し(「愛知県に来た！」)にする。
-        let name = content.kind == .nationwidePrefecture ? content.headline : content.name
+        // 県のカード(旅の写真の「都道府県だけ」)も名前は県名だけ(1.8.0 (18)。(17)までは「愛知県に来た！」)。
+        let isArrival = content.kind == .prefectureArrival
         return ShareCardSummary(
-            name: name,
+            name: content.name,
             label: "制覇率",
             stat: ShareCardKeyStat(
                 value: content.percentageText,
                 detail: "\(content.visitedCount.formatted()) / \(content.totalCount.formatted()) \(content.unit)"
             ),
+            // 県のカードは県全体を塗り、中の市区町村の線を描かず外形だけにする(1.8.0 (18))。
             shape: ShareCardShape(
-                map: map, filledCodes: content.visitedCodes, emphasizedCodes: content.emphasizedCodes,
-                outlineWidth: content.kind == .nationwidePrefecture ? 0.4 : 0.6,
-                placeholderSystemImage: content.kind == .designatedCity ? "building.columns.fill" : "map.fill"
+                map: map, filledCodes: content.visitedCodes, outlineWidth: 0.6,
+                placeholderSystemImage: content.kind == .designatedCity ? "building.columns.fill" : "map.fill",
+                drawsOuterOutlineOnly: isArrival
             )
         )
     }

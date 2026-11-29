@@ -98,7 +98,10 @@ struct MunicipalityShareSubject: Hashable {
     }
 
     /// 豆知識のカードの話題。初訪問は豆知識のカードではないのでnil。
-    func topic(for kind: MunicipalityShareKind, spotIndex: Int) -> TriviaShareCardContent.Topic? {
+    /// スポットの「カスタム」(1.8.0 (18))は`customSpot`(自分で書いたスポット名と説明)を載せる。
+    func topic(
+        for kind: MunicipalityShareKind, spot: ShareCardSpotChoice, customSpot: ShareCardCustomSpot
+    ) -> TriviaShareCardContent.Topic? {
         switch kind {
         case .firstVisit:
             return nil
@@ -107,8 +110,13 @@ struct MunicipalityShareSubject: Hashable {
         case .legend:
             return .legend(legendText)
         case .spots:
-            guard spots.indices.contains(spotIndex) else { return nil }
-            return TriviaShareCardContent.spotTopic(spots[spotIndex])
+            switch spot {
+            case .custom:
+                return customSpot.topic
+            case .listed(let index):
+                guard spots.indices.contains(index) else { return nil }
+                return TriviaShareCardContent.spotTopic(spots[index])
+            }
         }
     }
 }

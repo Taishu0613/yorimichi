@@ -4,8 +4,10 @@ import Foundation
 ///
 /// 都道府県は市区町村、政令指定都市は区を単位に数える。どちらも「区画を塗った地図＋制覇率」の同じ形のカードにするので、
 /// 1つの型にまとめて単位の言葉(`unit`)だけを変える。
-/// 1.8.0 (7)で、都道府県を「全国の都道府県」で見せる版(`nationwidePrefecture`)も足した。
-/// 「県の中の市区町村ではなく、その県に来たことを自慢したい」という声から。日本地図の都道府県を塗り、その県を強く示す。
+/// 1.8.0 (7)で、旅の写真の県のカード(`prefectureArrival`)も足した。「県の中の市区町村ではなく、その県に来たことを自慢したい」という声から。
+/// 数えるのは全国の都道府県。(17)までは日本地図の都道府県を塗ってその県を強く示し、見出しを「〇〇県に来た！」にしたが、
+/// (18)で「日本全国のポリゴンはやめて、その都道府県だけ」「にきた！という文字は不要」との声から、
+/// その県の外形だけを塗り(県全体を塗る)、名前は県名だけにした。
 /// 全国のカード(`ShareCardContent`)と同じく、ピン・座標・住所・訪問日時は持たせない(塗る区画のコードと件数だけ)。
 struct RegionShareCardContent: Equatable {
     enum Kind: Equatable {
@@ -13,8 +15,9 @@ struct RegionShareCardContent: Equatable {
         case prefecture
         /// 政令指定都市の区を塗る。
         case designatedCity
-        /// 全国の都道府県を塗り、`code`の県を強く示す。数えるのは都道府県。
-        case nationwidePrefecture
+        /// 旅の写真で「都道府県だけ」を選んだときの県のカード。数えるのは全国の都道府県。
+        /// 地図はその県だけで、県全体を塗って外形だけを描く(1.8.0 (18))。
+        case prefectureArrival
     }
 
     let kind: Kind
@@ -29,12 +32,10 @@ struct RegionShareCardContent: Equatable {
     let achievementText: String
     /// 次の節目までの残り(`ExplorationCount.nextGoalText`。「あと3市区町村で75%達成」など)。
     let nextGoalText: String
-    /// 塗る区画の行政区域コード(都道府県は市区町村、政令指定都市は区、全国の都道府県は都道府県コード)。
+    /// 塗る区画の行政区域コード(都道府県は市区町村、政令指定都市は区)。県のカードはその県の区画すべて(県全体を塗る)。
     let visitedCodes: Set<String>
-    /// 強く示す区画(全国の都道府県のときのその県)。ほかは空。
-    let emphasizedCodes: Set<String>
-    /// 全国の都道府県のとき、その県を訪れたか(都道府県単独の記録を含む)。ほかはtrue扱い(見出しを変えない)。
-    let isEmphasizedVisited: Bool
+    /// 県のカードのとき、その県を訪れたか(都道府県単独の記録を含む)。共有する文に「(〇〇県も制覇)」を添えるかに使う。ほかはtrue。
+    let isArrivalPrefectureVisited: Bool
     /// カードに入れる日付(作った日)。訪問日ではない。
     let dateText: String
 
@@ -52,18 +53,22 @@ struct RegionShareCardContent: Equatable {
         )
     }
 
-    /// 全国の都道府県の中での`prefecture`。数は都道府県の数(`summary.prefectureProgress`)、塗るのは訪れた都道府県。
-    init(nationwide prefecture: PrefectureExploration, summary: ExplorationSummary, date: Date, calendar: Calendar = .current) {
+    /// 旅の写真の県のカード。数は全国の都道府県の数(`summary.prefectureProgress`)。
+    /// `areaCodes`はその県の地図の区画すべて(県全体を塗る、1.8.0 (18))。
+    init(
+        arrival prefecture: PrefectureExploration, summary: ExplorationSummary, areaCodes: Set<String>, date: Date,
+        calendar: Calendar = .current
+    ) {
         self.init(
-            kind: .nationwidePrefecture, code: prefecture.code, name: prefecture.name,
-            progress: summary.prefectureProgress, visitedCodes: Set(summary.visitedPrefectures.map(\.code)),
-            emphasizedCodes: [prefecture.code], isEmphasizedVisited: prefecture.isVisited, date: date, calendar: calendar
+            kind: .prefectureArrival, code: prefecture.code, name: prefecture.name,
+            progress: summary.prefectureProgress, visitedCodes: areaCodes, isArrivalPrefectureVisited: prefecture.isVisited,
+            date: date, calendar: calendar
         )
     }
 
     private init(
         kind: Kind, code: String, name: String, progress: ExplorationCount, visitedCodes: Set<String>,
-        emphasizedCodes: Set<String> = [], isEmphasizedVisited: Bool = true, date: Date, calendar: Calendar
+        isArrivalPrefectureVisited: Bool = true, date: Date, calendar: Calendar
     ) {
         self.kind = kind
         self.code = code
@@ -75,8 +80,7 @@ struct RegionShareCardContent: Equatable {
         achievementText = progress.achievementText
         nextGoalText = progress.nextGoalText(unit: kind.unit)
         self.visitedCodes = visitedCodes
-        self.emphasizedCodes = emphasizedCodes
-        self.isEmphasizedVisited = isEmphasizedVisited
+        self.isArrivalPrefectureVisited = isArrivalPrefectureVisited
         dateText = ShareCardContent.dateText(for: date, calendar: calendar)
     }
 
@@ -87,8 +91,8 @@ struct RegionShareCardContent: Equatable {
         switch kind {
         case .prefecture: "わたしの\(name)"
         case .designatedCity: "\(name)の区めぐり"
-        // まだ訪れていない県(この街の県として開いた場合など)に「来た！」とは書かない。
-        case .nationwidePrefecture: isEmphasizedVisited ? "\(name)に来た！" : "次は\(name)へ"
+        // (17)までは「〇〇県に来た！」(訪れていない県は「次は〇〇へ」)。(18)で「にきた！という文字は不要」との声から県名だけにした。
+        case .prefectureArrival: name
         }
     }
 
@@ -100,15 +104,15 @@ struct RegionShareCardContent: Equatable {
     private var shareHeadline: String {
         guard visitedCount > 0 else {
             // 都道府県単独の記録だけで市区町村が0件のときは、「0/54」と書かず旅のはじまりとして書く。
-            return kind == .nationwidePrefecture
+            return kind == .prefectureArrival
                 ? "よりみちで都道府県めぐりをはじめました #よりみち"
                 : "よりみちで\(name)の\(unit)めぐりをはじめました #よりみち"
         }
         switch kind {
         case .prefecture, .designatedCity:
             return "\(name)の\(visitedCount)/\(totalCount)\(unit)を訪れました(\(percentageText)) #よりみち"
-        case .nationwidePrefecture:
-            let mention = isEmphasizedVisited ? "(\(name)も制覇)" : ""
+        case .prefectureArrival:
+            let mention = isArrivalPrefectureVisited ? "(\(name)も制覇)" : ""
             return "\(visitedCount)/\(totalCount)都道府県を訪れました\(mention) #よりみち"
         }
     }
@@ -119,23 +123,14 @@ private extension RegionShareCardContent.Kind {
         switch self {
         case .prefecture: "市区町村"
         case .designatedCity: "区"
-        case .nationwidePrefecture: "都道府県"
+        case .prefectureArrival: "都道府県"
         }
     }
 }
 
-/// 都道府県のカードで、何を数えるか(1.8.0 (7))。シェア画面の「県内の市区町村 / 全国の都道府県」。
-/// シェア画面を開いている間だけ持つ(覚えておかない)。
-nonisolated enum PrefectureShareFocus: String, CaseIterable, Identifiable, Hashable {
+/// 都道府県のカードの種類(1.8.0 (7))。県の制覇率(県内の市区町村を塗る)か、旅の写真の県のカード(全国の都道府県を数え、(18)から地図は県の外形だけ)。
+/// シェア画面の選択(`ShareCardChoice`)から決まり、覚えておかない。
+nonisolated enum PrefectureShareFocus: Hashable {
     case municipalities
-    case nationwide
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .municipalities: "県内の市区町村"
-        case .nationwide: "全国の都道府県"
-        }
-    }
+    case arrival
 }

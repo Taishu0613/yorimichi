@@ -701,3 +701,11 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 - **並び**（`ShareCardStacking`、`@AppStorage("shareCardStacking")`）: レイアウトの下に「並び」（上下／左右／重ねる）。標準・小さい箱でポリゴン「大きく」のときだけ出す。左右はポリゴンを範囲の幅の40%まで（幅の決まった小さい箱なら残りの幅、最低60pt）、重ねるはポリゴンを範囲の真ん中に90%の大きさで敷き、その上に箱。
 - テスト: `ShareCardLayoutTests`（並びの値、県の線画の市と区の残し方、区・市の塗る区画、ピンの重心、ポリゴン内容で街か県か、吸い付き）、`DesignatedCityOutlineTests`（区を市ごとにまとめる）。
 - 見本: `ShareCardSampleRenderer`が中区（県の中の位置・市区町村だけ・線の地図）、名古屋市・岩倉市（県の中の位置）、岩倉市の左右・重ねる・別々に動かした例、シェア画面全体を書き出す。
+
+### 県のカードを県の外形だけに・スポットのカスタム（1.8.0 (18)）
+
+- **県のカード（旅の写真で「都道府県だけ」）は県の外形だけ**: 「都道府県だけを選んだときに日本全国のポリゴンが出るのをやめて、その都道府県だけ」「市区町村ごとの線は不要」との声から、日本地図をやめ、その県の地図（`sharePrefectureMaps`）の区画をすべて塗る（`RegionShareCardContent.Kind.prefectureArrival`、`init(arrival:summary:areaCodes:date:)`）。写真の上の大きな形・線の地図は区画の境を描かず外形だけ（`ShareCardShape.drawsOuterOutlineOnly`・`ShareCardPhotoMap.drawsOuterOutlineOnly`、`SilhouetteMapView.Style.outerLineArt`）。写真が無いカード・「文章の横」の形は、同じ色で塗った区画が隙間なくつながるので線は見えない。標準・小さい箱・縦書き・線の地図のどれでも同じ。
+- **「〇〇に来た！」の文字はやめた**: 「にきた！という文字は不要」との声から、県のカードの名前は県名だけ（市区町村のカードと同じ見せ方）。数字（全国の都道府県の制覇率・n/47）・日付・共有する文、テキスト内容や情報の切り替えの扱いは(17)のまま。`PrefectureShareFocus`は`municipalities`／`arrival`（旧`nationwide`）。
+- **スポットのカスタム**（`ShareCardSpotChoice`・`ShareCardCustomSpot`）: テキスト内容「スポット」の「スポット」メニューの最後に「カスタム」。選ぶと「スポット名」「説明」の入力欄（`ShareCardCustomSpotFields`）。どちらも30文字まで（見た目の1字で数える）、入力欄の右に残りの文字数、31文字目からは入らない（貼り付けも30文字で切る）。空のときは例を薄く出す（「例：大須の古着屋めぐり」「例：レトロな古着を探して1日歩き回った」）。カードの見出しはスポット名、本文は説明。スポット名が空なら見出し（とアイコン）を出さない（縦書き・線の地図では市区町村名を大きく載せる）。最後に書いたものを覚える（`@AppStorage("shareCardCustomSpotName")`・`("shareCardCustomSpotDetail")`、街ごとには分けない）。カスタムがあるので、マスタのスポットが1件でもメニューを出す。
+- テスト: `ShareCardLayoutTests`（県のカードは県の地図だけ・県全体を外形で塗り名前は県名だけ）、`ShareCardEditorialTests`（県のカードの名前）、`ShareCardKindsTests`（カスタムの30文字・残りの数、書いた名前と説明、空なら見出しを出さない）。
+- 見本: `ShareCardSampleRenderer`が愛知県（標準・縦書き）・東京都（標準・線の地図）の県のカード、名古屋市のカスタムのスポット、カスタムの入力欄が見えるシェア画面全体を書き出す。

@@ -187,7 +187,7 @@ nonisolated enum ShareCardStacking: String, CaseIterable, Identifiable, Hashable
 ///
 /// 「その街が何県のどこか分かるように」との声から「県の中の位置」を足し、(15)で「都道府県そのもの(市区町村分けなし)も選びたい」との声から
 /// 「都道府県だけ」を足した。選べるのは街から開いた旅の写真だけ(`ShareCardChoice.canChoosePolygonContent`)。
-/// (17)から、都道府県だけを選ぶと県のカード(「〇〇県に来た！」)になる(`ShareTripPlace`)。
+/// (17)から、都道府県だけを選ぶと県のカードになる(`ShareTripPlace`。(18)から地図はその県の外形だけ)。
 /// 県・全国の制覇率のカードはもともと塗った地図なので選ばせない(写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える)。
 /// 値はUserDefaultsに残るので`rawValue`は変えない(`shapeOnly`・`location`は(8)からの値)。
 nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashable {

@@ -281,3 +281,37 @@ struct ShareCardPhotoControls: View {
         }
     }
 }
+
+/// スポットの「カスタム」(1.8.0 (18))で、スポット名と説明を書く2つの入力欄。どちらも30文字まで(`ShareCardCustomSpot.maxLength`)。
+/// 入力欄の右に残りの文字数を出し、31文字目からは入らないようにする(貼り付けた長い文も30文字で切る)。
+/// 空のときは例を薄く出す(プレースホルダー)。カードには例を載せない。
+struct ShareCardCustomSpotFields: View {
+    @Binding var name: String
+    @Binding var detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            field(title: "スポット名", placeholder: ShareCardCustomSpot.namePlaceholder, text: $name)
+            field(title: "説明", placeholder: ShareCardCustomSpot.detailPlaceholder, text: $detail)
+        }
+    }
+
+    private func field(title: String, placeholder: String, text: Binding<String>) -> some View {
+        // 書き換えるたびに30文字で切る。31文字目を打っても入力欄の文字は変わらない。
+        let limitedText = Binding(
+            get: { text.wrappedValue },
+            set: { text.wrappedValue = ShareCardCustomSpot.limited($0) }
+        )
+        return HStack(spacing: 8) {
+            TextField(title, text: limitedText, prompt: Text(placeholder))
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.done)
+            Text("\(ShareCardCustomSpot.remainingCount(of: text.wrappedValue))")
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(Pop.muted)
+                .frame(minWidth: 20, alignment: .trailing)
+                .accessibilityLabel("残り\(ShareCardCustomSpot.remainingCount(of: text.wrappedValue))文字")
+        }
+    }
+}

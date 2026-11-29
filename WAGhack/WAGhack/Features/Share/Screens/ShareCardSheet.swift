@@ -23,7 +23,7 @@ enum ShareCardSheetEntry {
 ///    30秒より長い動画は、プレビューの下のスライダーで使う30秒を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
 /// 2. シェアするタイプ(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
 ///    - 旅の写真: 街から開いたら、ポリゴン内容で街か県かが決まる(1.8.0 (17)。(16)までは写真の下の「〇〇市 / 〇〇県」)。
-///      市区町村だけ・県の中の位置なら街のカード、都道府県だけなら「〇〇県に来た！」(全国の都道府県を塗ったカード)。
+///      市区町村だけ・県の中の位置なら街のカード、都道府県だけなら県のカード(その県の外形を塗り、全国の都道府県を数える。1.8.0 (18))。
 ///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
 ///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
 /// 3. レイアウト(写真・動画を敷いたときだけ、1.8.0 (14)): 標準・小さい箱・縦書き・線の地図。
@@ -32,7 +32,8 @@ enum ShareCardSheetEntry {
 /// 4. ポリゴンについて(写真・動画を敷いたときだけ): ポリゴンの表示(大きく / 文章の横 / なし)と、
 ///    街から開いた旅の写真ならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ。写真が無くても出す。街か県のカードかも決める)。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
 /// 5. テキストについて: 街のカードのテキスト内容(なし(初訪問)・みどころ・都市伝説・スポット)、初訪問なら情報(全国・県内・年月日、1.8.0 (12))、
-///    スポットが複数あれば載せるスポット、写真・動画を敷いたときは書体(ゴシック・明朝、1.8.0 (13))。選ぶものが無ければ見出しごと出さない。
+///    スポットなら載せるスポット(マスタのスポットと、最後に「カスタム」。カスタムはスポット名と説明を30文字まで書く、1.8.0 (18))、
+///    写真・動画を敷いたときは書体(ゴシック・明朝、1.8.0 (13))。選ぶものが無ければ見出しごと出さない。
 /// 6. 縦長 / 正方形(`ShareCardSheetScaffold`)。
 /// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
 /// ドラッグはポリゴンとテキスト(箱)の触った方だけを動かし(1.8.0 (17))、動かしたらプレビューの角の↺で初めの位置に戻せる。
@@ -87,6 +88,9 @@ struct ShareCardSheet: View {
     @AppStorage(ShareCardBorder.storageKey) private var border: ShareCardBorder = .defaultBorder
     /// 初訪問のカードの箱に載せる情報(全国の踏破率・県内の踏破率・年月日、1.8.0 (12))。
     @AppStorage(ShareCardInfoLine.storageKey) private var infoLine: ShareCardInfoLine = .defaultLine
+    /// スポットの「カスタム」で書いたスポット名と説明(1.8.0 (18))。最後に書いたものを覚えておく(街ごとには分けない)。
+    @AppStorage(ShareCardCustomSpot.nameStorageKey) private var customSpotName = ""
+    @AppStorage(ShareCardCustomSpot.detailStorageKey) private var customSpotDetail = ""
     /// 今描いているカード。写真を敷いたカードのプレビューは、このカードを位置だけ差し替えて描く。
     @State private var model: ShareCardModel?
     @State private var rendered: RenderedShareCard?
@@ -100,11 +104,17 @@ struct ShareCardSheet: View {
 
     private let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "ShareCardSheet")
 
-    /// - Parameter initialPhoto: 初めから敷いておく写真。見本の画像(テスト)用で、ふだんはnil。
-    init(entry: ShareCardSheetEntry, silhouetteStore: SilhouetteMapStore? = nil, initialPhoto: UIImage? = nil) {
+    /// - Parameters:
+    ///   - initialPhoto: 初めから敷いておく写真。見本の画像(テスト)用で、ふだんはnil。
+    ///   - initialSpot: 初めに選んでおくスポット。見本の画像(テスト)用で、ふだんはマスタの最初のスポット。
+    init(
+        entry: ShareCardSheetEntry, silhouetteStore: SilhouetteMapStore? = nil, initialPhoto: UIImage? = nil,
+        initialSpot: ShareCardSpotChoice = .first
+    ) {
         self.entry = entry
         self.silhouetteStore = silhouetteStore
         var choice = ShareCardChoice(purpose: ShareCardPurpose.initial(for: entry))
+        choice.spot = initialSpot
         switch entry {
         case .region(let scope):
             if scope != .japan { choice.regionScope = scope }
@@ -237,10 +247,12 @@ struct ShareCardSheet: View {
             photoID: photo.map(ObjectIdentifier.init), videoURL: video?.url, boxStyle: boxStyle, arrangement: arrangement, typeface: typeface, border: border,
             polygonStyle: polygonStyle, stacking: stacking,
             position: isInteracting ? nil : position,
-            shapePlace: shapePlace, hasLocationShape: locationShape != nil, infoLine: infoLine,
+            shapePlace: shapePlace, hasLocationShape: locationShape != nil, infoLine: infoLine, customSpot: customSpot,
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
         )) {
-            guard let subject = factory.subject(for: selection, summary: summary, hasPhoto: hasBackground, infoLine: infoLine) else {
+            guard let subject = factory.subject(
+                for: selection, summary: summary, hasPhoto: hasBackground, infoLine: infoLine, customSpot: customSpot
+            ) else {
                 model = nil
                 rendered = nil
                 return
@@ -263,6 +275,10 @@ struct ShareCardSheet: View {
             guard !isInteracting else { return }
             rendered = ShareCardRenderer.render(model)
         }
+    }
+
+    private var customSpot: ShareCardCustomSpot {
+        ShareCardCustomSpot(name: customSpotName, detail: customSpotDetail)
     }
 
     private var navigationTitle: String {
@@ -345,7 +361,8 @@ struct ShareCardSheet: View {
         // 情報は初訪問のカード(文章「なし」)だけにある(出す条件は(12)から同じ)。
         let showsInfo = townSubject != nil && selection.townKind == .firstVisit
         let spots = selection.townKind == .spots ? townSubject?.spots ?? [] : []
-        let showsSpots = spots.count > 1
+        // 「カスタム」があるので、マスタのスポットが1件でも選べるようにする(1.8.0 (18)。(17)までは2件以上のときだけ)。
+        let showsSpots = !spots.isEmpty
         if showsKinds || showsInfo || showsSpots || hasBackground {
             ShareCardLabeledControl("テキストについて") {
                 if showsKinds {
@@ -360,10 +377,16 @@ struct ShareCardSheet: View {
                 }
                 if showsSpots {
                     ShareCardSubRow("スポット") {
-                        ShareCardMenuPicker(
-                            title: "載せるスポット", selection: $choice.spotIndex,
-                            options: spots.enumerated().map { ($0.offset, $0.element.name) }
-                        )
+                        VStack(alignment: .leading, spacing: 6) {
+                            ShareCardMenuPicker(
+                                title: "載せるスポット", selection: $choice.spot,
+                                options: spots.enumerated().map { (ShareCardSpotChoice.listed(index: $0.offset), $0.element.name) }
+                                    + [(ShareCardSpotChoice.custom, "カスタム")]
+                            )
+                            if choice.spot == .custom {
+                                ShareCardCustomSpotFields(name: $customSpotName, detail: $customSpotDetail)
+                            }
+                        }
                     }
                 }
                 if hasBackground {
@@ -434,6 +457,8 @@ struct ShareCardSheet: View {
         let shapePlace: ShareCardShapeMode
         let hasLocationShape: Bool
         let infoLine: ShareCardInfoLine
+        /// スポットの「カスタム」の文字。書き換えたら描き直す(位置は戻さない、`PositionScope`には入れない)。
+        let customSpot: ShareCardCustomSpot
         /// 初訪問・全国の都道府県のカードに載せる数。記録が増えたら描き直す。
         let visitedCount: Int
         let visitedPrefectureCount: Int
