@@ -6,15 +6,20 @@ import UIKit
 /// 地図・市区町村のシェア(`ShareCardSheet`)とバッジのシェアで同じ並びにして、どこから開いても迷わないようにする。
 /// プレビューはふだん共有するのと同じ画像(`ShareCardRenderer`の結果)を縮めて出す(`ShareCardPreview`)。
 /// 写真を敷いたカードはタップ・ドラッグで動かすので、同じViewを同じ外観で描くプレビュー(`ShareCardInteractivePreview`)を渡す。
-struct ShareCardSheetScaffold<Preview: View, Controls: View>: View {
+/// 動画(1.8.0 (14))はシェアするボタンの代わりに書き出しのボタンを置き(`footer`)、サイズは縦長に決める(`isSizeLocked`)。
+struct ShareCardSheetScaffold<Preview: View, Controls: View, Footer: View>: View {
     let navigationTitle: String
     let footnote: String
     let rendered: RenderedShareCard?
     @Binding var size: ShareCardSize
     /// プレビューの上で指を動かしている間はスクロールさせない(縦にドラッグすると、箱より先にスクロールが動くため)。
     var isScrollDisabled = false
+    /// サイズを選べないとき(動画は縦長だけ)。
+    var isSizeLocked = false
     @ViewBuilder let preview: () -> Preview
     @ViewBuilder let controls: () -> Controls
+    /// いちばん下のボタン。ふだんはシェアするボタン(`ShareCardShareButton`)。
+    @ViewBuilder let footer: () -> Footer
 
     @Environment(\.dismiss) private var dismiss
 
@@ -26,9 +31,10 @@ struct ShareCardSheetScaffold<Preview: View, Controls: View>: View {
                     VStack(alignment: .leading, spacing: 14) {
                         controls()
                         ShareCardSizePicker(size: $size)
+                            .disabled(isSizeLocked)
                     }
                     PopFootnote(footnote)
-                    ShareCardShareButton(rendered: rendered)
+                    footer()
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -46,7 +52,7 @@ struct ShareCardSheetScaffold<Preview: View, Controls: View>: View {
     }
 }
 
-extension ShareCardSheetScaffold where Preview == ShareCardPreview {
+extension ShareCardSheetScaffold where Preview == ShareCardPreview, Footer == ShareCardShareButton {
     /// 共有する画像をそのまま縮めて見せるプレビュー(バッジのシェアなど)。
     init(
         navigationTitle: String, footnote: String, rendered: RenderedShareCard?, size: Binding<ShareCardSize>,
@@ -54,7 +60,8 @@ extension ShareCardSheetScaffold where Preview == ShareCardPreview {
     ) {
         self.init(
             navigationTitle: navigationTitle, footnote: footnote, rendered: rendered, size: size,
-            preview: { ShareCardPreview(rendered: rendered, size: size.wrappedValue) }, controls: controls
+            preview: { ShareCardPreview(rendered: rendered, size: size.wrappedValue) }, controls: controls,
+            footer: { ShareCardShareButton(rendered: rendered) }
         )
     }
 }

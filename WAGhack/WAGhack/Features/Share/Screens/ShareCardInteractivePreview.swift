@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// シェア画面のプレビュー(1.8.0 (11))。写真を敷いたカードは、プレビューの上で箱(ポリゴン「大きく」ならポリゴンと箱のまとまり)を動かせる。
@@ -11,6 +12,10 @@ import SwiftUI
 /// 写真を敷いたカードは、書き出すのと同じView(`ShareCardCanvas`)を、書き出すときと同じ外観(ライト・標準の文字サイズ)で
 /// カードの大きさ(pt)に組み、画面の幅に縮めて描く(指の動きに合わせて描き直すため。画像にすると1コマごとに書き出すことになり重い)。
 /// 写真が無いカードは動かせないので、共有する画像をそのまま縮めて見せる(`ShareCardPreview`)。
+///
+/// 動画(1.8.0 (14))は、動画を音を消してくり返し流し(`ShareVideoPlayback`)、その上に透明なステッカーのカードを重ねる。
+/// ステッカーは書き出しと同じく、動画の画面に縦横比を保って真ん中に収める(`ShareVideoExporter.stickerFrame`)。
+/// ピンチはまとまり全体の大きさ(`ShareCardPosition.contentScale`)を変える。
 struct ShareCardInteractivePreview: View {
     /// 最後に組んだカード。位置だけはこの画面の`position`に差し替えて描く。
     let model: ShareCardModel?
@@ -19,6 +24,8 @@ struct ShareCardInteractivePreview: View {
     @Binding var position: ShareCardPosition
     /// 指を動かしている間はtrue。シェア画面はこの間スクロールを止め、共有する画像の書き出しを離すまで待つ。
     @Binding var isInteracting: Bool
+    /// 動画のステッカーのとき、下に流す動画と、その大きさ(縦横比を決める)。
+    var video: (player: AVPlayer, displaySize: CGSize)? = nil
 
     /// まとまりの枠(カードのpt、ずらした後)。ドラッグを始めたときの位置と、離したときの吸い付きに使う。
     @State private var groupFrame: CGRect?
@@ -37,10 +44,10 @@ struct ShareCardInteractivePreview: View {
     }
 
     var body: some View {
-        if let model, model.photo != nil, model.size == size {
+        if let model, model.usesPhotoLayout, model.size == size {
             VStack(spacing: 8) {
                 livePreview(model)
-                Label("タップで寄せる・ドラッグで動かす", systemImage: "hand.tap")
+                Label(model.isVideoSticker ? "タップで寄せる・ドラッグで動かす・ピンチで大きさ" : "タップで寄せる・ドラッグで動かす", systemImage: "hand.tap")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Pop.muted)
             }
@@ -54,29 +61,39 @@ struct ShareCardInteractivePreview: View {
         live.position = position
         let cardSize = model.size.pointSize
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let video = model.isVideoSticker ? video : nil
+        let aspectRatio = video.map { $0.displaySize.width / max($0.displaySize.height, 1) } ?? cardSize.width / cardSize.height
         return GeometryReader { proxy in
             let scale = min(proxy.size.width / cardSize.width, proxy.size.height / cardSize.height)
-            ShareCardCanvas(model: live)
-                .frame(width: cardSize.width, height: cardSize.height)
-                .environment(\.colorScheme, .light)
-                .dynamicTypeSize(.large)
-                .onPreferenceChange(ShareCardGroupFrameKey.self) { frame in
-                    Task { @MainActor in groupFrame = frame }
+            ZStack {
+                if let video {
+                    ShareVideoPlayerView(player: video.player)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .background(Color.black)
                 }
-                .overlay { guideLines(cardSize: cardSize) }
-                .scaleEffect(scale, anchor: .topLeading)
-                .frame(width: cardSize.width * scale, height: cardSize.height * scale, alignment: .topLeading)
-                .clipShape(shape)
-                .overlay(shape.stroke(Pop.border, lineWidth: 1))
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                .contentShape(Rectangle())
-                .gesture(dragGesture(scale: scale, cardSize: cardSize).simultaneously(with: magnifyGesture(isEnabled: model.showsLargePolygon)))
-                .frame(maxWidth: .infinity)
-                .accessibilityElement()
-                .accessibilityLabel("シェアする画像のプレビュー")
-                .accessibilityHint("タップした所に箱を寄せます")
+                ShareCardCanvas(model: live)
+                    .frame(width: cardSize.width, height: cardSize.height)
+                    .environment(\.colorScheme, .light)
+                    .dynamicTypeSize(.large)
+                    .onPreferenceChange(ShareCardGroupFrameKey.self) { frame in
+                        Task { @MainActor in groupFrame = frame }
+                    }
+                    .overlay { guideLines(cardSize: cardSize) }
+                    .scaleEffect(scale, anchor: .topLeading)
+                    .frame(width: cardSize.width * scale, height: cardSize.height * scale, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    .gesture(dragGesture(scale: scale, cardSize: cardSize).simultaneously(with: magnifyGesture(model: model)))
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipShape(shape)
+            .overlay(shape.stroke(Pop.border, lineWidth: 1))
+            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement()
+            .accessibilityLabel(model.isVideoSticker ? "シェアする動画のプレビュー" : "シェアする画像のプレビュー")
+            .accessibilityHint("タップした所に箱を寄せます")
         }
-        .aspectRatio(cardSize.width / cardSize.height, contentMode: .fit)
+        .aspectRatio(aspectRatio, contentMode: .fit)
         .frame(maxHeight: 440)
         .frame(maxWidth: .infinity)
     }
@@ -145,14 +162,19 @@ struct ShareCardInteractivePreview: View {
             }
     }
 
-    private func magnifyGesture(isEnabled: Bool) -> some Gesture {
-        MagnifyGesture()
+    /// ピンチ。動画のステッカーはまとまり全体の大きさ、写真のカードはポリゴン「大きく」のときのポリゴンの大きさ。
+    private func magnifyGesture(model: ShareCardModel) -> some Gesture {
+        let isSticker = model.isVideoSticker
+        let isEnabled = isSticker || model.showsLargePolygon
+        return MagnifyGesture()
             .onChanged { value in
                 guard isEnabled else { return }
                 isInteracting = true
-                let start = magnifyStart ?? position.polygonScale
+                let start = magnifyStart ?? (isSticker ? position.contentScale : position.polygonScale)
                 magnifyStart = start
-                position = position.scaled(by: value.magnification, from: start)
+                position = isSticker
+                    ? position.contentScaled(by: value.magnification, from: start)
+                    : position.scaled(by: value.magnification, from: start)
             }
             .onEnded { _ in
                 magnifyStart = nil

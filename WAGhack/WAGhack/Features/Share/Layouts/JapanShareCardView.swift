@@ -24,10 +24,11 @@ struct JapanShareCardView: View {
         ZStack {
             if let photo {
                 ShareCardPhotoBackground(photo: photo, size: layout.pointSize)
-            } else {
+            } else if !model.isVideoSticker {
+                // 動画のステッカーは背景を透明にする(動画の上に重ねるため)。
                 ShareCardBackground()
             }
-            switch (layout, photo != nil) {
+            switch (layout, model.usesPhotoLayout) {
             case (.story, false): storyLayout
             case (.square, false): squareLayout
             case (_, true): photoLayout
@@ -107,9 +108,10 @@ struct JapanShareCardView: View {
         ShareCardPhotoComposition(model: model, spacing: isStory ? 12 : 8) {
             photoMap
         } box: {
-            switch model.boxSize {
+            switch model.arrangement {
             case .standard: standardBox
-            case .compact: compactBox
+            // 縦書き・線の地図は`ShareCardCanvas`が`ShareCardEditorialCardView`で描くので、ここには来ない。
+            case .compact, .vertical, .lineMap: compactBox
             }
         }
     }
@@ -213,7 +215,9 @@ struct JapanShareCardView: View {
 
     /// 写真の上に描く地図。未訪問は線だけにして写真を透かす。
     private var photoMap: some View {
-        ShareCardPhotoMap(map: silhouette, visitedCodes: content.visitedCodes(for: fill), outlineWidth: 0.4)
+        ShareCardPhotoMap(
+            map: silhouette, visitedCodes: content.visitedCodes(for: fill), outlineWidth: 0.4, lineColor: boxStyle == .blackLine ? .black : .white
+        )
     }
 
     private func municipalityCount(countSize: CGFloat) -> some View {

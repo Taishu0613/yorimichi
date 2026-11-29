@@ -22,6 +22,19 @@ enum ShareCardRenderer {
         return renderer.uiImage
     }
 
+    /// 動画に重ねるステッカー(1.8.0 (14))。カード(縦長)を透明な背景で、動画の画面(`videoSize`、px)に収まる大きさで描く。
+    /// 動画の解像度に合わせて描くので、4Kの動画でも字や線がにじまない。`ImageRenderer`はメインスレッドで使う。
+    static func renderSticker(_ model: ShareCardModel, videoSize: CGSize) -> CGImage? {
+        let cardSize = model.size.pointSize
+        let scale = min(videoSize.width / cardSize.width, videoSize.height / cardSize.height)
+        guard scale > 0 else { return nil }
+        let renderer = ImageRenderer(content: fixedAppearance(ShareCardCanvas(model: model)))
+        renderer.proposedSize = ProposedViewSize(cardSize)
+        renderer.scale = scale
+        renderer.isOpaque = false
+        return renderer.cgImage
+    }
+
     /// 端末の外観・文字サイズによらず同じ画像になるよう固定する。ダークモードの人が作っても同じカードにし、
     /// 文字を大きくしている人の画像だけ枠からはみ出さないようにする。
     private static func fixedAppearance(_ view: some View) -> some View {

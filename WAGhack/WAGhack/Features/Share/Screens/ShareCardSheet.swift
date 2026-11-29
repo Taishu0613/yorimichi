@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftData
 import SwiftUI
@@ -16,7 +17,9 @@ enum ShareCardSheetEntry {
 /// 地図・市区町村のカードをシェアする画面(1.8.0 (5)で地図のシェアと市区町村のシェアを1つにした)。
 ///
 /// 1.8.0 (11)で、ボタンを増やさずに使いみちの順に並べ直した(上から)。
-/// 1. 背景: 写真を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
+/// 1. 背景: 写真・動画を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
+///    動画(1.8.0 (14))を選ぶと、カードは動画に重ねる透明なステッカーになり(`ShareCardModel.isVideoSticker`)、サイズは縦長に決まる。
+///    30秒より長い動画は、プレビューの下のスライダーで使う30秒を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
 /// 2. シェアする内容(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
 ///    - 旅の写真: 街から開いたら「街 / 県」。街は文章(なし(初訪問)・みどころ・都市伝説・スポット)を小さなチップで選ぶ。
 ///      スポットが複数あれば、載せるスポットをそのすぐ下のメニューで選ぶ。
@@ -24,10 +27,11 @@ enum ShareCardSheetEntry {
 ///      県は「〇〇県に来た！」(全国の都道府県を塗ったカード)。
 ///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
 ///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
-/// 3. 形(写真を敷いたときだけ): ポリゴンを大きく / 文章の横 / なし。ポリゴンがあるときだけ、右端の小さな切り替えで「県(日本)の中の位置」。
-/// 4. 箱(写真を敷いたときだけ): 見た目(アプリの色・白の線・黒の線)と大きさ(標準・小さい箱)。
-///    その下に小さなセグメントで書体(ゴシック・明朝)と枠線(あり・なし)(1.8.0 (13))。
-/// 5. 縦長 / 正方形(`ShareCardSheetScaffold`)。
+/// 3. レイアウト(写真・動画を敷いたときだけ、1.8.0 (14)): 標準・小さい箱・縦書き・線の地図。
+/// 4. 形(箱を使うレイアウトのときだけ): ポリゴンを大きく / 文章の横 / なし。ポリゴンがあるときだけ、右端の小さな切り替えで「県(日本)の中の位置」。
+/// 5. 箱(箱を使うレイアウトのときだけ): 見た目(アプリの色・白の線・黒の線)、その下に小さなセグメントで書体(ゴシック・明朝)と枠線(あり・なし)(1.8.0 (13))。
+///    縦書き・線の地図は箱・形を使わないので、書体だけを小さなセグメントで出す。
+/// 6. 縦長 / 正方形(`ShareCardSheetScaffold`)。
 /// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
 /// 動かした位置は、内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す(そのカードのためのものなので)。
 /// 写真・箱の見た目・大きさ・書体・枠線・ポリゴン・位置の見せ方は、内容を変えてもそのまま残す(写真と位置のほかは最後に選んだものを覚えておく)。
@@ -62,10 +66,16 @@ struct ShareCardSheet: View {
     @State private var size: ShareCardSize = .story
     @State private var photoItem: PhotosPickerItem?
     @State private var photo: UIImage?
-    /// 写真を読み込めなかったときの案内。
+    /// 写真・動画を読み込めなかったときの案内。
     @State private var photoErrorMessage: String?
+    @State private var videoItem: PhotosPickerItem?
+    /// 背景の動画(1.8.0 (14))。あれば写真は使わない。
+    @State private var video: ShareVideoClip?
+    @State private var isLoadingVideo = false
+    @State private var playback = ShareVideoPlayback()
+    @State private var videoExporter = ShareVideoExportController()
     @AppStorage(ShareCardBoxStyle.storageKey) private var boxStyle: ShareCardBoxStyle = .defaultStyle
-    @AppStorage(ShareCardBoxSize.storageKey) private var boxSize: ShareCardBoxSize = .defaultSize
+    @AppStorage(ShareCardArrangement.storageKey) private var arrangement: ShareCardArrangement = .defaultArrangement
     @AppStorage(ShareCardShapeMode.storageKey) private var shapeMode: ShareCardShapeMode = .defaultMode
     @AppStorage(ShareCardPolygonStyle.storageKey) private var polygonStyle: ShareCardPolygonStyle = .defaultStyle
     @AppStorage(ShareCardTypeface.storageKey) private var typeface: ShareCardTypeface = .defaultTypeface
@@ -119,32 +129,74 @@ struct ShareCardSheet: View {
         let factory = factory
         let backdropKey = factory.backdropKey(for: selection, size: size)
         let isMapReady = factory.isMapReady(for: selection)
-        let usesLocation = shapeMode == .location && selection.canShowLocation
+        let hasBackground = photo != nil || video != nil
+        // 縦書き・線の地図の線の地図は、街のカードなら県の線画の中のその街(「県の中の位置」の形)、地図のカードは塗った地図そのもの。
+        let usesEditorial = hasBackground && !arrangement.usesBox
+        let usesLocation = selection.canShowLocation && (usesEditorial ? selection.target == .town : shapeMode == .location)
         let locationShape = usesLocation ? factory.locationShape(for: selection) : nil
         ShareCardSheetScaffold(
             navigationTitle: navigationTitle,
             footnote: footnote(for: selection),
             rendered: rendered,
             size: $size,
-            isScrollDisabled: isInteracting
+            isScrollDisabled: isInteracting,
+            isSizeLocked: video != nil
         ) {
-            ShareCardInteractivePreview(model: model, rendered: rendered, size: size, position: $position, isInteracting: $isInteracting)
-        } controls: {
-            ShareCardPhotoControls(photoItem: $photoItem, photo: $photo, errorMessage: photoErrorMessage)
-            purposeControls(candidates: candidates)
-            // 形・箱を選べるのは写真を敷いたときだけ。写真が無いカードは(6)の地図の枠と箱の並びが決まっていて、
-            // 箱はアプリの色で描く(`ShareCardModel.effectiveBoxStyle`)。
-            if photo != nil {
-                ShareCardPolygonControls(
-                    polygonStyle: $polygonStyle, shapeMode: $shapeMode,
-                    locationTitle: selection.canShowLocation ? ShareCardShapeMode.location.title(isTown: selection.target == .town) : nil
+            VStack(spacing: 6) {
+                ShareCardInteractivePreview(
+                    model: model, rendered: rendered, size: size, position: $position, isInteracting: $isInteracting,
+                    video: video.map { (player: playback.player as AVPlayer, displaySize: $0.displaySize) }
                 )
-                ShareCardBoxControls(boxStyle: $boxStyle, boxSize: $boxSize, typeface: $typeface, border: $border)
+                if let video, video.needsTrimming {
+                    ShareVideoRangeSlider(clip: Binding(get: { self.video ?? video }, set: { self.video = $0 })) {
+                        playback.play(self.video)
+                    }
+                }
+            }
+        } controls: {
+            ShareCardPhotoControls(
+                photoItem: $photoItem, photo: $photo, videoItem: $videoItem, hasVideo: video != nil,
+                onRemoveVideo: removeVideo, isLoadingVideo: isLoadingVideo, errorMessage: photoErrorMessage
+            )
+            purposeControls(candidates: candidates)
+            // レイアウト・形・箱を選べるのは写真・動画を敷いたときだけ。写真が無いカードは(6)の地図の枠と箱の並びが決まっていて、
+            // 箱はアプリの色で描く(`ShareCardModel.effectiveBoxStyle`)。
+            if hasBackground {
+                ShareCardArrangementControls(arrangement: $arrangement)
+                if arrangement.usesBox {
+                    ShareCardPolygonControls(
+                        polygonStyle: $polygonStyle, shapeMode: $shapeMode,
+                        locationTitle: selection.canShowLocation ? ShareCardShapeMode.location.title(isTown: selection.target == .town) : nil
+                    )
+                    ShareCardBoxControls(boxStyle: $boxStyle, typeface: $typeface, border: $border)
+                } else {
+                    ShareCardSmallSegment(title: "書体", selection: $typeface, options: ShareCardTypeface.allCases, label: \.title)
+                }
+            }
+        } footer: {
+            if video != nil {
+                ShareVideoExportButton(
+                    state: videoExporter.state, isReady: model?.isVideoSticker == true && !isInteracting,
+                    onExport: exportVideo, onCancel: videoExporter.cancel
+                )
+            } else {
+                ShareCardShareButton(rendered: rendered)
             }
         }
-        // 動かした位置はそのカードのためのもの。内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す。
-        .onChange(of: PositionScope(selection: selection, polygonStyle: polygonStyle)) {
-            position = .initial
+        // 動かした位置はそのカードのためのもの。内容・範囲・ポリゴンの種類・レイアウト・背景(写真か動画か)を変えたら初めの位置に戻す。
+        .onChange(of: PositionScope(selection: selection, polygonStyle: polygonStyle, arrangement: arrangement, isVideo: video != nil)) {
+            position = .initial(for: arrangement)
+        }
+        .onAppear {
+            position = .initial(for: arrangement)
+        }
+        .onChange(of: video) {
+            playback.play(video)
+        }
+        .onDisappear {
+            videoExporter.cancel()
+            playback.stop()
+            ShareVideoStorage.removeAll()
         }
         .task(id: townSubject?.target) {
             guard let townTarget = townSubject?.target else { return }
@@ -160,35 +212,42 @@ struct ShareCardSheet: View {
             await factory.loadLocationMap(for: selection)
         }
         // 写真を敷いている間は地図が見えないので撮らない。写真を外したら、その時の範囲・形で撮る。
-        .task(id: BackdropRequest(key: backdropKey, isMapReady: isMapReady, needsMap: photo == nil)) {
-            guard photo == nil, let backdropKey, let map = factory.silhouetteMap(for: selection) else { return }
+        .task(id: BackdropRequest(key: backdropKey, isMapReady: isMapReady, needsMap: !hasBackground)) {
+            guard !hasBackground, let backdropKey, let map = factory.silhouetteMap(for: selection) else { return }
             await snapshotStore.loadBackdropIfNeeded(for: backdropKey, map: map)
         }
         .task(id: photoItem) { await loadPhoto() }
+        .task(id: videoItem) { await loadVideo() }
         // 地図の読み込みが終わったとき・本物の地図が届いたとき・選択肢や数を変えたときに描き直す。
         // 指で動かしている間は位置を鍵に入れない(1コマごとに画像を書き出さないため。プレビューは`ShareCardInteractivePreview`が描く)。
         .task(id: RenderKey(
             selection: selection, size: size, isMapReady: isMapReady,
             hasBackdrop: backdropKey.flatMap(snapshotStore.backdrop(for:)) != nil,
-            photoID: photo.map(ObjectIdentifier.init), boxStyle: boxStyle, boxSize: boxSize, typeface: typeface, border: border,
+            photoID: photo.map(ObjectIdentifier.init), videoURL: video?.url, boxStyle: boxStyle, arrangement: arrangement, typeface: typeface, border: border,
             polygonStyle: polygonStyle,
             position: isInteracting ? nil : position,
             usesLocation: usesLocation, hasLocationShape: locationShape != nil, infoLine: infoLine,
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
         )) {
-            guard let subject = factory.subject(for: selection, summary: summary, hasPhoto: photo != nil, infoLine: infoLine) else {
+            guard let subject = factory.subject(for: selection, summary: summary, hasPhoto: hasBackground, infoLine: infoLine) else {
                 model = nil
                 rendered = nil
                 return
             }
             let model = ShareCardModel(
-                subject: subject, size: size, photo: photo,
-                // 写真があるときは本物の地図を使わない。
-                backdrop: photo == nil ? backdropKey.flatMap(snapshotStore.backdrop(for:)) : nil,
-                boxStyle: boxStyle, boxSize: boxSize, polygonStyle: polygonStyle, position: position, locationShape: locationShape,
+                // 動画は縦長だけ(ストーリーズ向け)。写真より動画を優先する(選んだ方に置き換えるので、両方あることは無い)。
+                subject: subject, size: video == nil ? size : .story, photo: video == nil ? photo : nil, isVideoSticker: video != nil,
+                // 写真・動画があるときは本物の地図を使わない。
+                backdrop: hasBackground ? nil : backdropKey.flatMap(snapshotStore.backdrop(for:)),
+                boxStyle: boxStyle, arrangement: arrangement, polygonStyle: polygonStyle, position: position, locationShape: locationShape,
                 typeface: typeface, border: border
             )
             self.model = model
+            // 動画はシェアするときに書き出すので、ここでは画像にしない(プレビューは`ShareCardInteractivePreview`が描く)。
+            guard video == nil else {
+                rendered = nil
+                return
+            }
             guard !isInteracting else { return }
             rendered = ShareCardRenderer.render(model)
         }
@@ -200,7 +259,10 @@ struct ShareCardSheet: View {
     }
 
     private func footnote(for selection: ShareCardSelection) -> String {
-        switch selection.target {
+        if video != nil {
+            return "動画は元の画質・解像度のまま、音声もそのままにステッカーを重ねて書き出します(30秒まで)。ステッカーには選んだ数字や話題だけが入り、訪れた場所や時刻は入りません。"
+        }
+        return switch selection.target {
         case .region:
             "画像には塗った地図と件数だけが入ります。ピン・住所・訪れた日時、写真の位置情報は入りません。"
         case .town where selection.townKind == .firstVisit:
@@ -324,6 +386,8 @@ struct ShareCardSheet: View {
     private struct PositionScope: Equatable {
         let selection: ShareCardSelection
         let polygonStyle: ShareCardPolygonStyle
+        let arrangement: ShareCardArrangement
+        let isVideo: Bool
     }
 
     private struct RenderKey: Hashable {
@@ -332,8 +396,9 @@ struct ShareCardSheet: View {
         let isMapReady: Bool
         let hasBackdrop: Bool
         let photoID: ObjectIdentifier?
+        let videoURL: URL?
         let boxStyle: ShareCardBoxStyle
-        let boxSize: ShareCardBoxSize
+        let arrangement: ShareCardArrangement
         let typeface: ShareCardTypeface
         let border: ShareCardBorder
         let polygonStyle: ShareCardPolygonStyle
@@ -371,9 +436,61 @@ struct ShareCardSheet: View {
             let image = try await ShareCardPhotoLoader.load(photoItem)
             guard !Task.isCancelled else { return }
             photo = image
+            // 写真と動画はどちらか一方。
+            removeVideo()
         } catch {
             logger.error("写真を読み込めませんでした: \(String(describing: error), privacy: .public)")
             photoErrorMessage = "写真を読み込めませんでした"
         }
+    }
+
+    /// 背景の動画を読み込む(1.8.0 (14))。読み込めたら写真を外し、サイズを縦長にする。
+    private func loadVideo() async {
+        guard let videoItem else { return }
+        photoErrorMessage = nil
+        isLoadingVideo = true
+        defer { isLoadingVideo = false }
+        do {
+            guard let file = try await videoItem.loadTransferable(type: ShareVideoFile.self) else {
+                throw ShareVideoExporter.ExportError.noVideoTrack
+            }
+            let clip = try await ShareVideoClip.load(url: file.url)
+            guard !Task.isCancelled else { return }
+            removeVideoFile()
+            video = clip
+            photoItem = nil
+            photo = nil
+            size = .story
+        } catch {
+            guard !Task.isCancelled else { return }
+            logger.error("動画を読み込めませんでした: \(String(describing: error), privacy: .public)")
+            photoErrorMessage = "動画を読み込めませんでした"
+        }
+    }
+
+    /// 動画を外す。書き出し中なら止める。
+    private func removeVideo() {
+        guard video != nil || videoItem != nil else { return }
+        videoExporter.cancel()
+        removeVideoFile()
+        videoItem = nil
+        video = nil
+    }
+
+    /// 前に選んだ動画の写し(一時ファイル)を消す。書き出した動画は、共有し終えるまで残すため消さない(画面を閉じたらまとめて消す)。
+    private func removeVideoFile() {
+        guard let url = video?.url else { return }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            logger.error("動画の一時ファイルを消せませんでした: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// 動画にステッカーを重ねて書き出し、共有シートを開く。位置は今プレビューで動かした所。
+    private func exportVideo() {
+        guard var model, let video else { return }
+        model.position = position
+        videoExporter.export(model, clip: video)
     }
 }

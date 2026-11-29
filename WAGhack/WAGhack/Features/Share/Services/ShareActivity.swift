@@ -18,7 +18,7 @@ nonisolated enum ShareCompletionCounter {
     }
 }
 
-/// シェアのカードを共有シート(`UIActivityViewController`)で開く。
+/// シェアのカード(画像・動画)を共有シート(`UIActivityViewController`)で開く。
 ///
 /// SwiftUIの`ShareLink`では共有を終えたか(キャンセルしたか)が分からず、シェアの回数を数えられないため、
 /// UIKitの共有シートを使う(1.8.0 (6))。画像と一緒に共有する文(ハッシュタグとApp StoreのURL)を渡す。
@@ -26,14 +26,21 @@ enum ShareCardActivity {
     private static let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "ShareActivity")
 
     static func present(_ card: RenderedShareCard) {
+        present(activityItems: [ShareCardImageItemSource(image: card.image, title: card.title), card.message])
+    }
+
+    /// ステッカーを重ねて書き出した動画(1.8.0 (14))。ファイルのURLを渡すと、共有シートに「ビデオを保存」も出る。
+    /// 終えたら画像と同じくシェアの回数に数える。
+    static func present(videoAt url: URL, message: String) {
+        present(activityItems: [url, message])
+    }
+
+    private static func present(activityItems: [Any]) {
         guard let presenter = topViewController() else {
             logger.error("共有シートを出す画面が見つかりませんでした")
             return
         }
-        let controller = UIActivityViewController(
-            activityItems: [ShareCardImageItemSource(image: card.image, title: card.title), card.message],
-            applicationActivities: nil
-        )
+        let controller = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
         controller.completionWithItemsHandler = { _, completed, _, error in
             if let error {
                 logger.error("共有を終えられませんでした: \(String(describing: error), privacy: .public)")

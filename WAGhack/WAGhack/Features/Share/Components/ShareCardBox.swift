@@ -153,6 +153,9 @@ struct ShareCardPhotoComposition<Polygon: View, Box: View>: View {
                 Color.clear.preference(key: ShareCardGroupFrameKey.self, value: proxy.frame(in: .named(ShareCardCanvas.coordinateSpace)))
             }
         }
+        // 動画のステッカーの大きさ(ピンチ、1.8.0 (14))。寄せた角・辺を基準に縮めるので、角に寄せたまま大きさだけが変わる。
+        // 測った枠(`ShareCardGroupFrameKey`)にもこの倍率が入る(吸い付きを縮めた後の大きさで決めるため)。
+        .scaleEffect(position.contentScale, anchor: position.placement.unitPoint)
         .offset(position.offset)
         // 大きさはカード(`ShareCardSize.pointSize`)の枠から受け取る。ここで高さを決めないのは、豆知識のカードが
         // `ViewThatFits`で本文の大きさを選ぶとき、この並びの本来の高さで収まるかを見るため。
@@ -182,6 +185,7 @@ struct ShareCardGroupFrameKey: PreferenceKey {
 
 /// 写真の上に大きく描く街の形(初訪問・豆知識、1.8.0 (10))。与えられた広さに縦横比を保って収める。
 /// 「県の中の位置」なら県の形の中でその街を塗る(`ShareCardShapeView`)。
+/// 1.8.0 (14)から、半透明の白い塊をやめ、くっきりした線画(輪郭は白い線、その街はアプリの色)にする。黒の線の箱だけ線を黒に。
 struct ShareCardPhotoShape: View {
     let shape: ShareCardShape
     let boxStyle: ShareCardBoxStyle
@@ -189,7 +193,7 @@ struct ShareCardPhotoShape: View {
     var body: some View {
         GeometryReader { proxy in
             let fitted = Self.fittedSize(aspectRatio: shape.map?.aspectRatio ?? 1, in: proxy.size)
-            ShareCardShapeView(shape: shape, boxStyle: boxStyle)
+            ShareCardShapeView(shape: shape, boxStyle: boxStyle, lineArtColor: boxStyle == .blackLine ? .black : .white)
                 .frame(width: fitted.width, height: fitted.height)
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }

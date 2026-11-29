@@ -37,6 +37,19 @@ nonisolated enum ShareCardPlacement: String, CaseIterable, Hashable {
         }
     }
 
+    /// 動画のステッカーをピンチで大きさを変えるときの基準の点(寄せた角・辺を動かさない)。
+    var unitPoint: UnitPoint {
+        switch self {
+        case .topLeading: .topLeading
+        case .top: .top
+        case .topTrailing: .topTrailing
+        case .center: .center
+        case .bottomLeading: .bottomLeading
+        case .bottom: .bottom
+        case .bottomTrailing: .bottomTrailing
+        }
+    }
+
     /// まとまりの中で、箱とポリゴンを左右どちらに揃えるか。
     var horizontalAlignment: HorizontalAlignment {
         switch self {
@@ -83,16 +96,24 @@ nonisolated enum ShareCardPlacement: String, CaseIterable, Hashable {
 ///
 /// - タップ: 7つの位置(`placement`)のどれかに寄せ、指で動かした分(`offset`)は0に戻す。
 /// - ドラッグ: 寄せた位置からのずれ(`offset`、カードのpt)。離したとき7つの位置の近くなら吸い付く(`snapped(groupFrame:in:cardSize:)`)。
-/// - ピンチ: ポリゴン「大きく」のときのポリゴンの大きさ(`polygonScale`)。
+/// - ピンチ: ポリゴン「大きく」のときのポリゴンの大きさ(`polygonScale`)。動画のステッカーでは、まとまり全体の大きさ(`contentScale`、1.8.0 (14))。
 /// シェア画面を開いている間だけ持ち、内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す。
 nonisolated struct ShareCardPosition: Hashable {
     var placement: ShareCardPlacement = .defaultPlacement
     var offset: CGSize = .zero
     var polygonScale: CGFloat = 1
+    /// 動画のステッカーの大きさ(まとまり全体に掛ける倍率)。写真のカードでは1のまま。
+    var contentScale: CGFloat = 1
 
     static let initial = ShareCardPosition()
 
+    /// レイアウトごとの初めの位置(縦書きは名前を右上に置く)。
+    static func initial(for arrangement: ShareCardArrangement) -> ShareCardPosition {
+        ShareCardPosition(placement: arrangement.defaultPlacement)
+    }
+
     static let polygonScaleRange: ClosedRange<CGFloat> = 0.6...1.4
+    static let contentScaleRange: ClosedRange<CGFloat> = 0.5...1.6
     /// 離したときに吸い付く近さ(カードの幅に対する割合)。
     static let snapDistanceRatio: CGFloat = 0.08
     /// ドラッグ中に真ん中の線へ吸い付き、ガイド線を出す近さ(pt)。
@@ -100,7 +121,14 @@ nonisolated struct ShareCardPosition: Hashable {
 
     /// タップした所に寄せる。ポリゴンの大きさはそのまま。
     func placed(at placement: ShareCardPlacement) -> ShareCardPosition {
-        ShareCardPosition(placement: placement, offset: .zero, polygonScale: polygonScale)
+        ShareCardPosition(placement: placement, offset: .zero, polygonScale: polygonScale, contentScale: contentScale)
+    }
+
+    /// 動画のステッカーのピンチ。範囲に収める。
+    func contentScaled(by magnification: CGFloat, from start: CGFloat) -> ShareCardPosition {
+        var scaled = self
+        scaled.contentScale = min(max(start * magnification, Self.contentScaleRange.lowerBound), Self.contentScaleRange.upperBound)
+        return scaled
     }
 
     func scaled(by magnification: CGFloat, from start: CGFloat) -> ShareCardPosition {

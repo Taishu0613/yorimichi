@@ -114,11 +114,19 @@ struct ShareCardPolygonControls: View {
     }
 }
 
-/// 「箱」の行(1.8.0 (11))。見た目(アプリの色・白の線・黒の線)と大きさ(標準・小さい箱)を1つの見出しにまとめる。
-/// その下に、書体(ゴシック・明朝)と枠線(あり・なし)を小さなセグメントで横に並べる(1.8.0 (13)。行を増やしすぎないため)。
+/// 「レイアウト」の行(1.8.0 (14)。(11)〜(13)は「箱」の行の中の大きさだった)。標準・小さい箱・縦書き・線の地図。
+struct ShareCardArrangementControls: View {
+    @Binding var arrangement: ShareCardArrangement
+
+    var body: some View {
+        ShareCardSegmentedControl(title: "レイアウト", selection: $arrangement, options: ShareCardArrangement.allCases, label: \.title)
+    }
+}
+
+/// 「箱」の行(1.8.0 (11))。見た目(アプリの色・白の線・黒の線)を選び、その下に書体(ゴシック・明朝)と枠線(あり・なし)を
+/// 小さなセグメントで横に並べる(1.8.0 (13)。行を増やしすぎないため)。箱を使うレイアウト(標準・小さい箱)のときだけ出す。
 struct ShareCardBoxControls: View {
     @Binding var boxStyle: ShareCardBoxStyle
-    @Binding var boxSize: ShareCardBoxSize
     @Binding var typeface: ShareCardTypeface
     @Binding var border: ShareCardBorder
 
@@ -126,10 +134,6 @@ struct ShareCardBoxControls: View {
         ShareCardLabeledControl("箱") {
             Picker("箱の見た目", selection: $boxStyle) {
                 ForEach(ShareCardBoxStyle.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            Picker("箱の大きさ", selection: $boxSize) {
-                ForEach(ShareCardBoxSize.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             HStack(spacing: 12) {
@@ -206,40 +210,66 @@ struct ShareCardSegmentedControl<Value: Hashable & Identifiable>: View {
     }
 }
 
-/// 背景の写真を選ぶ・外す。写真はどのカードでも全面の背景で、カードの印象を大きく変えるので、シェア画面のいちばん上に置く(1.8.0 (11))。
-/// まだ無ければ「写真を選ぶ」を目立たせる。
+/// 背景の写真・動画を選ぶ・外す。写真はどのカードでも全面の背景で、カードの印象を大きく変えるので、シェア画面のいちばん上に置く(1.8.0 (11))。
+/// まだ無ければ「写真を選ぶ」「動画を選ぶ」を目立たせる。動画(1.8.0 (14))を選ぶと、カードは動画に重ねるステッカーになる。
+/// 写真と動画はどちらか一方(選んだ方に置き換える。シェア画面が`photoItem`・`videoItem`の変化で片方を外す)。
 struct ShareCardPhotoControls: View {
     @Binding var photoItem: PhotosPickerItem?
     @Binding var photo: UIImage?
-    /// 写真を読み込めなかったときの案内。
+    @Binding var videoItem: PhotosPickerItem?
+    let hasVideo: Bool
+    /// 動画を外す(一時ファイルの片付けはシェア画面が行う)。
+    let onRemoveVideo: () -> Void
+    /// 動画を読み込んでいる間。
+    let isLoadingVideo: Bool
+    /// 写真・動画を読み込めなかったときの案内。
     let errorMessage: String?
 
     var body: some View {
         ShareCardLabeledControl("背景") {
             HStack(spacing: 10) {
-                if photo == nil {
+                if photo == nil && !hasVideo {
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         Label("写真を選ぶ", systemImage: "photo")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Pop.theme)
+                    PhotosPicker(selection: $videoItem, matching: .videos) {
+                        Label("動画を選ぶ", systemImage: "video")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Pop.theme)
                 } else {
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label("写真を変える", systemImage: "photo")
+                        Label(photo == nil ? "写真にする" : "写真を変える", systemImage: "photo")
                     }
                     .buttonStyle(.bordered)
                     .tint(Pop.theme)
-                    Button("写真を外す", systemImage: "xmark.circle") {
-                        photoItem = nil
-                        photo = nil
+                    PhotosPicker(selection: $videoItem, matching: .videos) {
+                        Label(hasVideo ? "動画を変える" : "動画にする", systemImage: "video")
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Pop.theme)
+                    Button("外す", systemImage: "xmark.circle") {
+                        if hasVideo {
+                            onRemoveVideo()
+                        } else {
+                            photoItem = nil
+                            photo = nil
+                        }
                     }
                     .buttonStyle(.bordered)
                     .tint(Pop.muted)
                 }
             }
-            if photo == nil {
+            // 選んだ後は3つ並ぶので、小さめにして1行に収める。
+            .controlSize(photo == nil && !hasVideo ? .regular : .small)
+            if isLoadingVideo {
+                ProgressView("動画を読み込んでいます")
+                    .font(.footnote)
+            } else if photo == nil && !hasVideo {
                 // 写真が無い間は、その範囲の本物の地図を薄く敷いて描いている。
-                Text("写真を選ぶと、写真が主役のカードになり、形や箱を選べます(今は地図を敷いています)")
+                Text("写真を選ぶと写真が主役のカードに、動画を選ぶと動画に載せるステッカーになり、レイアウトや形を選べます(今は地図を敷いています)")
                     .font(.footnote)
                     .foregroundStyle(Pop.muted)
             }

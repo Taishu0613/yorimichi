@@ -25,7 +25,7 @@ struct FirstVisitShareCardView: View {
     var body: some View {
         ZStack {
             background
-            if photo != nil {
+            if model.usesPhotoLayout {
                 photoLayout
             } else {
                 switch layout {
@@ -42,7 +42,7 @@ struct FirstVisitShareCardView: View {
     private var background: some View {
         if let photo {
             ShareCardPhotoBackground(photo: photo, size: layout.pointSize)
-        } else {
+        } else if !model.isVideoSticker {
             ShareCardBackground()
             ShareMapCanvas(
                 map: map, visitedCodes: highlightedCodes, box: isStory ? .firstVisitStory : .firstVisitSquare,
@@ -84,14 +84,15 @@ struct FirstVisitShareCardView: View {
         ShareCardPhotoComposition(model: model, spacing: isStory ? 12 : 8) {
             ShareCardPhotoShape(shape: model.shape, boxStyle: boxStyle)
         } box: {
-            switch model.boxSize {
+            switch model.arrangement {
             case .standard:
                 if isStory {
                     panel(nameSize: 30, countSize: 34, padding: 14)
                 } else {
                     panel(nameSize: 22, countSize: 24, padding: 10)
                 }
-            case .compact:
+            // 縦書き・線の地図は`ShareCardCanvas`が`ShareCardEditorialCardView`で描くので、ここには来ない。
+            case .compact, .vertical, .lineMap:
                 compactPanel
             }
         }

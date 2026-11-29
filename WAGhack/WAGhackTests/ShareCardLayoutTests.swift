@@ -12,12 +12,17 @@ import UIKit
 struct ShareCardLayoutTests {
     // MARK: - 箱
 
-    @Test func レイアウトは標準と小さい箱で初めは標準() {
-        #expect(ShareCardBoxSize.defaultSize == .standard)
-        #expect(ShareCardBoxSize.allCases.map(\.rawValue) == ["standard", "compact"])
-        #expect(ShareCardBoxSize.allCases.map(\.title) == ["標準", "小さい箱"])
+    /// 1.8.0 (14)で縦書き・線の地図を足した。標準・小さい箱は(10)の「箱の大きさ」と同じキー・値で前の選択を引き継ぐ。
+    @Test func レイアウトは標準_小さい箱_縦書き_線の地図で初めは標準() {
+        #expect(ShareCardArrangement.defaultArrangement == .standard)
+        #expect(ShareCardArrangement.storageKey == "shareCardBoxSize")
+        #expect(ShareCardArrangement.allCases.map(\.rawValue) == ["standard", "compact", "vertical", "lineMap"])
+        #expect(ShareCardArrangement.allCases.map(\.title) == ["標準", "小さい箱", "縦書き", "線の地図"])
+        #expect(ShareCardArrangement.allCases.filter(\.usesBox) == [.standard, .compact])
+        #expect(ShareCardPosition.initial(for: .vertical).placement == .topTrailing)
+        #expect(ShareCardPosition.initial(for: .lineMap).placement == .bottom)
         #expect(Set([
-            ShareCardBoxSize.storageKey, ShareCardBoxStyle.storageKey, ShareCardShapeMode.storageKey, ShareCardPolygonStyle.storageKey,
+            ShareCardArrangement.storageKey, ShareCardBoxStyle.storageKey, ShareCardShapeMode.storageKey, ShareCardPolygonStyle.storageKey,
             ShareCardTypeface.storageKey, ShareCardBorder.storageKey,
         ]).count == 6)
         #expect(ShareCardModel(subject: .trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: []), size: .story).position == .initial)

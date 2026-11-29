@@ -1,0 +1,255 @@
+import SwiftUI
+import UIKit
+
+/// 写真・動画を敷いた「縦書き」「線の地図」のカード(1.8.0 (14))。どの種類のカードも同じ並び(`ShareCardEditorialContent`)で描く。
+///
+/// (13)の箱のカードが「ロック画面みたい」と言われたので、iOSの部品に見えるもの(角丸の箱・半透明の大きな形・左寄せの白い字の塊)を使わない。
+/// - 文字は白。写真が明るくて読めない所のために軽い影だけを落とす(グラデーションや暗くする処理はしない)。
+/// - 地図はくっきりした線画(`SilhouetteMapView.Style.lineArt`)を小さく添える。
+/// - 縦書き: 名前(と県名)を縦書きで右上に。タップ・ドラッグで動かすのはこの名前のまとまり。数字・日付は左下に小さく、
+///   本文は下に角の丸くない白い紙の札で全文。
+/// - 線の地図: 細い線1本(ヘアライン)の下に「県名(小)／名前(大)／数字・日付(小)」と、名前の左に線の地図。本文はその下に全文(白い字)。
+///   タップ・ドラッグで動かすのはこのまとまり全体。
+/// 本文が長いときは、豆知識の箱のカードと同じく本文の文字を少しずつ小さくして全文を入れる(`TriviaShareCardView.textScales`)。
+struct ShareCardEditorialCardView: View {
+    let model: ShareCardModel
+    let content: ShareCardEditorialContent
+
+    @Environment(\.shareCardTypeface) private var typeface
+
+    private var size: ShareCardSize { model.size }
+    private var isStory: Bool { size == .story }
+
+    var body: some View {
+        ZStack {
+            if let photo = model.photo {
+                ShareCardPhotoBackground(photo: photo, size: size.pointSize)
+            }
+            ViewThatFits(in: .vertical) {
+                ForEach(TriviaShareCardView.textScales, id: \.self) { scale in
+                    switch model.arrangement {
+                    case .vertical: verticalLayout(textScale: scale)
+                    // 箱のレイアウトは`ShareCardCanvas`が種類ごとのカードで描くので、ここには線の地図だけが来る。
+                    case .lineMap, .standard, .compact: lineMapLayout(textScale: scale)
+                    }
+                }
+            }
+        }
+        .frame(width: size.pointSize.width, height: size.pointSize.height)
+        .clipped()
+    }
+
+    // MARK: - 縦書き
+
+    private func verticalLayout(textScale: CGFloat) -> some View {
+        ZStack {
+            ShareCardPhotoComposition(model: model) {
+                EmptyView()
+            } box: {
+                verticalNameBlock
+                    .frame(maxWidth: .infinity, alignment: Alignment(horizontal: model.position.placement.horizontalAlignment, vertical: .center))
+            }
+            VStack(alignment: .leading, spacing: isStory ? 12 : 8) {
+                Spacer(minLength: 0)
+                if let body = content.body {
+                    paperSlip(body, fontSize: (isStory ? 13 : 10.5) * textScale)
+                }
+                infoLine
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(ShareCardInsets.photoContent(size))
+        }
+    }
+
+    /// 名前(大)とその左の県名(小)を縦書きで並べ、その下に線の地図を小さく添える。
+    private var verticalNameBlock: some View {
+        let nameSize = verticalNameSize
+        return VStack(alignment: .trailing, spacing: nameSize * 0.35) {
+            HStack(alignment: .top, spacing: nameSize * 0.18) {
+                if !content.subtitle.isEmpty {
+                    ShareCardVerticalText(text: content.subtitle, size: max(11, nameSize * 0.3), font: verticalFont(size: max(11, nameSize * 0.3), isName: false), typeface: typeface)
+                        .padding(.top, nameSize * 0.1)
+                }
+                ShareCardVerticalText(text: content.name, size: nameSize, font: verticalFont(size: nameSize, isName: true), typeface: typeface)
+            }
+            lineMap(side: isStory ? 84 : 58)
+        }
+        .foregroundStyle(.white)
+        .shareCardTextShadow()
+    }
+
+    /// 縦書きの名前の大きさ。長い名前でも、並べる範囲の高さの半分ほどに収める。
+    private var verticalNameSize: CGFloat {
+        let area = ShareCardInsets.photoContentArea(size)
+        let maximum: CGFloat = isStory ? 56 : 40
+        let count = CGFloat(max(content.name.count, 1))
+        return min(maximum, area.height * 0.5 / (count * ShareCardVerticalText.step(for: typeface)))
+    }
+
+    /// 縦書きの書体。明朝は横に詰めない(縦に並べると詰めた字は細長く見えるため)。
+    private func verticalFont(size: CGFloat, isName: Bool) -> Font {
+        switch typeface {
+        case .gothic: .system(size: size, weight: isName ? .heavy : .bold)
+        case .mincho: .custom(isName ? "HiraMinProN-W6" : "HiraMinProN-W3", fixedSize: size)
+        }
+    }
+
+    // MARK: - 線の地図
+
+    private func lineMapLayout(textScale: CGFloat) -> some View {
+        ShareCardPhotoComposition(model: model) {
+            EmptyView()
+        } box: {
+            VStack(alignment: .leading, spacing: isStory ? 10 : 7) {
+                Rectangle()
+                    .fill(Color.white)
+                    .frame(height: 0.75)
+                HStack(alignment: .center, spacing: isStory ? 12 : 9) {
+                    lineMap(side: isStory ? 70 : 50)
+                    VStack(alignment: .leading, spacing: isStory ? 3 : 2) {
+                        if !content.subtitle.isEmpty {
+                            Text(content.subtitle)
+                                .font(typeface.body(size: isStory ? 12 : 10, weight: .bold))
+                                .tracking(isStory ? 1.5 : 1)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        Text(content.name)
+                            .font(typeface.heading(size: isStory ? 34 : 25))
+                            .tracking(typeface.headingTracking(size: isStory ? 34 : 25))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        infoText
+                    }
+                    Spacer(minLength: 0)
+                }
+                if let body = content.body {
+                    bodyText(body, fontSize: (isStory ? 13 : 10.5) * textScale, color: .white)
+                }
+            }
+            .foregroundStyle(.white)
+            .shareCardTextShadow()
+        }
+    }
+
+    // MARK: - 部品
+
+    /// 線の地図。街のカードは県の線画の中でその街を塗り、地図のカードは訪れた所を塗る(`ShareCardModel.lineMapShape`)。
+    private func lineMap(side: CGFloat) -> some View {
+        let shape = model.lineMapShape
+        let frame = ShareCardShapeView.frameSize(for: shape, side: side)
+        return ShareCardShapeView(shape: shape, boxStyle: .whiteLine, lineArtColor: .white)
+            .frame(width: frame.width, height: frame.height)
+    }
+
+    /// 縦書きの左下の数字・日付。白い字に軽い影。
+    private var infoLine: some View {
+        infoText
+            .foregroundStyle(.white)
+            .shareCardTextShadow()
+    }
+
+    /// 数字・日付を字間をあけて1行に並べる。
+    private var infoText: some View {
+        let fontSize: CGFloat = isStory ? 11.5 : 9.5
+        return Text(content.infoItems.joined(separator: "   "))
+            .font(typeface.label(size: fontSize, weight: .bold))
+            .tracking(fontSize * 0.14)
+            .monospacedDigit()
+            .lineLimit(1)
+            // 制覇率・数・日付の3つが並ぶと、線の地図の横では1行に入りきらないので、切らずに縮める。
+            .minimumScaleFactor(0.5)
+    }
+
+    /// 縦書きの本文の札。角をほとんど丸めない(2pt)、ほぼ不透明の白い紙に黒い字。
+    private func paperSlip(_ body: ShareCardEditorialContent.Body, fontSize: CGFloat) -> some View {
+        bodyText(body, fontSize: fontSize, color: .black)
+            .padding(fontSize * 1.1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.96), in: RoundedRectangle(cornerRadius: 2, style: .continuous))
+    }
+
+    /// 本文。省略せず、行数を制限しない。
+    private func bodyText(_ body: ShareCardEditorialContent.Body, fontSize: CGFloat, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: fontSize * 0.5) {
+            if let heading = body.heading {
+                Text(heading)
+                    .font(typeface.body(size: fontSize * 0.85, weight: .heavy))
+                    .tracking(fontSize * 0.12)
+                    .opacity(0.75)
+            }
+            if let lead = body.lead {
+                Text(lead)
+                    .font(typeface.body(size: fontSize * 1.15, weight: .heavy))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let text = body.text {
+                Text(text)
+                    .font(typeface.body(size: fontSize, weight: .medium))
+                    .lineSpacing(fontSize * 0.35)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if body.isLegend {
+                Text("※諸説あり")
+                    .font(typeface.body(size: fontSize * 0.8, weight: .bold))
+                    .opacity(0.7)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .foregroundStyle(color)
+    }
+}
+
+extension View {
+    /// 写真の上の白い字に落とす軽い影。写真が明るい所でも字の縁が分かる程度にとどめる(写真は暗くしない)。
+    func shareCardTextShadow() -> some View {
+        compositingGroup()
+            .shadow(color: .black.opacity(0.4), radius: 2, y: 0.5)
+    }
+}
+
+/// 縦書きの文字。SwiftUIの`Text`は縦組みできず、`ImageRenderer`はUIKitの部品を描けないので、1字ずつ縦に積む。
+///
+/// 長音・ダッシュ・波線は90度回し、かっこ・句読点は縦書き用の字に置き換え、小さい「ゃ」「っ」などは右上に寄せる。
+/// 字の送りはゴシックは字の大きさのまま、明朝は少しあける(「明朝の縦書きは詰めずに字間を少しあける」)。
+struct ShareCardVerticalText: View {
+    let text: String
+    let size: CGFloat
+    let font: Font
+    let typeface: ShareCardTypeface
+
+    /// 1字の送り(字の大きさに対する割合)。
+    static func step(for typeface: ShareCardTypeface) -> CGFloat {
+        typeface == .mincho ? 1.12 : 1.02
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(text.enumerated()), id: \.offset) { _, character in
+                glyph(character)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(text)
+    }
+
+    private func glyph(_ character: Character) -> some View {
+        let isSpace = character.isWhitespace
+        return Text(String(Self.verticalForm(of: character)))
+            .font(font)
+            .rotationEffect(.degrees(Self.rotates(character) ? 90 : 0))
+            .offset(x: Self.isSmallKana(character) ? size * 0.12 : 0, y: Self.isSmallKana(character) ? -size * 0.12 : 0)
+            .frame(width: size * 1.05, height: size * (isSpace ? 0.5 : Self.step(for: typeface)))
+    }
+
+    private static let rotatedCharacters: Set<Character> = ["ー", "－", "-", "‐", "—", "―", "〜", "~", "～", "…", "‥", "=", "＝"]
+    private static let verticalForms: [Character: Character] = [
+        "「": "﹁", "」": "﹂", "『": "﹃", "』": "﹄", "（": "︵", "）": "︶", "(": "︵", ")": "︶",
+        "、": "︑", "。": "︒", "【": "︻", "】": "︼",
+    ]
+    private static let smallKana: Set<Character> = Set("ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ")
+
+    static func rotates(_ character: Character) -> Bool { rotatedCharacters.contains(character) }
+    static func verticalForm(of character: Character) -> Character { verticalForms[character] ?? character }
+    static func isSmallKana(_ character: Character) -> Bool { smallKana.contains(character) }
+}

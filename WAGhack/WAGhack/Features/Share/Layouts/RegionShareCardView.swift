@@ -25,10 +25,11 @@ struct RegionShareCardView: View {
         ZStack {
             if let photo {
                 ShareCardPhotoBackground(photo: photo, size: layout.pointSize)
-            } else {
+            } else if !model.isVideoSticker {
+                // 動画のステッカーは背景を透明にする(動画の上に重ねるため)。
                 ShareCardBackground()
             }
-            switch (layout, photo != nil) {
+            switch (layout, model.usesPhotoLayout) {
             case (.story, false): storyLayout
             case (.square, false): squareLayout
             case (_, true): photoLayout
@@ -121,9 +122,10 @@ struct RegionShareCardView: View {
         ShareCardPhotoComposition(model: model, spacing: isStory ? 12 : 8) {
             photoMap
         } box: {
-            switch model.boxSize {
+            switch model.arrangement {
             case .standard: standardBox
-            case .compact: compactBox
+            // 縦書き・線の地図は`ShareCardCanvas`が`ShareCardEditorialCardView`で描くので、ここには来ない。
+            case .compact, .vertical, .lineMap: compactBox
             }
         }
     }
@@ -231,7 +233,7 @@ struct RegionShareCardView: View {
     private var photoMap: some View {
         ShareCardPhotoMap(
             map: map, visitedCodes: content.visitedCodes, emphasizedCodes: content.emphasizedCodes, outlineWidth: outlineWidth,
-            placeholderSystemImage: placeholderSystemImage
+            placeholderSystemImage: placeholderSystemImage, lineColor: boxStyle == .blackLine ? .black : .white
         )
     }
 

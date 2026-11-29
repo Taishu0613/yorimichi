@@ -25,6 +25,9 @@ struct SilhouetteMapView: View {
         /// 一回り大きな範囲の中の位置を示す(シェアの「県の中の位置」、1.8.0 (8))。塗らない区画は`context`の色で薄く塗りつぶし、
         /// 塗る区画はテーマ色に太めの縁取りを付ける。県の中の小さな町でも点として見えるようにするため。
         case location(context: Color)
+        /// くっきりした線画(シェアの写真・動画の上の大きな形と線の地図、1.8.0 (14))。どの区画も`line`の色の細い線で輪郭を描き、
+        /// 塗る区画だけをテーマ色で塗る。半透明の塊(「県の中の位置」の薄い塗り)は使わない(「ロック画面の時計みたい」との声から)。
+        case lineArt(line: Color)
     }
 
     var body: some View {
@@ -73,6 +76,14 @@ struct SilhouetteMapView: View {
                         // 日本地図の中の小さな県でも目に入るよう、太い縁取りで一回り大きく見せる。
                         visited.stroke(Color.teal, style: StrokeStyle(lineWidth: max(outlineWidth * 4, 3), lineJoin: .round))
                     }
+            case .lineArt(let line):
+                let all = SilhouetteShape(rings: map.areas.flatMap(\.rings), aspectRatio: map.aspectRatio)
+                ZStack {
+                    outlined(visited, color: .teal)
+                    all.stroke(line, style: StrokeStyle(lineWidth: max(outlineWidth * 1.5, 0.6), lineJoin: .round))
+                }
+                // 明るい写真の上でも白い線が分かるよう、ごく軽い影だけを落とす(暗くする処理はしない)。
+                .shadow(color: .black.opacity(line == .white ? 0.3 : 0), radius: 1, y: 0.5)
             }
             if !emphasizedCodes.isEmpty {
                 let emphasized = SilhouetteShape(
@@ -100,6 +111,7 @@ struct SilhouetteMapView: View {
         case .overPhoto: AnyShapeStyle(Color.white.opacity(0.9))
         case .overLightPhoto: AnyShapeStyle(Color.black.opacity(0.85))
         case .location(let context): AnyShapeStyle(context.opacity(0.6))
+        case .lineArt(let line): AnyShapeStyle(line)
         }
     }
 

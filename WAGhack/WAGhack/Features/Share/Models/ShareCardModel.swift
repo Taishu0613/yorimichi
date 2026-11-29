@@ -4,7 +4,7 @@ import UIKit
 ///
 /// シェア画面(`ShareCardSheet`)が選んだ状態から作り、`ShareCardCanvas`が描き、`ShareCardRenderer.render(_:)`が画像にする。
 /// 1.8.0 (9)で見た目を(6)の「箱」のカードに戻した。写真があれば全面に敷き(暗くしない)、上に大きな形(ポリゴン)、
-/// その下に箱を置く(1.8.0 (10)。箱の大きさは`boxSize`)。(11)からポリゴンは「大きく / 文章の横 / なし」(`polygonStyle`)、
+/// その下に箱を置く(1.8.0 (10)。箱の大きさは`arrangement`)。(11)からポリゴンは「大きく / 文章の横 / なし」(`polygonStyle`)、
 /// まとまりの位置はタップ・ドラッグで決める(`position`)。
 /// 写真が無いときは(6)と同じ水玉の地に、本物の地図を薄く敷いた地図の枠を描く。
 struct ShareCardModel {
@@ -12,11 +12,13 @@ struct ShareCardModel {
     var size: ShareCardSize
     /// カードに敷く写真。
     var photo: UIImage? = nil
+    /// 動画に重ねるステッカーとして描くか(1.8.0 (14))。写真を敷いたときと同じ並びを、背景を透明にして描く(`usesPhotoLayout`)。
+    var isVideoSticker = false
     /// 写真が無いときに地図の枠へ薄く敷く本物の地図。撮れるまで・撮れなかったときはnilで、図形だけの地図にする。
     var backdrop: ShareMapBackdrop? = nil
     var boxStyle: ShareCardBoxStyle = .defaultStyle
     /// 写真を敷いたときのレイアウト。写真が無いカードは並びが決まっているので使わない。
-    var boxSize: ShareCardBoxSize = .defaultSize
+    var arrangement: ShareCardArrangement = .defaultArrangement
     /// 写真を敷いたときのポリゴン。写真が無いカードは並びが決まっているので使わない。
     var polygonStyle: ShareCardPolygonStyle = .defaultStyle
     /// 写真を敷いたときの、まとまりの位置とポリゴンの大きさ。写真が無いカードでは使わない。
@@ -30,18 +32,32 @@ struct ShareCardModel {
 
     /// 実際に描く箱の見た目。白の線・黒の線は写真を隠さないための選択肢なので、写真が無いときはアプリの色で描く
     /// (水玉の地や薄い地図の上に白い字・線を載せると読めないため。(6)では写真が無くても線の版になっていた)。
-    var effectiveBoxStyle: ShareCardBoxStyle { photo == nil ? .app : boxStyle }
+    /// 箱を使わないレイアウト(縦書き・線の地図)は、文字がいつも白なので白の線として扱う(アプリ名も白い字で描くため)。
+    var effectiveBoxStyle: ShareCardBoxStyle {
+        guard usesPhotoLayout else { return .app }
+        return usesEditorialLayout ? .whiteLine : boxStyle
+    }
 
     /// 実際に描く書体と枠線。写真が無いカードは(6)の見た目のまま(箱の見た目と同じく、写真を敷いたときだけ選べる)。
-    var effectiveTypeface: ShareCardTypeface { photo == nil ? .gothic : typeface }
-    var effectiveBorder: ShareCardBorder { photo == nil ? .shown : border }
+    /// 縦書き・線の地図は枠を使わない。
+    var effectiveTypeface: ShareCardTypeface { usesPhotoLayout ? typeface : .gothic }
+    var effectiveBorder: ShareCardBorder {
+        guard usesPhotoLayout else { return .shown }
+        return usesEditorialLayout ? .hidden : border
+    }
+
+    /// 写真を敷いたときの並び(形・箱・位置を選べる)で描くか。写真を敷いたときと、動画のステッカーのとき。
+    var usesPhotoLayout: Bool { photo != nil || isVideoSticker }
+
+    /// 箱を使わない縦書き・線の地図で描くか(`ShareCardEditorialCardView`)。写真・動画を敷いたときだけ選べる。
+    var usesEditorialLayout: Bool { usesPhotoLayout && !arrangement.usesBox }
 
     var summary: ShareCardSummary { subject.summary }
     /// 街のカード(初訪問・豆知識)で描くポリゴン。「県の中の位置」を選んでいれば県の形の中でその街を塗る。
     var shape: ShareCardShape { locationShape ?? summary.shape }
 
     /// 写真を敷いて、ポリゴンを上に大きく描くか。
-    var showsLargePolygon: Bool { photo != nil && polygonStyle == .large }
+    var showsLargePolygon: Bool { usesPhotoLayout && arrangement.usesBox && polygonStyle == .large }
 
     /// 街のカードか(ポリゴンそのものが位置の形になる)。地図のカードはポリゴンがいつも塗った地図で、位置は見出しに小さく添える。
     private var isTownCard: Bool {
@@ -54,8 +70,14 @@ struct ShareCardModel {
     /// 箱の中の名前・見出しの左に中くらいで添えるポリゴン(写真あり・「文章の横」、1.8.0 (11))。nilなら添えない。
     /// 街のカードは`shape`(位置を選べば県の中のその街)、地図のカードは塗った地図。
     var besideShape: ShareCardShape? {
-        guard photo != nil, polygonStyle == .beside else { return nil }
+        guard usesPhotoLayout, arrangement.usesBox, polygonStyle == .beside else { return nil }
         return isTownCard ? shape : summary.shape
+    }
+
+    /// 縦書き・線の地図に添える線の地図。街のカードは県の線画の中でその街を塗った形(県の地図がまだ無ければその街の形)、
+    /// 地図のカードは訪れた所を塗った県・日本の線画。
+    var lineMapShape: ShareCardShape {
+        isTownCard ? (locationShape ?? summary.shape) : summary.shape
     }
 
     /// 見出しに小さく添える、一回り大きな範囲の中の位置。nilなら添えない。
@@ -65,8 +87,8 @@ struct ShareCardModel {
     ///   街のカードはポリゴンそのものが位置の形になるので添えない(同じ形が2つ並ぶため)。
     /// - 写真あり・なし: 何も添えない。
     var boxShape: ShareCardShape? {
-        guard photo != nil else { return locationShape }
-        guard polygonStyle != .none, !isTownCard else { return nil }
+        guard usesPhotoLayout else { return locationShape }
+        guard arrangement.usesBox, polygonStyle != .none, !isTownCard else { return nil }
         return locationShape
     }
 }

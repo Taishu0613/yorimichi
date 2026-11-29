@@ -81,15 +81,25 @@ nonisolated enum ShareCardBoxStyle: String, CaseIterable, Identifiable, Hashable
     }
 }
 
-/// 写真を敷いたカードの箱の大きさ(1.8.0 (10)、(11)で「箱」の行に移した)。最後に選んだものを覚えておく。
+/// 写真(動画)を敷いたカードのレイアウト(1.8.0 (10)で標準・小さい箱、(14)で縦書き・線の地図を足した)。最後に選んだものを覚えておく。
 ///
-/// どこに寄せるかはプレビューのタップ・ドラッグで決める(`ShareCardPosition`)。値はUserDefaultsに残るので`rawValue`は変えない。
-nonisolated enum ShareCardBoxSize: String, CaseIterable, Identifiable, Hashable {
+/// (13)の箱のカードが「ロック画面みたい」(大きな半透明の形＝時計、左寄せの白い字と数字＝ウィジェット、角丸の枠＝iOSの部品)
+/// との声から、箱を使わない2つを足した。どちらも文字は白で、写真が明るくて読めない所のために軽い影だけを落とす。
+/// - 縦書き: 名前を縦書きで大きく右上に(タップ・ドラッグで動かせる)、県名はその左に小さく縦書き、その下に線の地図。
+///   数字・日付は左下に小さく字間をあけて横書き、本文は下の白い紙の札に全文。
+/// - 線の地図: 細い線1本で区切り、その下に「県名(小)／名前(大)／数字・日付(小)」と、名前の左に線の地図。本文は名前の下に全文。
+/// どこに寄せるかはプレビューのタップ・ドラッグで決める(`ShareCardPosition`)。
+/// 値はUserDefaultsに残るので`rawValue`は変えない(標準・小さい箱は(10)の「箱の大きさ」と同じキー・値)。
+nonisolated enum ShareCardArrangement: String, CaseIterable, Identifiable, Hashable {
     /// (9)の箱を少し詰めたもの。載せる中身は(9)と同じ。
     case standard
     /// 箱をぐっと小さくして形を主役にする。中身は減らさず、並べ方と文字の大きさで詰める
     /// (制覇率の達成の札と「あと何市区町村で」だけは載せない、という声に合わせて省く)。
     case compact
+    /// 縦書きの名前(1.8.0 (14))。
+    case vertical
+    /// 線の地図と横書きの名前(1.8.0 (14))。
+    case lineMap
 
     var id: Self { self }
 
@@ -97,11 +107,28 @@ nonisolated enum ShareCardBoxSize: String, CaseIterable, Identifiable, Hashable 
         switch self {
         case .standard: "標準"
         case .compact: "小さい箱"
+        case .vertical: "縦書き"
+        case .lineMap: "線の地図"
         }
     }
 
+    /// 箱(角丸の囲み)を使うレイアウトか。箱を使わない縦書き・線の地図は、箱の見た目・枠線・形の行を使わない
+    /// (文字はいつも白、地図はいつも線の地図で、並びもレイアウトが決める)。
+    var usesBox: Bool {
+        switch self {
+        case .standard, .compact: true
+        case .vertical, .lineMap: false
+        }
+    }
+
+    /// 初めに寄せる位置。縦書きは名前を右上に置く。
+    var defaultPlacement: ShareCardPlacement {
+        self == .vertical ? .topTrailing : .defaultPlacement
+    }
+
+    /// (13)までの「箱の大きさ」と同じキー(前に選んだ標準・小さい箱を引き継ぐ)。
     static let storageKey = "shareCardBoxSize"
-    static let defaultSize: ShareCardBoxSize = .standard
+    static let defaultArrangement: ShareCardArrangement = .standard
 }
 
 /// 写真を敷いたカードのポリゴン(1.8.0 (11))。シェア画面の「形」の行で選び、最後に選んだものを覚えておく。

@@ -66,13 +66,15 @@ struct ShareMapCanvas: View {
 }
 
 /// 写真の上に描く地図。与えられた広さいっぱいに、縦横比を保って区画を塗る(本物の地図は敷かない)。
-/// 未訪問は白い線だけにして写真を透かす(箱の見た目によらず(6)と同じ)。
+/// 1.8.0 (14)から、どの区画も白い線で輪郭を描き、訪れた所だけを塗るくっきりした線画にする(`SilhouetteMapView.Style.lineArt`)。
+/// 黒の線の箱のときだけ線を黒にする(明るい写真の上で白い線が見えないため)。
 struct ShareCardPhotoMap: View {
     let map: SilhouetteMap?
     let visitedCodes: Set<String>
     var emphasizedCodes: Set<String> = []
     var outlineWidth: CGFloat = 0.6
     var placeholderSystemImage = "map.fill"
+    var lineColor: Color = .white
 
     var body: some View {
         GeometryReader { proxy in
@@ -80,7 +82,7 @@ struct ShareCardPhotoMap: View {
                 map: map, visitedCodes: visitedCodes, emphasizedCodes: emphasizedCodes,
                 box: ShareCardMapBox(width: proxy.size.width, height: proxy.size.height, padding: 0, bottomPadding: 0),
                 backdrop: nil, outlineWidth: outlineWidth, placeholderSystemImage: placeholderSystemImage,
-                cornerRadius: 0, isOverPhoto: true
+                cornerRadius: 0, isOverPhoto: true, overPhotoStyle: .lineArt(line: lineColor)
             )
         }
     }
@@ -91,6 +93,8 @@ struct ShareCardPhotoMap: View {
 struct ShareCardShapeView: View {
     let shape: ShareCardShape
     let boxStyle: ShareCardBoxStyle
+    /// くっきりした線画で描くときの線の色(写真の上の大きな形と線の地図、1.8.0 (14))。nilなら箱の見た目に合わせた描き方。
+    var lineArtColor: Color? = nil
 
     var body: some View {
         if let map = shape.map {
@@ -98,7 +102,7 @@ struct ShareCardShapeView: View {
                 map: map, visitedCodes: shape.filledCodes, emphasizedCodes: shape.emphasizedCodes,
                 // 小さく描くので、区画の隙間が見えないよう縁取りを細くしすぎない。
                 outlineWidth: max(shape.outlineWidth, 0.5),
-                style: shape.isLocation ? .location(context: boxStyle.locationContext) : boxStyle.silhouetteStyle
+                style: style
             )
         } else {
             Image(systemName: shape.placeholderSystemImage)
@@ -108,6 +112,11 @@ struct ShareCardShapeView: View {
                 .foregroundStyle(boxStyle.primary(Pop.theme))
                 .accessibilityHidden(true)
         }
+    }
+
+    private var style: SilhouetteMapView.Style {
+        if let lineArtColor { return .lineArt(line: lineArtColor) }
+        return shape.isLocation ? .location(context: boxStyle.locationContext) : boxStyle.silhouetteStyle
     }
 
     /// 形を`side`四方に収める大きさ。細長い形でも小さくなりすぎないよう、縦横比を少しだけ丸める。

@@ -29,7 +29,8 @@ struct TriviaShareCardView: View {
         ZStack {
             if let photo {
                 ShareCardPhotoBackground(photo: photo, size: layout.pointSize)
-            } else {
+            } else if !model.isVideoSticker {
+                // 動画のステッカーは背景を透明にする(動画の上に重ねるため)。
                 ShareCardBackground()
             }
             ViewThatFits(in: .vertical) {
@@ -44,7 +45,7 @@ struct TriviaShareCardView: View {
 
     @ViewBuilder
     private func arrangedLayout(textScale: CGFloat) -> some View {
-        switch (layout, photo != nil) {
+        switch (layout, model.usesPhotoLayout) {
         case (.story, false): storyLayout(textScale: textScale)
         case (.square, false): squareLayout(textScale: textScale)
         case (_, true): photoLayout(textScale: textScale)
@@ -84,7 +85,7 @@ struct TriviaShareCardView: View {
         ShareCardPhotoComposition(model: model, spacing: isStory ? 10 : 8, minimumPolygonHeight: isStory ? 90 : 56) {
             ShareCardPhotoShape(shape: model.shape, boxStyle: boxStyle)
         } box: {
-            switch model.boxSize {
+            switch model.arrangement {
             case .standard:
                 VStack(alignment: .leading, spacing: isStory ? 8 : 6) {
                     namePanel(nameSize: isStory ? 26 : 20, padding: isStory ? 12 : 8)
@@ -94,7 +95,8 @@ struct TriviaShareCardView: View {
                         topicCard(fontSize: 11, headingSize: 14, iconSize: 22, textScale: textScale)
                     }
                 }
-            case .compact:
+            // 縦書き・線の地図は`ShareCardCanvas`が`ShareCardEditorialCardView`で描くので、ここには来ない。
+            case .compact, .vertical, .lineMap:
                 compactTopicCard(textScale: textScale)
             }
         }
@@ -225,7 +227,7 @@ struct TriviaShareCardView: View {
         .shareCardBox(
             boxStyle,
             // 写真の上では写真の色が少し透けるようにする。文字が読める濃さは残す。
-            fill: (isLegend ? Pop.night : Color.white).opacity(photo == nil ? 1 : 0.93),
+            fill: (isLegend ? Pop.night : Color.white).opacity(model.usesPhotoLayout ? 0.93 : 1),
             shadow: isLegend ? Pop.legend.opacity(0.6) : Pop.yellow.opacity(0.8),
             shadowOffset: 4
         )
