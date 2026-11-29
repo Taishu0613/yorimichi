@@ -43,6 +43,27 @@ struct ShareCardEditorialTests {
         #expect(regionModel.lineMapShape.filledCodes == ["23101"])
     }
 
+    /// 1.8.0 (15): 縦書き・線の地図でもポリゴン「なし」なら線の地図を添えない。大きく・文章の横はどちらも添える。
+    @Test func 縦書きと線の地図はポリゴンなしなら線の地図を添えない() {
+        let card = ShareCardSubject.firstVisit(firstVisit(.nationwide), map: nil, highlightedCodes: ["23100"])
+        var model = ShareCardModel(subject: card, size: .story, photo: UIImage(), arrangement: .vertical, polygonStyle: .large)
+        #expect(model.showsLineMap)
+        model.polygonStyle = .beside
+        #expect(model.showsLineMap)
+        model.polygonStyle = .none
+        #expect(!model.showsLineMap)
+    }
+
+    /// 「都道府県だけ」の県の形は、線画のときに区画の境を描かず外形だけにする。
+    @Test func 都道府県だけの形は外形だけの線画で描く() {
+        let outline = ShareCardShape(map: nil, filledCodes: ["23100", "23201"], outlineWidth: 0.4, placeholderSystemImage: "map.fill", drawsOuterOutlineOnly: true)
+        #expect(outline.drawsOuterOutlineOnly && !outline.isLocation)
+        let town = ShareCardSubject.firstVisit(firstVisit(.nationwide), map: nil, highlightedCodes: ["23100"])
+        let model = ShareCardModel(subject: town, size: .story, photo: UIImage(), arrangement: .lineMap, locationShape: outline)
+        #expect(model.lineMapShape.drawsOuterOutlineOnly)
+        #expect(model.shape.filledCodes == ["23100", "23201"])
+    }
+
     @Test func 初訪問は県名と名前と選んだ数か日付() throws {
         let content = ShareCardSubject.firstVisit(firstVisit(.nationwide), map: nil, highlightedCodes: []).editorialContent()
         #expect(content.name == "名古屋市")

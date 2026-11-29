@@ -34,10 +34,11 @@ struct ShareCardLayoutTests {
         #expect(ShareCardBoxStyle.storageKey == "shareCardBoxStyle")
         #expect(ShareCardBoxStyle.allCases.map(\.rawValue) == ["app", "whiteLine", "blackLine"])
         #expect(ShareCardBoxStyle.allCases.map(\.title) == ["アプリの色", "白の線", "黒の線"])
+        // 1.8.0 (15)で「都道府県だけ」を足して3択に。(8)からの値はそのまま引き継ぐ。
         #expect(ShareCardShapeMode.defaultMode == .location)
-        #expect(ShareCardShapeMode.allCases.map(\.rawValue) == ["shapeOnly", "location"])
-        #expect(ShareCardShapeMode.location.title(isTown: true) == "県の中の位置")
-        #expect(ShareCardShapeMode.location.title(isTown: false) == "日本の中の位置")
+        #expect(ShareCardShapeMode.allCases.map(\.rawValue) == ["shapeOnly", "location", "prefectureOnly"])
+        #expect(ShareCardShapeMode.allCases.map(\.title) == ["市区町村だけ", "県の中の位置", "都道府県だけ"])
+        #expect(ShareCardShapeMode.allCases.filter(\.usesPrefectureMap) == [.location, .prefectureOnly])
         #expect(ShareCardBoxStyle.storageKey != ShareCardShapeMode.storageKey)
     }
 
@@ -137,12 +138,22 @@ struct ShareCardLayoutTests {
         #expect((scales.last ?? 0) >= 0.6)
     }
 
-    @Test func 形の見せ方は全国と全国の都道府県では選ばない() {
+    /// 1.8.0 (15): 「場所」を選べるのは街のカードだけ。県・政令市は写真が無いカードだけ(6)のまま日本の中の位置を添える。
+    @Test func 場所を選べるのは街のカードだけで県は写真が無いときだけ日本の中の位置() {
         #expect(selection(.town).canShowLocation)
-        #expect(selection(.region(.prefecture(code: "23"))).canShowLocation)
-        #expect(selection(.region(.designatedCity(code: "23100"))).canShowLocation)
+        #expect(!selection(.region(.prefecture(code: "23"))).canShowLocation)
+        #expect(!selection(.region(.designatedCity(code: "23100"))).canShowLocation)
         #expect(!selection(.region(.japan)).canShowLocation)
-        #expect(!selection(.region(.prefecture(code: "23")), focus: .nationwide).canShowLocation)
+
+        for mode in ShareCardShapeMode.allCases {
+            #expect(selection(.town).shapePlace(chosen: mode, hasBackground: true) == mode)
+            #expect(selection(.town).shapePlace(chosen: mode, hasBackground: false) == mode)
+            #expect(selection(.region(.prefecture(code: "23"))).shapePlace(chosen: mode, hasBackground: false) == .location)
+            #expect(selection(.region(.designatedCity(code: "23100"))).shapePlace(chosen: mode, hasBackground: false) == .location)
+            #expect(selection(.region(.prefecture(code: "23"))).shapePlace(chosen: mode, hasBackground: true) == .shapeOnly)
+            #expect(selection(.region(.japan)).shapePlace(chosen: mode, hasBackground: false) == .shapeOnly)
+            #expect(selection(.region(.prefecture(code: "23")), focus: .nationwide).shapePlace(chosen: mode, hasBackground: false) == .shapeOnly)
+        }
     }
 
     @Test func 初めて訪れた日が分かるときだけ日付を載せる() {

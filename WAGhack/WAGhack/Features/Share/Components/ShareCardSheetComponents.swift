@@ -132,7 +132,7 @@ struct ShareCardShareButton: View {
     }
 }
 
-/// シェア画面の選択肢に付ける見出し。
+/// シェア画面の選択肢に付ける見出し。見出しの下の行(`ShareCardSubRow`)の間も同じ間隔にそろえる(1.8.0 (15))。
 struct ShareCardLabeledControl<Control: View>: View {
     let title: String
     @ViewBuilder let control: () -> Control
@@ -143,7 +143,7 @@ struct ShareCardLabeledControl<Control: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.heavy))
                 .foregroundStyle(Pop.ink)

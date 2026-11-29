@@ -37,6 +37,8 @@ struct ShareCardShape {
     let placeholderSystemImage: String
     /// 一回り大きな範囲の中の位置を示す形か(塗っていない区画を薄く塗りつぶして描く)。
     var isLocation = false
+    /// 区画の境の線を描かず、外形だけを描くか(「都道府県だけ」の県の形、1.8.0 (15))。線画のときに使う。
+    var drawsOuterOutlineOnly = false
 }
 
 extension ShareCardSubject {

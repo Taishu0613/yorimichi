@@ -115,7 +115,9 @@ struct ShareCardShapeView: View {
     }
 
     private var style: SilhouetteMapView.Style {
-        if let lineArtColor { return .lineArt(line: lineArtColor) }
+        if let lineArtColor {
+            return shape.drawsOuterOutlineOnly ? .outerLineArt(line: lineArtColor) : .lineArt(line: lineArtColor)
+        }
         return shape.isLocation ? .location(context: boxStyle.locationContext) : boxStyle.silhouetteStyle
     }
 

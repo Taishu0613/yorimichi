@@ -43,14 +43,26 @@ struct ShareMunicipalityTarget: Hashable {
     /// 都道府県コード(行政区域コードの頭2桁)。
     var prefectureCode: String { String(code.prefix(2)) }
 
-    /// 「県の中の位置」の形(1.8.0 (8))。その県の地図(区画=市区町村)を薄く描き、この街を塗る。
-    /// 県の地図では政令指定都市が区に分かれているので、市そのものなら区のコードも塗る。地図がまだ無ければnil。
-    func locationShape(in store: SilhouetteMapStore) -> ShareCardShape? {
-        guard let map = store.sharePrefectureMaps[prefectureCode] else { return nil }
-        return ShareCardShape(
-            map: map, filledCodes: (wardCodes ?? []).union([code]), outlineWidth: 0.4,
-            placeholderSystemImage: "mappin.and.ellipse", isLocation: true
-        )
+    /// 「場所」で選んだ形(1.8.0 (8)、(15)で3択)。県の地図(区画=市区町村)を使う。
+    /// - 県の中の位置: 県の地図を描き、この街を塗る。県の地図では政令指定都市が区に分かれているので、市そのものなら区のコードも塗る。
+    /// - 都道府県だけ: 県の地図の区画をすべて塗り、外形だけを描く(`ShareCardShape.drawsOuterOutlineOnly`)。
+    /// 市区町村だけのとき・県の地図がまだ無いときはnil(その街だけの形で描く)。
+    func locationShape(for mode: ShareCardShapeMode, in store: SilhouetteMapStore) -> ShareCardShape? {
+        guard mode.usesPrefectureMap, let map = store.sharePrefectureMaps[prefectureCode] else { return nil }
+        switch mode {
+        case .shapeOnly:
+            return nil
+        case .location:
+            return ShareCardShape(
+                map: map, filledCodes: (wardCodes ?? []).union([code]), outlineWidth: 0.4,
+                placeholderSystemImage: "mappin.and.ellipse", isLocation: true
+            )
+        case .prefectureOnly:
+            return ShareCardShape(
+                map: map, filledCodes: Set(map.areas.map(\.code)), outlineWidth: 0.4,
+                placeholderSystemImage: "map.fill", drawsOuterOutlineOnly: true
+            )
+        }
     }
 
     func loadLocationMap(in store: SilhouetteMapStore) async {

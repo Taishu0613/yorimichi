@@ -37,136 +37,126 @@ struct ShareCardRegionPicker: View {
     }
 }
 
-/// 小さなチップを1行に並べる選択肢(旅の写真の文章、1.8.0 (11))。セグメントより軽く見せ、「どれか1つ」を選ぶ。
+/// 見出し(「レイアウト」「ポリゴン」「テキスト」)の下に並べる1行(1.8.0 (15))。左に小さな見出し、右に選択肢。
+/// 見出しの幅をそろえて選択肢の左端を縦にそろえ、行の間は`ShareCardLabeledControl`の間隔にそろえる。
+struct ShareCardSubRow<Control: View>: View {
+    let title: String
+    @ViewBuilder let control: () -> Control
+
+    init(_ title: String, @ViewBuilder control: @escaping () -> Control) {
+        self.title = title
+        self.control = control
+    }
+
+    /// 小さな見出しの幅。いちばん長い「スポット」が1行に入る幅。
+    static var titleWidth: CGFloat { 48 }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Pop.muted)
+                .lineLimit(1)
+                .frame(width: Self.titleWidth, alignment: .leading)
+                // 選択肢(Picker)に同じ見出しを付けて読み上げるので、ここは読み上げない。
+                .accessibilityHidden(true)
+            control()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// 小さなチップを1行に並べる選択肢(テキストの「文章」、1.8.0 (11))。セグメントより軽く見せ、「どれか1つ」を選ぶ。
 struct ShareCardChips<Value: Hashable & Identifiable>: View {
-    let title: String
-    @Binding var selection: Value
-    let options: [Value]
-    let label: (Value) -> String
-
-    var body: some View {
-        ShareCardLabeledControl(title) {
-            HStack(spacing: 6) {
-                ForEach(options) { option in
-                    let isSelected = option == selection
-                    Button {
-                        selection = option
-                    } label: {
-                        Text(label(option))
-                            .font(.footnote.weight(.bold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .foregroundStyle(isSelected ? Color.white : Pop.ink)
-                            .background(isSelected ? Pop.theme : Pop.themeTint, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
-        }
-    }
-}
-
-/// 初訪問のカードの箱に載せる情報(全国の踏破率・県内の踏破率・年月日、1.8.0 (12))。文章のチップのすぐ下に置く、見出しの無い小さな1行。
-struct ShareCardInfoLinePicker: View {
-    @Binding var selection: ShareCardInfoLine
-
-    var body: some View {
-        Picker("箱の中の情報", selection: $selection) {
-            ForEach(ShareCardInfoLine.allCases) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .controlSize(.small)
-    }
-}
-
-/// 「形」の行(1.8.0 (11))。ポリゴンを大きく・文章の横・なしから選び、ポリゴンがあるときだけ右端の小さな切り替えで
-/// 「形だけ / 県(日本)の中の位置」を選ぶ。
-struct ShareCardPolygonControls: View {
-    @Binding var polygonStyle: ShareCardPolygonStyle
-    @Binding var shapeMode: ShareCardShapeMode
-    /// 位置の切り替えの見出し(「県の中の位置」「日本の中の位置」)。nilなら位置を選べない範囲(全国など)。
-    let locationTitle: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("形")
-                    .font(.subheadline.weight(.heavy))
-                    .foregroundStyle(Pop.ink)
-                Spacer(minLength: 8)
-                if let locationTitle, polygonStyle != .none {
-                    Toggle(isOn: Binding(get: { shapeMode == .location }, set: { shapeMode = $0 ? .location : .shapeOnly })) {
-                        Text(locationTitle)
-                            .font(.caption.weight(.bold))
-                    }
-                    .toggleStyle(.button)
-                    .controlSize(.small)
-                    .tint(Pop.theme)
-                }
-            }
-            Picker("形", selection: $polygonStyle) {
-                ForEach(ShareCardPolygonStyle.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-        }
-    }
-}
-
-/// 「レイアウト」の行(1.8.0 (14)。(11)〜(13)は「箱」の行の中の大きさだった)。標準・小さい箱・縦書き・線の地図。
-struct ShareCardArrangementControls: View {
-    @Binding var arrangement: ShareCardArrangement
-
-    var body: some View {
-        ShareCardSegmentedControl(title: "レイアウト", selection: $arrangement, options: ShareCardArrangement.allCases, label: \.title)
-    }
-}
-
-/// 「箱」の行(1.8.0 (11))。見た目(アプリの色・白の線・黒の線)を選び、その下に書体(ゴシック・明朝)と枠線(あり・なし)を
-/// 小さなセグメントで横に並べる(1.8.0 (13)。行を増やしすぎないため)。箱を使うレイアウト(標準・小さい箱)のときだけ出す。
-struct ShareCardBoxControls: View {
-    @Binding var boxStyle: ShareCardBoxStyle
-    @Binding var typeface: ShareCardTypeface
-    @Binding var border: ShareCardBorder
-
-    var body: some View {
-        ShareCardLabeledControl("箱") {
-            Picker("箱の見た目", selection: $boxStyle) {
-                ForEach(ShareCardBoxStyle.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            HStack(spacing: 12) {
-                ShareCardSmallSegment(title: "書体", selection: $typeface, options: ShareCardTypeface.allCases, label: \.title)
-                ShareCardSmallSegment(title: "枠線", selection: $border, options: ShareCardBorder.allCases, label: \.title)
-            }
-        }
-    }
-}
-
-/// 小さな見出しと小さなセグメントの組(箱の行の書体・枠線)。
-struct ShareCardSmallSegment<Value: Hashable & Identifiable>: View {
-    let title: String
     @Binding var selection: Value
     let options: [Value]
     let label: (Value) -> String
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Pop.muted)
-                .accessibilityHidden(true)
-            Picker(title, selection: $selection) {
-                ForEach(options) { Text(label($0)).tag($0) }
+            ForEach(options) { option in
+                let isSelected = option == selection
+                Button {
+                    selection = option
+                } label: {
+                    Text(label(option))
+                        .font(.footnote.weight(.bold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(isSelected ? Color.white : Pop.ink)
+                        .background(isSelected ? Pop.theme : Pop.themeTint, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
         }
     }
 }
 
-/// 見出しと右寄せのメニューの1行。都道府県・政令指定都市・載せるスポットを選ぶ。
+/// 「レイアウト」(1.8.0 (14)。(15)から箱の見た目・枠線をこの下に小さく出す)。標準・小さい箱・縦書き・線の地図。
+/// 箱の見た目(アプリの色・白の線・黒の線)と枠線(あり・なし)は、箱を使うレイアウト(標準・小さい箱)のときだけ出す。
+struct ShareCardArrangementControls: View {
+    @Binding var arrangement: ShareCardArrangement
+    @Binding var boxStyle: ShareCardBoxStyle
+    @Binding var border: ShareCardBorder
+
+    var body: some View {
+        ShareCardLabeledControl("レイアウト") {
+            ShareCardSegmentedPicker(title: "レイアウト", selection: $arrangement, options: ShareCardArrangement.allCases, label: \.title)
+            if arrangement.usesBox {
+                ShareCardSubRow("箱") {
+                    ShareCardSegmentedPicker(title: "箱の見た目", selection: $boxStyle, options: ShareCardBoxStyle.allCases, label: \.title)
+                        .controlSize(.small)
+                }
+                ShareCardSubRow("枠線") {
+                    ShareCardSegmentedPicker(title: "枠線", selection: $border, options: ShareCardBorder.allCases, label: \.title)
+                        .controlSize(.small)
+                }
+            }
+        }
+    }
+}
+
+/// 「ポリゴン」(1.8.0 (15)。(11)〜(14)は「形」の行と、その右端の「県の中の位置」の切り替え)。
+/// - 形: 大きく・文章の横・なし。縦書き・線の地図でも選べる(大きく・文章の横はそのレイアウトの決まった置き方)。
+/// - 場所: 市区町村だけ・県の中の位置・都道府県だけ。街のカードで、形が「なし」でないときだけ。
+struct ShareCardPolygonControls: View {
+    @Binding var polygonStyle: ShareCardPolygonStyle
+    @Binding var shapeMode: ShareCardShapeMode
+    /// 場所を選べるか(街のカードだけ。`ShareCardSelection.canShowLocation`)。
+    let canChoosePlace: Bool
+
+    var body: some View {
+        ShareCardLabeledControl("ポリゴン") {
+            ShareCardSubRow("形") {
+                ShareCardSegmentedPicker(title: "形", selection: $polygonStyle, options: ShareCardPolygonStyle.allCases, label: \.title)
+            }
+            if canChoosePlace, polygonStyle != .none {
+                ShareCardSubRow("場所") {
+                    ShareCardSegmentedPicker(title: "場所", selection: $shapeMode, options: ShareCardShapeMode.allCases, label: \.title)
+                }
+            }
+        }
+    }
+}
+
+/// 見出しの無いセグメント(見出しは呼び出し側の`ShareCardLabeledControl`・`ShareCardSubRow`が付ける)。
+struct ShareCardSegmentedPicker<Value: Hashable & Identifiable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [Value]
+    let label: (Value) -> String
+
+    var body: some View {
+        Picker(title, selection: $selection) {
+            ForEach(options) { Text(label($0)).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+/// 右寄せにしないメニュー(テキストの「スポット」で載せるスポットを選ぶ)。
 struct ShareCardMenuPicker<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
@@ -179,21 +169,15 @@ struct ShareCardMenuPicker<Value: Hashable>: View {
     }
 
     var body: some View {
-        HStack {
-            Text(title)
-                .font(.subheadline.weight(.heavy))
-                .foregroundStyle(Pop.ink)
-            Spacer(minLength: 8)
-            Picker(title, selection: $selection) {
-                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
-            }
-            .pickerStyle(.menu)
-            .tint(Pop.theme)
+        Picker(title, selection: $selection) {
+            ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
         }
+        .pickerStyle(.menu)
+        .tint(Pop.theme)
     }
 }
 
-/// 項目が少ない選択肢のセグメント(塗り・カードの種類・レイアウト・箱の見た目)。
+/// 見出しの付いた、項目が少ない選択肢のセグメント(シェアする内容・塗り)。
 struct ShareCardSegmentedControl<Value: Hashable & Identifiable>: View {
     let title: String
     @Binding var selection: Value
@@ -202,10 +186,7 @@ struct ShareCardSegmentedControl<Value: Hashable & Identifiable>: View {
 
     var body: some View {
         ShareCardLabeledControl(title) {
-            Picker(title, selection: $selection) {
-                ForEach(options) { Text(label($0)).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            ShareCardSegmentedPicker(title: title, selection: $selection, options: options, label: label)
         }
     }
 }

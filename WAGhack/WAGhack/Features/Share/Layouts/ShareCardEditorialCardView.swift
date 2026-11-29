@@ -5,7 +5,9 @@ import UIKit
 ///
 /// (13)の箱のカードが「ロック画面みたい」と言われたので、iOSの部品に見えるもの(角丸の箱・半透明の大きな形・左寄せの白い字の塊)を使わない。
 /// - 文字は白。写真が明るくて読めない所のために軽い影だけを落とす(グラデーションや暗くする処理はしない)。
-/// - 地図はくっきりした線画(`SilhouetteMapView.Style.lineArt`)を小さく添える。
+/// - 地図はくっきりした線画(`SilhouetteMapView.Style.lineArt`)をカード幅の約3分の1で添える(`lineMapSide`、1.8.0 (15)で約2倍に)。
+///   ポリゴン「なし」なら添えない(`ShareCardModel.showsLineMap`)。
+/// - 数字・日付・県名の小さな行は、明るい写真(石垣・空)の上でも読めるよう(14)の1.2倍にし、影を少し濃く広くした(1.8.0 (15))。
 /// - 縦書き: 名前(と県名)を縦書きで右上に。タップ・ドラッグで動かすのはこの名前のまとまり。数字・日付は左下に小さく、
 ///   本文は下に角の丸くない白い紙の札で全文。
 /// - 線の地図: 細い線1本(ヘアライン)の下に「県名(小)／名前(大)／数字・日付(小)」と、名前の左に線の地図。本文はその下に全文(白い字)。
@@ -67,12 +69,15 @@ struct ShareCardEditorialCardView: View {
         return VStack(alignment: .trailing, spacing: nameSize * 0.35) {
             HStack(alignment: .top, spacing: nameSize * 0.18) {
                 if !content.subtitle.isEmpty {
-                    ShareCardVerticalText(text: content.subtitle, size: max(11, nameSize * 0.3), font: verticalFont(size: max(11, nameSize * 0.3), isName: false), typeface: typeface)
+                    let subtitleSize = max(isStory ? 14 : 13, nameSize * 0.36)
+                    ShareCardVerticalText(text: content.subtitle, size: subtitleSize, font: verticalFont(size: subtitleSize, isName: false), typeface: typeface)
                         .padding(.top, nameSize * 0.1)
                 }
                 ShareCardVerticalText(text: content.name, size: nameSize, font: verticalFont(size: nameSize, isName: true), typeface: typeface)
             }
-            lineMap(side: isStory ? 84 : 58)
+            if model.showsLineMap {
+                lineMap(side: lineMapSide)
+            }
         }
         .foregroundStyle(.white)
         .shareCardTextShadow()
@@ -105,11 +110,13 @@ struct ShareCardEditorialCardView: View {
                     .fill(Color.white)
                     .frame(height: 0.75)
                 HStack(alignment: .center, spacing: isStory ? 12 : 9) {
-                    lineMap(side: isStory ? 70 : 50)
+                    if model.showsLineMap {
+                        lineMap(side: lineMapSide)
+                    }
                     VStack(alignment: .leading, spacing: isStory ? 3 : 2) {
                         if !content.subtitle.isEmpty {
                             Text(content.subtitle)
-                                .font(typeface.body(size: isStory ? 12 : 10, weight: .bold))
+                                .font(typeface.body(size: isStory ? 14.5 : 12, weight: .bold))
                                 .tracking(isStory ? 1.5 : 1)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
@@ -119,7 +126,12 @@ struct ShareCardEditorialCardView: View {
                             .tracking(typeface.headingTracking(size: isStory ? 34 : 25))
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
-                        infoText
+                        // 線の地図を大きくした(1.8.0 (15))ので横幅が足りない。1行に詰めて字が小さくならないよう、数字・日付を1つずつ行にする。
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(content.infoItems, id: \.self) { item in
+                                infoText(item)
+                            }
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -134,6 +146,11 @@ struct ShareCardEditorialCardView: View {
 
     // MARK: - 部品
 
+    /// 線の地図を収める四方の大きさ。縦長はカード幅の35%、正方形は高さが足りないので28%((14)は縦長で84pt・70pt)。
+    private var lineMapSide: CGFloat {
+        size.pointSize.width * (isStory ? 0.35 : 0.28)
+    }
+
     /// 線の地図。街のカードは県の線画の中でその街を塗り、地図のカードは訪れた所を塗る(`ShareCardModel.lineMapShape`)。
     private func lineMap(side: CGFloat) -> some View {
         let shape = model.lineMapShape
@@ -142,22 +159,22 @@ struct ShareCardEditorialCardView: View {
             .frame(width: frame.width, height: frame.height)
     }
 
-    /// 縦書きの左下の数字・日付。白い字に軽い影。
+    /// 縦書きの左下の数字・日付。字間をあけて1行に並べる。白い字に影。
     private var infoLine: some View {
-        infoText
+        infoText(content.infoItems.joined(separator: "   "))
             .foregroundStyle(.white)
             .shareCardTextShadow()
     }
 
-    /// 数字・日付を字間をあけて1行に並べる。
-    private var infoText: some View {
-        let fontSize: CGFloat = isStory ? 11.5 : 9.5
-        return Text(content.infoItems.joined(separator: "   "))
+    /// 数字・日付の小さな字。
+    private func infoText(_ text: String) -> some View {
+        let fontSize: CGFloat = isStory ? 14 : 11.5
+        return Text(text)
             .font(typeface.label(size: fontSize, weight: .bold))
             .tracking(fontSize * 0.14)
             .monospacedDigit()
             .lineLimit(1)
-            // 制覇率・数・日付の3つが並ぶと、線の地図の横では1行に入りきらないので、切らずに縮める。
+            // 長い1行(縦書きの制覇率・数・日付の3つ)が入りきらないときは、切らずに縮める。
             .minimumScaleFactor(0.5)
     }
 
@@ -201,10 +218,12 @@ struct ShareCardEditorialCardView: View {
 }
 
 extension View {
-    /// 写真の上の白い字に落とす軽い影。写真が明るい所でも字の縁が分かる程度にとどめる(写真は暗くしない)。
+    /// 写真の上の白い字に落とす影。写真は暗くせず、字の縁にだけ影を付ける。
+    /// 1.8.0 (15)で、明るい所(石垣・空)の上の小さい字が読めるよう、(14)の1本(0.4・半径2)を、縁の濃い影と広い薄い影の2本にした。
     func shareCardTextShadow() -> some View {
         compositingGroup()
-            .shadow(color: .black.opacity(0.4), radius: 2, y: 0.5)
+            .shadow(color: .black.opacity(0.5), radius: 1.2, y: 0.5)
+            .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
     }
 }
 

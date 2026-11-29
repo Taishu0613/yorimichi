@@ -1,4 +1,3 @@
-import AVFoundation
 import CoreGraphics
 import Foundation
 import Testing
@@ -7,8 +6,9 @@ import SwiftUI
 import UIKit
 @testable import WAGhack
 
-/// 1.8.0 (14)の見本。名古屋市の初訪問・スポット(名古屋城)、愛知県の制覇率を、縦書きと線の地図 × ゴシック／明朝で書き出し、
-/// 形「大きく」の線画版を1枚、動画のステッカーの書き出し例(短いテスト動画)とその1コマ、シェア画面全体の見本を1枚書き出す。
+/// 1.8.0 (15)の見本。名古屋市の初訪問を、ポリゴンの場所3種(市区町村だけ／県の中の位置／都道府県だけ)× 形「大きく」で3枚、
+/// 縦書き・線の地図で1枚ずつ(名古屋城の明るい石垣・空の上で小さい字が読めるか)、スポット(名古屋城)を1枚、
+/// シェア画面全体(見出し「ポリゴン」「テキスト」が写る長さ)を1枚書き出す。
 /// ふだんのテストでは動かさない。
 ///
 /// `TEST_RUNNER_SHARE_CARD_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/ShareCardSampleRenderer ...`
@@ -19,7 +19,7 @@ struct ShareCardSampleRenderer {
     private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
-    func 縦書きと線の地図と動画の見本を書き出す() async throws {
+    func ポリゴンの場所と縦書きと線の地図の見本を書き出す() async throws {
         let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let nagoyaPhoto = await Self.samplePhoto(spotName: "名古屋城", municipalityName: "名古屋市")
@@ -60,8 +60,8 @@ struct ShareCardSampleRenderer {
         await nagoya.loadMap(in: store)
         await nagoya.loadLocationMap(in: store)
         let nagoyaMap = try #require(nagoya.map(in: store))
-        let aichiMap = try #require(store.sharePrefectureMaps["23"])
-        let locationShape = nagoya.locationShape(in: store)
+        _ = try #require(store.sharePrefectureMaps["23"])
+        let shapes = Dictionary(uniqueKeysWithValues: ShareCardShapeMode.allCases.map { ($0, nagoya.locationShape(for: $0, in: store)) })
 
         // 名古屋市は初訪問のお祝いから開いた(初めて訪れた日が分かる)。箱の情報は県内の踏破率(初めの値)。
         let firstVisitDate = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 12))
@@ -77,77 +77,47 @@ struct ShareCardSampleRenderer {
             Self.trivia(TriviaShareCardContent.spotTopic(try #require(nagoyaSpots.first))), map: nagoyaMap,
             highlightedCodes: nagoya.highlightedCodes(in: nagoyaMap)
         )
-        let aichiProgress = ShareCardSubject.region(RegionShareCardContent(prefecture: aichi, date: .now), map: aichiMap)
 
-        let cards: [(name: String, subject: ShareCardSubject, location: ShareCardShape?)] = [
-            ("nagoya-firstVisit", firstVisit, locationShape),
-            ("nagoya-spot", spot, locationShape),
-            ("aichi-progress", aichiProgress, nil),
-        ]
-        for card in cards {
-            for arrangement in [ShareCardArrangement.vertical, .lineMap] {
-                for typeface in ShareCardTypeface.allCases {
-                    let model = ShareCardModel(
-                        subject: card.subject, size: .story, photo: nagoyaPhoto, arrangement: arrangement,
-                        position: .initial(for: arrangement), locationShape: card.location, typeface: typeface
-                    )
-                    try write(model, name: "\(card.name)-\(arrangement.rawValue)-\(typeface.rawValue)", in: directory)
-                }
-            }
+        // 形「大きく」× 場所3種(標準の箱・白の線)。
+        for mode in ShareCardShapeMode.allCases {
+            let model = ShareCardModel(
+                subject: firstVisit, size: .story, photo: nagoyaPhoto, boxStyle: .whiteLine, arrangement: .standard, polygonStyle: .large,
+                locationShape: shapes[mode] ?? nil
+            )
+            try write(model, name: "nagoya-firstVisit-large-\(mode.rawValue)", in: directory)
         }
-
-        // 形「大きく」の線画版(標準の箱・白の線・県の中の位置)。
-        let large = ShareCardModel(
-            subject: firstVisit, size: .story, photo: nagoyaPhoto, boxStyle: .whiteLine, arrangement: .standard, polygonStyle: .large,
-            locationShape: locationShape
+        // 縦書き・線の地図(場所は初めの値の「県の中の位置」、ゴシック)。
+        for arrangement in [ShareCardArrangement.vertical, .lineMap] {
+            let model = ShareCardModel(
+                subject: firstVisit, size: .story, photo: nagoyaPhoto, arrangement: arrangement, position: .initial(for: arrangement),
+                locationShape: shapes[.location] ?? nil
+            )
+            try write(model, name: "nagoya-firstVisit-\(arrangement.rawValue)", in: directory)
+        }
+        // スポット(標準の箱・白の線・形「大きく」・県の中の位置)。
+        let spotModel = ShareCardModel(
+            subject: spot, size: .story, photo: nagoyaPhoto, boxStyle: .whiteLine, arrangement: .standard, polygonStyle: .large,
+            locationShape: shapes[.location] ?? nil
         )
-        try write(large, name: "nagoya-firstVisit-largeLineArt", in: directory)
-
-        try await writeVideoSample(subject: firstVisit, location: locationShape, photo: nagoyaPhoto, in: directory)
+        try write(spotModel, name: "nagoya-spot-large-location", in: directory)
 
         let townSubject = MunicipalityShareSubject(
             target: nagoya, isVisited: true, highlightsText: Self.highlights, legendText: Self.legend, spots: nagoyaSpots,
             firstVisitDate: firstVisitDate
         )
-        // シェア画面はレイアウト「縦書き」を選んだ状態で撮る(最後に選んだものを覚えておくので、その値を入れておく)。
-        UserDefaults.standard.set(ShareCardArrangement.vertical.rawValue, forKey: ShareCardArrangement.storageKey)
-        defer { UserDefaults.standard.removeObject(forKey: ShareCardArrangement.storageKey) }
+        // シェア画面はレイアウト「標準」(箱の見た目・枠線が出る)・場所「県の中の位置」で撮る(最後に選んだものを覚えておくので、その値を入れておく)。
+        UserDefaults.standard.set(ShareCardArrangement.standard.rawValue, forKey: ShareCardArrangement.storageKey)
+        UserDefaults.standard.set(ShareCardShapeMode.location.rawValue, forKey: ShareCardShapeMode.storageKey)
+        UserDefaults.standard.set(ShareCardPolygonStyle.large.rawValue, forKey: ShareCardPolygonStyle.storageKey)
+        defer {
+            for key in [ShareCardArrangement.storageKey, ShareCardShapeMode.storageKey, ShareCardPolygonStyle.storageKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
         try await writeSheetSnapshot(townSubject: townSubject, photo: nagoyaPhoto, store: store, in: directory)
     }
 
-    /// 名古屋城の写真をゆっくり寄せていく3秒の縦長(1080×1920・30fps)のテスト動画に、縦書きの初訪問のステッカーを重ねて書き出し、
-    /// その1.5秒目の1コマをPNGにする。
-    private func writeVideoSample(subject: ShareCardSubject, location: ShareCardShape?, photo: UIImage, in directory: URL) async throws {
-        let size = CGSize(width: 1080, height: 1920)
-        let cgPhoto = try #require(photo.cgImage)
-        let source = try await TestVideoMaker.make(naturalSize: size, framesPerSecond: 30, seconds: 3) { index, context, size in
-            // 写真を画面いっぱいに敷き、1コマごとに少しずつ寄せる。
-            let zoom = 1 + CGFloat(index) / 90 * 0.08
-            let fill = max(size.width / CGFloat(cgPhoto.width), size.height / CGFloat(cgPhoto.height)) * zoom
-            let drawn = CGSize(width: CGFloat(cgPhoto.width) * fill, height: CGFloat(cgPhoto.height) * fill)
-            context.draw(cgPhoto, in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2, width: drawn.width, height: drawn.height))
-        }
-        let clip = try await ShareVideoClip.load(url: source)
-        let model = ShareCardModel(
-            subject: subject, size: .story, isVideoSticker: true, arrangement: .vertical, position: .initial(for: .vertical),
-            locationShape: location
-        )
-        let sticker = try #require(ShareCardRenderer.renderSticker(model, videoSize: clip.displaySize))
-        let output = directory.appendingPathComponent("video-sticker-nagoya-vertical.mov")
-        try await ShareVideoExporter.export(source: clip.url, timeRange: clip.timeRange, overlay: sticker, to: output)
-
-        let properties = try await TestVideoMaker.properties(of: output)
-        #expect(properties.displaySize == size)
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        let (frame, _) = try await generator.image(at: CMTime(seconds: 1.5, preferredTimescale: 600))
-        let data = try #require(UIImage(cgImage: frame).pngData())
-        try data.write(to: directory.appendingPathComponent("video-sticker-nagoya-vertical-frame.png"))
-    }
-
-    /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。初訪問で開き、レイアウトの行と書体が写るようにする。`ImageRenderer`ではセグメントやメニューが描けないので、
+    /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。初訪問で開き、見出し「ポリゴン」「テキスト」まで写るようにする。`ImageRenderer`ではセグメントやメニューが描けないので、
     /// 窓に載せて`drawHierarchy`で撮る。訪問記録は架空のもの(愛知県の2市区と東京都の1区)をメモリ上のデータベースに入れる。
     private func writeSheetSnapshot(
         townSubject: MunicipalityShareSubject, photo: UIImage, store: SilhouetteMapStore, in directory: URL
@@ -171,12 +141,12 @@ struct ShareCardSampleRenderer {
         try context.save()
 
         let entries: [(String, ShareCardSheetEntry)] = [
-            ("sheet-trip-town-vertical", .town(townSubject, initialKind: .firstVisit)),
+            ("sheet-trip-town", .town(townSubject, initialKind: .firstVisit)),
         ]
         for (name, entry) in entries {
             let sheet = ShareCardSheet(entry: entry, silhouetteStore: store, initialPhoto: photo)
                 .modelContainer(container)
-            let windowSize = CGSize(width: 402, height: 1_500)
+            let windowSize = CGSize(width: 402, height: 2_000)
             let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(origin: .zero, size: windowSize)

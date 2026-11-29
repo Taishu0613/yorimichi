@@ -112,8 +112,8 @@ nonisolated enum ShareCardArrangement: String, CaseIterable, Identifiable, Hasha
         }
     }
 
-    /// 箱(角丸の囲み)を使うレイアウトか。箱を使わない縦書き・線の地図は、箱の見た目・枠線・形の行を使わない
-    /// (文字はいつも白、地図はいつも線の地図で、並びもレイアウトが決める)。
+    /// 箱(角丸の囲み)を使うレイアウトか。箱を使わない縦書き・線の地図は、箱の見た目・枠線を使わない
+    /// (文字はいつも白、地図はいつも線の地図で、並びもレイアウトが決める。ポリゴンは「なし」だけが効く、1.8.0 (15))。
     var usesBox: Bool {
         switch self {
         case .standard, .compact: true
@@ -131,8 +131,9 @@ nonisolated enum ShareCardArrangement: String, CaseIterable, Identifiable, Hasha
     static let defaultArrangement: ShareCardArrangement = .standard
 }
 
-/// 写真を敷いたカードのポリゴン(1.8.0 (11))。シェア画面の「形」の行で選び、最後に選んだものを覚えておく。
+/// 写真を敷いたカードのポリゴン(1.8.0 (11))。シェア画面の「ポリゴン」の「形」で選び、最後に選んだものを覚えておく。
 ///
+/// 縦書き・線の地図(1.8.0 (15)から)では、大きく・文章の横はそのレイアウトの決まった所に線の地図を添え、なしなら添えない。
 /// 値はUserDefaultsに残るので`rawValue`は変えない。
 nonisolated enum ShareCardPolygonStyle: String, CaseIterable, Identifiable, Hashable {
     /// 上に大きなポリゴン、その下に箱((10)までの並び)。ピンチで大きさを変えられる。
@@ -156,32 +157,38 @@ nonisolated enum ShareCardPolygonStyle: String, CaseIterable, Identifiable, Hash
     static let defaultStyle: ShareCardPolygonStyle = .large
 }
 
-/// 形(ポリゴン)の見せ方(1.8.0 (8))。(11)から「形」の行の右端の小さな切り替えで選び、最後に選んだものを覚えておく。
+/// ポリゴンの「場所」(1.8.0 (8)で「県の中の位置」を足し、(15)で3択にした)。シェア画面の「ポリゴン」の「場所」で選び、最後に選んだものを覚えておく。
 ///
-/// 「その街が何県のどこか分かるように」との声から。この街のカードでは県全体の形を薄く描いてその街を塗り、
-/// 都道府県・政令指定都市のカードでは日本全体を薄く描いてその県を塗る。全国のカードと「全国の都道府県」は
-/// もともと日本地図なので選ばない(`ShareCardSelection.canShowLocation`)。値はUserDefaultsに残るので`rawValue`は変えない。
+/// 「その街が何県のどこか分かるように」との声から「県の中の位置」を足し、(15)で「都道府県そのもの(市区町村分けなし)も選びたい」との声から
+/// 「都道府県だけ」を足した。選べるのは街のカードだけ(`ShareCardSelection.canShowLocation`)。
+/// 県・全国の制覇率のカードはもともと塗った地図なので選ばせない(写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える)。
+/// 値はUserDefaultsに残るので`rawValue`は変えない(`shapeOnly`・`location`は(8)からの値)。
 nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashable {
-    /// その範囲だけの形(制覇率のカードは行った所を塗った形)。
+    /// その市区町村の形だけ。
     case shapeOnly
-    /// 一回り大きな範囲の中の位置。
+    /// 県の中の市区町村の線を描き、その市区町村を塗る。
     case location
+    /// 県の外形だけ(中の市区町村の線は描かない)。塗りは県全体(1.8.0 (15))。
+    case prefectureOnly
 
     var id: Self { self }
 
-    /// 選択肢の見出し。この街なら「県の中の位置」、都道府県・政令指定都市なら「日本の中の位置」。
-    func title(isTown: Bool) -> String {
+    var title: String {
         switch self {
-        case .shapeOnly: "形だけ"
-        case .location: isTown ? "県の中の位置" : "日本の中の位置"
+        case .shapeOnly: "市区町村だけ"
+        case .location: "県の中の位置"
+        case .prefectureOnly: "都道府県だけ"
         }
     }
+
+    /// その街の県の地図(区画=市区町村)を使うか。
+    var usesPrefectureMap: Bool { self != .shapeOnly }
 
     static let storageKey = "shareCardShapeMode"
     static let defaultMode: ShareCardShapeMode = .location
 }
 
-/// 写真を敷いたカードの書体(1.8.0 (13))。シェア画面の「箱」の行の下の小さなセグメントで選び、最後に選んだものを覚えておく。
+/// 写真を敷いたカードの書体(1.8.0 (13))。シェア画面の「テキスト」の「書体」で選び((13)(14)は「箱」の行の下)、最後に選んだものを覚えておく。
 ///
 /// 明朝は、太い明朝を横に詰めた映画のタイトルのような見出しにする。外部の書体は同梱せず(使用許諾の問題を避けるため)、
 /// iOSに入っているヒラギノ明朝だけを使う。見出し(市区町村名・スポット名・大きな数字・アプリ名)だけを横に詰め、本文は詰めない。

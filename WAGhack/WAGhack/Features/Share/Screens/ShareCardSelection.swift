@@ -20,13 +20,21 @@ struct ShareCardSelection: Hashable {
         return false
     }
 
-    /// 「形の見せ方」(県の中の位置・日本の中の位置)を選べるか。全国と「全国の都道府県」はもともと日本地図なので選ばない。
-    var canShowLocation: Bool {
+    /// ポリゴンの「場所」(市区町村だけ・県の中の位置・都道府県だけ)を選べるか。街のカードだけ(1.8.0 (15))。
+    /// 県・全国の制覇率のカードは、ポリゴンがもともと訪れた所を塗った地図なので選ばせない。
+    var canShowLocation: Bool { target == .town }
+
+    /// 形を差し替えるのに使う「場所」(`ShareCardSubjectFactory.locationShape`)。
+    /// - 街: 選んだもの。
+    /// - 都道府県・政令指定都市: 写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える(`location`)。
+    ///   写真・動画を敷いたカードには添えない(シェア画面で選べないものを出さないため)。
+    /// - 全国・全国の都道府県: もともと日本地図なので添えない。
+    func shapePlace(chosen: ShareCardShapeMode, hasBackground: Bool) -> ShareCardShapeMode {
         switch target {
-        case .town: true
-        case .region(.japan): false
-        case .region(.prefecture): !isNationwidePrefecture
-        case .region(.designatedCity): true
+        case .town: chosen
+        case .region(.japan): .shapeOnly
+        case .region(.prefecture): isNationwidePrefecture || hasBackground ? .shapeOnly : .location
+        case .region(.designatedCity): hasBackground ? .shapeOnly : .location
         }
     }
 
@@ -83,15 +91,15 @@ struct ShareCardSubjectFactory {
         }
     }
 
-    /// 「県の中の位置」「日本の中の位置」の形(1.8.0 (8))。選べない範囲・一回り大きな地図がまだ無いときはnil。
+    /// 「場所」で差し替える形(1.8.0 (8)、(15)で街は3択)。市区町村だけ・一回り大きな地図がまだ無いときはnil。
     ///
-    /// - この街: その県の地図を薄く描き、この街を塗る(`ShareMunicipalityTarget.locationShape`)。
+    /// - この街: その県の地図で、県の中の位置か県の外形(`ShareMunicipalityTarget.locationShape(for:in:)`)。
     /// - 都道府県・政令指定都市: 日本地図(区画=都道府県)を薄く描き、その県を塗る。小さく描くので、進捗の隣の日本地図(`japanMap`)で足りる。
-    func locationShape(for selection: ShareCardSelection) -> ShareCardShape? {
-        guard selection.canShowLocation else { return nil }
+    func locationShape(for selection: ShareCardSelection, place: ShareCardShapeMode) -> ShareCardShape? {
+        guard place.usesPrefectureMap else { return nil }
         switch selection.target {
         case .town:
-            return townSubject?.target.locationShape(in: store)
+            return townSubject?.target.locationShape(for: place, in: store)
         case .region(let scope):
             guard let map = store.japanMap, let prefectureCode = scope.prefectureCodeForLocation else { return nil }
             return ShareCardShape(
@@ -100,9 +108,8 @@ struct ShareCardSubjectFactory {
         }
     }
 
-    /// 「県の中の位置」「日本の中の位置」に使う地図を用意する。
+    /// 「場所」に使う地図(街は県の地図、都道府県・政令指定都市は日本地図)を用意する。
     func loadLocationMap(for selection: ShareCardSelection) async {
-        guard selection.canShowLocation else { return }
         switch selection.target {
         case .town: await townSubject?.target.loadLocationMap(in: store)
         case .region: await store.loadJapanMapIfNeeded()

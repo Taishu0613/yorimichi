@@ -23,8 +23,8 @@ struct ShareCardModel {
     var polygonStyle: ShareCardPolygonStyle = .defaultStyle
     /// 写真を敷いたときの、まとまりの位置とポリゴンの大きさ。写真が無いカードでは使わない。
     var position: ShareCardPosition = .initial
-    /// 「県の中の位置」「日本の中の位置」の形(`ShareCardSubjectFactory.locationShape`)。
-    /// nilなら「形だけ」を選んだか、一回り大きな地図がまだ無い。
+    /// 「場所」で差し替える形(`ShareCardSubjectFactory.locationShape`)。街は県の中の位置か県の外形、県・政令市は日本の中の位置。
+    /// nilなら「市区町村だけ」を選んだか、一回り大きな地図がまだ無い。
     var locationShape: ShareCardShape? = nil
     /// 写真を敷いたときの書体と箱の枠線(1.8.0 (13))。写真が無いカードはゴシック・枠線ありで描く(`effectiveTypeface`・`effectiveBorder`)。
     var typeface: ShareCardTypeface = .defaultTypeface
@@ -53,7 +53,7 @@ struct ShareCardModel {
     var usesEditorialLayout: Bool { usesPhotoLayout && !arrangement.usesBox }
 
     var summary: ShareCardSummary { subject.summary }
-    /// 街のカード(初訪問・豆知識)で描くポリゴン。「県の中の位置」を選んでいれば県の形の中でその街を塗る。
+    /// 街のカード(初訪問・豆知識)で描くポリゴン。「県の中の位置」なら県の形の中でその街を塗り、「都道府県だけ」なら県の外形。
     var shape: ShareCardShape { locationShape ?? summary.shape }
 
     /// 写真を敷いて、ポリゴンを上に大きく描くか。
@@ -74,7 +74,11 @@ struct ShareCardModel {
         return isTownCard ? shape : summary.shape
     }
 
-    /// 縦書き・線の地図に添える線の地図。街のカードは県の線画の中でその街を塗った形(県の地図がまだ無ければその街の形)、
+    /// 縦書き・線の地図に線の地図を添えるか。ポリゴン「なし」なら添えない(1.8.0 (15))。
+    /// 大きく・文章の横は、どちらもそのレイアウトの決まった所に同じ大きさで添える。
+    var showsLineMap: Bool { polygonStyle != .none }
+
+    /// 縦書き・線の地図に添える線の地図。街のカードは「場所」で選んだ形(県の地図がまだ無ければその街の形)、
     /// 地図のカードは訪れた所を塗った県・日本の線画。
     var lineMapShape: ShareCardShape {
         isTownCard ? (locationShape ?? summary.shape) : summary.shape

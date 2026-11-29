@@ -28,6 +28,8 @@ struct SilhouetteMapView: View {
         /// くっきりした線画(シェアの写真・動画の上の大きな形と線の地図、1.8.0 (14))。どの区画も`line`の色の細い線で輪郭を描き、
         /// 塗る区画だけをテーマ色で塗る。半透明の塊(「県の中の位置」の薄い塗り)は使わない(「ロック画面の時計みたい」との声から)。
         case lineArt(line: Color)
+        /// 区画の境の線を描かない線画(シェアの「都道府県だけ」、1.8.0 (15))。塗る区画はテーマ色で塗り、全体の外形だけを`line`の色で描く。
+        case outerLineArt(line: Color)
     }
 
     var body: some View {
@@ -84,6 +86,18 @@ struct SilhouetteMapView: View {
                 }
                 // 明るい写真の上でも白い線が分かるよう、ごく軽い影だけを落とす(暗くする処理はしない)。
                 .shadow(color: .black.opacity(line == .white ? 0.3 : 0), radius: 1, y: 0.5)
+            case .outerLineArt(let line):
+                // 区画を1つの形にまとめてから外形だけを描く(`MergedSilhouetteShape`)。区画を重ねて塗ると、境の隙間が線のように透けるため。
+                let merged = MergedSilhouetteShape(
+                    rings: map.areas.filter { visitedCodes.contains($0.code) }.flatMap(\.rings), aspectRatio: map.aspectRatio,
+                    seamWidth: max(outlineWidth * 5, 2.5)
+                )
+                ZStack {
+                    merged.fill(Color.teal)
+                    merged.stroke(line, style: StrokeStyle(lineWidth: max(outlineWidth * 1.5, 0.6) * 2, lineJoin: .round))
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(line == .white ? 0.3 : 0), radius: 1, y: 0.5)
             }
             if !emphasizedCodes.isEmpty {
                 let emphasized = SilhouetteShape(
@@ -111,7 +125,7 @@ struct SilhouetteMapView: View {
         case .overPhoto: AnyShapeStyle(Color.white.opacity(0.9))
         case .overLightPhoto: AnyShapeStyle(Color.black.opacity(0.85))
         case .location(let context): AnyShapeStyle(context.opacity(0.6))
-        case .lineArt(let line): AnyShapeStyle(line)
+        case .lineArt(let line), .outerLineArt(let line): AnyShapeStyle(line)
         }
     }
 
@@ -156,6 +170,22 @@ private struct InsetFrameShape: Shape {
             height: frame.height * fitted.height
         )
         return Path(roundedRect: insetRect, cornerRadius: 2)
+    }
+}
+
+/// 区画をまとめた1つの形(シェアの「都道府県だけ」、1.8.0 (15))。外形を線で描いても区画の境が出ないようにする。
+///
+/// 区画は別々に間引いて角を丸めているので、隣どうしの間に細い隙間がある。輪を`seamWidth`の太さでなぞった形を足してから
+/// 1つにまとめ(`CGPath.union`)、隙間を埋める。外へも`seamWidth`の半分だけ太るが、カードに描く大きさでは見分けがつかない。
+struct MergedSilhouetteShape: Shape {
+    let rings: [[CGPoint]]
+    let aspectRatio: CGFloat
+    let seamWidth: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let areas = SilhouetteShape(rings: rings, aspectRatio: aspectRatio).path(in: rect).cgPath
+        let seams = areas.copy(strokingWithWidth: seamWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)
+        return Path(areas.union(seams))
     }
 }
 

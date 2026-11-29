@@ -67,7 +67,7 @@ struct FirstVisitCardPreview: View {
             isMapLoaded = true
         }
         .task(id: shapeMode) {
-            guard shapeMode == .location else { return }
+            guard shapeMode.usesPrefectureMap else { return }
             await subject.target.loadLocationMap(in: store)
             isLocationMapLoaded = true
         }
@@ -85,7 +85,7 @@ struct FirstVisitCardPreview: View {
             let model = ShareCardModel(
                 subject: .firstVisit(content, map: map, highlightedCodes: map.map(subject.target.highlightedCodes(in:)) ?? []),
                 size: Self.size, backdrop: snapshotStore.backdrop(for: snapshotKey), boxStyle: boxStyle,
-                locationShape: shapeMode == .location ? subject.target.locationShape(in: store) : nil
+                locationShape: subject.target.locationShape(for: shapeMode, in: store)
             )
             rendered = ShareCardRenderer.render(model)
         }
