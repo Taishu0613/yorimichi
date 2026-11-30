@@ -153,6 +153,15 @@ struct ShareCardKindsTests {
         #expect(ShareCardCustomSpot.remainingCount(of: thirtyOne) == 0)
     }
 
+    /// 1.8.0 (20): 確定した文字だけを30文字で切る。変換中(未確定の文字がある間)は切らずに入力欄の文字に触れない(nil)。
+    @Test func カスタムのスポットは確定した文字だけを30文字で切り変換中は切らない() {
+        let thirtyFive = String(repeating: "あ", count: 35)
+        #expect(ShareCardCustomSpot.confirmedText(thirtyFive, isComposing: false)?.count == 30)
+        #expect(ShareCardCustomSpot.confirmedText("大須の古着屋めぐり", isComposing: false) == "大須の古着屋めぐり")
+        #expect(ShareCardCustomSpot.confirmedText(thirtyFive, isComposing: true) == nil)
+        #expect(ShareCardCustomSpot.confirmedText("おおす", isComposing: true) == nil)
+    }
+
     /// 1.8.0 (18): カスタムを選ぶと、見出しはスポット名、本文は説明。空なら見出し(仮の字)を出さない。
     @MainActor @Test func カスタムのスポットは書いた名前と説明を載せ空なら見出しを出さない() {
         let subject = MunicipalityShareSubject(

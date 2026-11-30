@@ -306,33 +306,139 @@ struct ShareCardPhotoControls: View {
 /// スポットの「カスタム」(1.8.0 (18))で、スポット名と説明を書く2つの入力欄。どちらも30文字まで(`ShareCardCustomSpot.maxLength`)。
 /// 入力欄の右に残りの文字数を出し、31文字目からは入らないようにする(貼り付けた長い文も30文字で切る)。
 /// 空のときは例を薄く出す(プレースホルダー)。カードには例を載せない。
+///
+/// 1.8.0 (20)で作り直した。(19)では1文字ごとに(変換中の文字も)30文字で切って保存(`@AppStorage`)に書き戻し、
+/// そのたびにシェア画面全体(地図の形・カードの画像)を描き直していたため、日本語を打つと固まって落ちた。今は次のようにする。
+/// - 入力中の文字はこの画面の`@State`(`draftName`・`draftDetail`)に持つ。シェア画面は描き直さない。
+/// - 打つ手が0.3秒止まったら、まとめて`name`・`detail`(シェア画面の保存)に書き、カードを1回だけ描き直す。
+/// - 文字数は確定した文字だけを切る(`ShareCardLimitedTextField`)。
 struct ShareCardCustomSpotFields: View {
+    /// シェア画面が持つ保存(`@AppStorage`)。入力が落ち着いたときだけ書く。
     @Binding var name: String
     @Binding var detail: String
+    /// 入力欄に出している文字(確定した分)。開いたときの値は保存から取る。
+    @State private var draftName: String
+    @State private var draftDetail: String
+
+    /// 打つ手が止まってから保存とカードの描き直しまで待つ時間。
+    private static let commitDelay: Duration = .milliseconds(300)
+
+    init(name: Binding<String>, detail: Binding<String>) {
+        _name = name
+        _detail = detail
+        _draftName = State(initialValue: name.wrappedValue)
+        _draftDetail = State(initialValue: detail.wrappedValue)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            field(title: "スポット名", placeholder: ShareCardCustomSpot.namePlaceholder, text: $name)
-            field(title: "説明", placeholder: ShareCardCustomSpot.detailPlaceholder, text: $detail)
+            field(title: "スポット名", placeholder: ShareCardCustomSpot.namePlaceholder, text: $draftName)
+            field(title: "説明", placeholder: ShareCardCustomSpot.detailPlaceholder, text: $draftDetail)
+        }
+        .task(id: draftName) {
+            guard await Self.waitForPause() else { return }
+            commitDrafts()
+        }
+        .task(id: draftDetail) {
+            guard await Self.waitForPause() else { return }
+            commitDrafts()
+        }
+        // 0.3秒たつ前に「カスタム」をやめたり画面を閉じたりしても、最後に書いた文字を残す。
+        .onDisappear(perform: commitDrafts)
+    }
+
+    /// 入力が0.3秒止まるのを待つ。待つ間に次の文字が入ると`task(id:)`が取り消されるので、そのときはfalse(書かない)。
+    private static func waitForPause() async -> Bool {
+        do {
+            try await Task.sleep(for: commitDelay)
+            return true
+        } catch {
+            // 取り消されたのは次の入力が来たため。新しい入力の方の待ちが書くので、ここでは何もしない。
+            return false
         }
     }
 
+    /// 入力中の文字を保存に書く。同じ値なら書かない(シェア画面を描き直さないため)。
+    private func commitDrafts() {
+        if name != draftName { name = draftName }
+        if detail != draftDetail { detail = draftDetail }
+    }
+
     private func field(title: String, placeholder: String, text: Binding<String>) -> some View {
-        // 書き換えるたびに30文字で切る。31文字目を打っても入力欄の文字は変わらない。
-        let limitedText = Binding(
-            get: { text.wrappedValue },
-            set: { text.wrappedValue = ShareCardCustomSpot.limited($0) }
-        )
-        return HStack(spacing: 8) {
-            TextField(title, text: limitedText, prompt: Text(placeholder))
-                .textFieldStyle(.roundedBorder)
-                .submitLabel(.done)
+        HStack(spacing: 8) {
+            ShareCardLimitedTextField(title: title, placeholder: placeholder, text: text)
             Text("\(ShareCardCustomSpot.remainingCount(of: text.wrappedValue))")
                 .font(.caption.weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(Pop.muted)
                 .frame(minWidth: 20, alignment: .trailing)
                 .accessibilityLabel("残り\(ShareCardCustomSpot.remainingCount(of: text.wrappedValue))文字")
+        }
+    }
+}
+
+/// 確定した文字だけを30文字で切る入力欄(1.8.0 (20))。
+///
+/// SwiftUIの`TextField`では、変換中(未確定の文字がある間)かどうかが分からず、変換の途中で文字を切って書き戻すと変換が切れてしまう。
+/// そのため`UITextField`を包み、`markedTextRange`がnil(確定済み)のときだけ切って`text`に渡す。
+/// 変換中は`text`を変えず、入力欄の文字にも触れない(残りの文字数は確定したときに変わる)。
+private struct ShareCardLimitedTextField: UIViewRepresentable {
+    let title: String
+    let placeholder: String
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.borderStyle = .roundedRect
+        field.placeholder = placeholder
+        field.accessibilityLabel = title
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.returnKeyType = .done
+        field.text = text
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)
+        // 横は親の幅に合わせて伸び縮みさせる(文字の長さで幅を決めない)。
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.text = $text
+        // 変換中は書き換えない(書き換えると変換が切れ、入力と更新が繰り返される)。同じ文字なら書かない(カーソルを動かさない)。
+        guard field.markedTextRange == nil, field.text != text else { return }
+        field.text = text
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var text: Binding<String>
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        /// 文字が変わるたび(変換中の変化と確定も含む)に呼ばれる。確定しているときだけ30文字で切って渡す。
+        @objc func editingChanged(_ field: UITextField) {
+            let current = field.text ?? ""
+            guard let confirmed = ShareCardCustomSpot.confirmedText(current, isComposing: field.markedTextRange != nil) else { return }
+            if current != confirmed { field.text = confirmed }
+            if text.wrappedValue != confirmed { text.wrappedValue = confirmed }
+        }
+
+        /// 入力を終えたときにも確かめる(変換したまま入力欄を離れた場合に、30文字を超えた分を落とすため)。
+        func textFieldDidEndEditing(_ field: UITextField) {
+            editingChanged(field)
+        }
+
+        /// 「完了」でキーボードを閉じる。
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            field.resignFirstResponder()
+            return true
         }
     }
 }

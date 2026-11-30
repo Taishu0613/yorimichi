@@ -41,6 +41,15 @@ struct ShareCardCustomSpot: Hashable {
         String(text.prefix(maxLength))
     }
 
+    /// 入力欄に残す文字(1.8.0 (20))。変換中(未確定の文字がある間)は切らずにnilを返し、入力欄の文字に触れない。
+    ///
+    /// 1.8.0 (19)では変換中にも30文字で切って書き戻していたため、日本語を打つと変換が切れて入力と更新が繰り返され、固まって落ちた。
+    /// 確定した文字だけを切れば、変換の途中で31字を超えても、確定したときに30文字にそろう。
+    static func confirmedText(_ text: String, isComposing: Bool) -> String? {
+        if isComposing { return nil }
+        return limited(text)
+    }
+
     /// 入力欄の右に出す残りの文字数。
     static func remainingCount(of text: String) -> Int {
         max(maxLength - text.count, 0)
