@@ -2,6 +2,7 @@ import AVFoundation
 import CoreGraphics
 import CoreVideo
 import Foundation
+import SwiftUI
 import Testing
 @testable import WAGhack
 
@@ -46,6 +47,21 @@ struct ShareVideoExporterTests {
         #expect(abs(properties.framesPerSecond - 10) < 0.5)
     }
 
+    /// 1.8.0 (19): アプリに戻ったとき(`active`)だけ、動画があって一時停止にしていなければ流し直す。
+    @Test func アプリに戻ったら一時停止にしていなければ動画を流し直す() {
+        #expect(ShareVideoPlayback.shouldResume(after: .active, hasVideo: true, isPausedByUser: false))
+        #expect(!ShareVideoPlayback.shouldResume(after: .active, hasVideo: true, isPausedByUser: true))
+        #expect(!ShareVideoPlayback.shouldResume(after: .active, hasVideo: false, isPausedByUser: false))
+        #expect(!ShareVideoPlayback.shouldResume(after: .inactive, hasVideo: true, isPausedByUser: false))
+        #expect(!ShareVideoPlayback.shouldResume(after: .background, hasVideo: true, isPausedByUser: false))
+        // 動画が無いうちに一時停止にしても、覚えておくだけ。外したら戻す。
+        let playback = ShareVideoPlayback()
+        playback.setPaused(true)
+        #expect(playback.isPausedByUser)
+        playback.stop()
+        #expect(!playback.isPausedByUser)
+    }
+
     @Test func ステッカーは動画の画面に縦横比を保って真ん中に収める() {
         let frame = ShareVideoExporter.stickerFrame(imageSize: CGSize(width: 1080, height: 1920), in: CGSize(width: 1920, height: 1080))
         #expect(abs(frame.height - 1080) < 0.01)
@@ -56,7 +72,7 @@ struct ShareVideoExporterTests {
 
     private func export(_ clip: ShareVideoClip) async throws -> URL {
         let card = ShareCardSubject.trivia(
-            TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: .highlights("城がある。")),
+            TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: .highlights("城がある。")),
             map: nil, highlightedCodes: []
         )
         let model = ShareCardModel(subject: card, size: .story, isVideoSticker: true, arrangement: .lineMap)

@@ -29,6 +29,7 @@ struct SilhouetteMapView: View {
         /// 塗る区画だけをテーマ色で塗る。半透明の塊(「県の中の位置」の薄い塗り)は使わない(「ロック画面の時計みたい」との声から)。
         case lineArt(line: Color)
         /// 区画の境の線を描かない線画(シェアの「都道府県だけ」、1.8.0 (15))。塗る区画はテーマ色で塗り、全体の外形だけを`line`の色で描く。
+        /// 1.8.0 (19)から「県の中の位置」(市区町村の線オフ)にも使う。外形はすべての区画をまとめた形なので、県の外形と、その街の塗りだけになる。
         case outerLineArt(line: Color)
     }
 
@@ -88,13 +89,16 @@ struct SilhouetteMapView: View {
                 .shadow(color: .black.opacity(line == .white ? 0.3 : 0), radius: 1, y: 0.5)
             case .outerLineArt(let line):
                 // 区画を1つの形にまとめてから外形だけを描く(`MergedSilhouetteShape`)。区画を重ねて塗ると、境の隙間が線のように透けるため。
-                let merged = MergedSilhouetteShape(
+                // 外形はすべての区画、塗りは塗る区画だけ(すべてを塗る「都道府県だけ」では同じ形になる)。
+                let seamWidth = max(outlineWidth * 5, 2.5)
+                let outline = MergedSilhouetteShape(rings: map.areas.flatMap(\.rings), aspectRatio: map.aspectRatio, seamWidth: seamWidth)
+                let filled = MergedSilhouetteShape(
                     rings: map.areas.filter { visitedCodes.contains($0.code) }.flatMap(\.rings), aspectRatio: map.aspectRatio,
-                    seamWidth: max(outlineWidth * 5, 2.5)
+                    seamWidth: seamWidth
                 )
                 ZStack {
-                    merged.fill(Color.teal)
-                    merged.stroke(line, style: StrokeStyle(lineWidth: max(outlineWidth * 1.5, 0.6) * 2, lineJoin: .round))
+                    filled.fill(Color.teal)
+                    outline.stroke(line, style: StrokeStyle(lineWidth: max(outlineWidth * 1.5, 0.6) * 2, lineJoin: .round))
                 }
                 .compositingGroup()
                 .shadow(color: .black.opacity(line == .white ? 0.3 : 0), radius: 1, y: 0.5)

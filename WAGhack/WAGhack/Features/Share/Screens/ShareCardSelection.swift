@@ -88,13 +88,16 @@ struct ShareCardSubjectFactory {
 
     /// 「ポリゴン内容」で差し替える形(1.8.0 (8)、(15)で街は3択)。市区町村だけ・一回り大きな地図がまだ無いときはnil。
     ///
-    /// - この街: その県の地図で、県の中の位置か県の外形(`ShareMunicipalityTarget.locationShape(for:in:)`)。
+    /// - この街: その県の地図で、県の中の位置か県の外形(`ShareMunicipalityTarget.locationShape(for:showsMunicipalityLines:in:)`)。
+    ///   `showsMunicipalityLines`は県の中の位置で、ほかの市区町村の線を描くか(1.8.0 (19)、初期値オフ)。
     /// - 都道府県・政令指定都市: 日本地図(区画=都道府県)を薄く描き、その県を塗る。小さく描くので、進捗の隣の日本地図(`japanMap`)で足りる。
-    func locationShape(for selection: ShareCardSelection, place: ShareCardShapeMode) -> ShareCardShape? {
+    func locationShape(
+        for selection: ShareCardSelection, place: ShareCardShapeMode, showsMunicipalityLines: Bool = false
+    ) -> ShareCardShape? {
         guard place.usesPrefectureMap else { return nil }
         switch selection.target {
         case .town:
-            return townSubject?.target.locationShape(for: place, in: store)
+            return townSubject?.target.locationShape(for: place, showsMunicipalityLines: showsMunicipalityLines, in: store)
         case .region(let scope):
             guard let map = store.japanMap, let prefectureCode = scope.prefectureCodeForLocation else { return nil }
             return ShareCardShape(
@@ -136,14 +139,17 @@ struct ShareCardSubjectFactory {
     /// - Parameters:
     ///   - infoLine: 初訪問のカードの箱に載せる情報(1.8.0 (12))。ほかのカードでは使わない。
     ///   - customSpot: スポットの「カスタム」で書いたスポット名と説明(1.8.0 (18))。カスタムを選んだときだけ使う。
+    ///   - showsSpotDetail: スポットの「説明を表示」(1.8.0 (19))。falseならスポット名だけを載せる。スポットのときだけ使う。
     func subject(
         for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date = .now,
-        infoLine: ShareCardInfoLine = .defaultLine, customSpot: ShareCardCustomSpot = ShareCardCustomSpot(name: "", detail: "")
+        infoLine: ShareCardInfoLine = .defaultLine, customSpot: ShareCardCustomSpot = ShareCardCustomSpot(name: "", detail: ""),
+        showsSpotDetail: Bool = true
     ) -> ShareCardSubject? {
         switch selection.target {
         case .town:
             return townSubject(
-                for: selection, summary: summary, hasPhoto: hasPhoto, date: date, infoLine: infoLine, customSpot: customSpot
+                for: selection, summary: summary, hasPhoto: hasPhoto, date: date, infoLine: infoLine, customSpot: customSpot,
+                showsSpotDetail: showsSpotDetail
             )
         case .region(let scope):
             guard isMapReady(for: selection) else { return nil }
@@ -171,7 +177,7 @@ struct ShareCardSubjectFactory {
 
     private func townSubject(
         for selection: ShareCardSelection, summary: ExplorationSummary, hasPhoto: Bool, date: Date, infoLine: ShareCardInfoLine,
-        customSpot: ShareCardCustomSpot
+        customSpot: ShareCardCustomSpot, showsSpotDetail: Bool
     ) -> ShareCardSubject? {
         // 入口は`canShare`のときだけ出すので、出せる種類が無いことは無い。万一のときは何も描かない。
         guard let townSubject, hasPhoto || isMapReady(for: selection), townSubject.availableKinds.contains(selection.townKind) else {
@@ -190,9 +196,11 @@ struct ShareCardSubjectFactory {
             )
             return .firstVisit(content, map: map, highlightedCodes: highlightedCodes)
         }
-        guard let topic = townSubject.topic(for: selection.townKind, spot: selection.spot, customSpot: customSpot) else { return nil }
+        guard let topic = townSubject.topic(
+            for: selection.townKind, spot: selection.spot, customSpot: customSpot, showsSpotDetail: showsSpotDetail
+        ) else { return nil }
         let content = TriviaShareCardContent(
-            municipalityName: townTarget.name, prefectureName: townTarget.prefectureName, isVisited: townSubject.isVisited, topic: topic
+            municipalityName: townTarget.name, prefectureName: townTarget.prefectureName, topic: topic
         )
         return .trivia(content, map: map, highlightedCodes: highlightedCodes)
     }

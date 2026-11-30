@@ -102,10 +102,10 @@ struct ShareCardKindsTests {
     }
 
     @Test func 豆知識の共有文は市区町村名とハッシュタグとストアのリンク() {
-        let highlights = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: .highlights("…"))
+        let highlights = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: .highlights("…"))
         #expect(highlights.shareText == "名古屋市の豆知識 #よりみち\n\(url)")
         let spot = TriviaShareCardContent(
-            municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: false, topic: .spot(name: "名古屋城", action: nil, detail: "…")
+            municipalityName: "名古屋市", prefectureName: "愛知県", topic: .spot(name: "名古屋城", action: nil, detail: "…")
         )
         #expect(spot.shareText == "名古屋市のスポット「名古屋城」 #よりみち\n\(url)")
     }
@@ -115,11 +115,32 @@ struct ShareCardKindsTests {
         let spot = YorimichiSpot(rank: 1, name: "名古屋城", experience: .castle, action: "本丸御殿の障壁画を見る", reason: "復元された御殿が見事")
         let topic = TriviaShareCardContent.spotTopic(spot)
         #expect(topic == .spot(name: "名古屋城", action: "本丸御殿の障壁画を見る", detail: "復元された御殿が見事"))
-        let content = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: topic)
+        let content = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: topic)
         #expect(content.title == "名古屋城")
         // 行動の言葉が無ければ区分の言葉、理由が無ければ説明は載せない。
         let plain = YorimichiSpot(rank: 2, name: "名城公園", experience: .park, action: nil, reason: nil)
         #expect(TriviaShareCardContent.spotTopic(plain) == .spot(name: "名城公園", action: "公園を歩く", detail: nil))
+    }
+
+    /// 1.8.0 (19): 「説明を表示」がオフなら、スポットはスポット名だけ(行うこと・説明を載せない)。カスタムも同じ。スポット以外は変えない。
+    @MainActor @Test func 説明を表示がオフならスポットはスポット名だけ() {
+        let spot = YorimichiSpot(rank: 1, name: "名古屋城", experience: .castle, action: "本丸御殿の障壁画を見る", reason: "復元された御殿が見事")
+        let subject = MunicipalityShareSubject(
+            target: ShareMunicipalityTarget(code: "23100", name: "名古屋市", prefectureName: "愛知県"),
+            isVisited: true, highlightsText: "城がある。", legendText: "", spots: [spot]
+        )
+        let custom = ShareCardCustomSpot(name: "大須の古着屋めぐり", detail: "レトロな古着を探した")
+        #expect(subject.topic(for: .spots, spot: .first, customSpot: custom, showsSpotDetail: false) == .spot(name: "名古屋城", action: nil, detail: nil))
+        #expect(subject.topic(for: .spots, spot: .custom, customSpot: custom, showsSpotDetail: false) == .spot(name: "大須の古着屋めぐり", action: nil, detail: nil))
+        #expect(subject.topic(for: .spots, spot: .first, customSpot: custom) == TriviaShareCardContent.spotTopic(spot))
+        #expect(subject.topic(for: .highlights, spot: .first, customSpot: custom, showsSpotDetail: false) == .highlights("城がある。"))
+        // 縦書き・線の地図でも本文を出さない。
+        let card = ShareCardSubject.trivia(
+            TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: TriviaShareCardContent.spotTopic(spot).withoutSpotDetail),
+            map: nil, highlightedCodes: []
+        )
+        #expect(card.editorialContent().body == nil)
+        #expect(card.editorialContent().name == "名古屋城")
     }
 
     /// 1.8.0 (18): スポットの「カスタム」はスポット名と説明をそれぞれ30文字まで。31文字目からは入らない。
@@ -149,7 +170,7 @@ struct ShareCardKindsTests {
         let blank = ShareCardCustomSpot(name: "  ", detail: "")
         let topic = subject.topic(for: .spots, spot: .custom, customSpot: blank)
         #expect(topic == .spot(name: "", action: nil, detail: nil))
-        let content = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: .spot(name: "", action: nil, detail: nil))
+        let content = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: .spot(name: "", action: nil, detail: nil))
         #expect(!content.hasTitle)
         #expect(content.shareText == "名古屋市のスポット #よりみち\n\(url)")
         #expect(content.shareTitle == "名古屋市のスポット")

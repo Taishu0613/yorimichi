@@ -193,7 +193,7 @@ nonisolated enum ShareCardStacking: String, CaseIterable, Identifiable, Hashable
 nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashable {
     /// その市区町村の形だけ。
     case shapeOnly
-    /// 県の中の市区町村の線を描き、その市区町村を塗る。
+    /// 県の形の中でその市区町村を塗り、ピンを立てる。ほかの市区町村の線は「市区町村の線」のときだけ描く(1.8.0 (19))。
     case location
     /// 県の外形だけ(中の市区町村の線は描かない)。塗りは県全体(1.8.0 (15))。
     case prefectureOnly
@@ -213,6 +213,10 @@ nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashabl
 
     static let storageKey = "shareCardShapeMode"
     static let defaultMode: ShareCardShapeMode = .location
+
+    /// 「県の中の位置」で、ほかの市区町村の線を描くか(シェア画面の「市区町村の線」、1.8.0 (19))を覚えておくキー。初めはオフ
+    /// (県の外形と、その街の塗りとピンだけ)。値はUserDefaultsに残るので、キーは変えないこと。
+    static let showsMunicipalityLinesStorageKey = "shareCardShowsMunicipalityLines"
 }
 
 /// 写真を敷いたカードの書体(1.8.0 (13))。シェア画面の「テキストについて」の「書体」で選び((13)(14)は「箱」の行の下)、最後に選んだものを覚えておく。
@@ -293,29 +297,19 @@ nonisolated enum ShareCardTypeface: String, CaseIterable, Identifiable, Hashable
     }
 }
 
-/// 写真を敷いたカードの箱の枠線(1.8.0 (13))。「なし」なら線を消す(アプリの色は塗りの箱のまま、白の線・黒の線は文字だけが写真の上に乗る)。
+/// 箱の枠線(1.8.0 (13))。「なし」なら線を消す(アプリの色は塗りの箱のまま、白の線・黒の線は文字だけが写真の上に乗る)。
 ///
-/// 写真が無いカードはいつも「あり」で描く(`ShareCardModel.effectiveBorder`)。値はUserDefaultsに残るので`rawValue`は変えない。
-nonisolated enum ShareCardBorder: String, CaseIterable, Identifiable, Hashable {
+/// (13)〜(18)はシェア画面で選べたが、1.8.0 (19)で「なしをデフォルトに、設定から消して良い」との声から選択肢を消した。
+/// 写真・動画を敷いたカードはいつも「なし」、写真が無いカードは(6)の見た目のまま「あり」で描く(`ShareCardModel.effectiveBorder`)。
+/// (18)までに保存した「あり」(UserDefaultsの`shareCardBorder`)は読まない。
+nonisolated enum ShareCardBorder: Hashable {
     case shown
     case hidden
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .shown: "あり"
-        case .hidden: "なし"
-        }
-    }
-
-    static let storageKey = "shareCardBorder"
-    static let defaultBorder: ShareCardBorder = .shown
 }
 
 extension EnvironmentValues {
     /// カードを描くときの書体と枠線。`ShareCardCanvas`がカードの見た目(`ShareCardModel`)から入れ、箱・見出し・アプリ名が読む。
     /// 箱(`shareCardBox`)は呼び出しが多いので、引数で配らずに環境で渡す(`.font`と同じ考え方)。
     @Entry var shareCardTypeface: ShareCardTypeface = .defaultTypeface
-    @Entry var shareCardBorder: ShareCardBorder = .defaultBorder
+    @Entry var shareCardBorder: ShareCardBorder = .shown
 }

@@ -21,24 +21,27 @@ enum ShareCardSheetEntry {
 /// 1. 背景: 写真・動画を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
 ///    動画(1.8.0 (14))を選ぶと、カードは動画に重ねる透明なステッカーになり(`ShareCardModel.isVideoSticker`)、サイズは縦長に決まる。
 ///    30秒より長い動画は、プレビューの下のスライダーで使う30秒を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
+///    プレビューの左上のボタンで再生・一時停止を切り替え、アプリに戻ったら一時停止にしていなければ流し直す(1.8.0 (19)、`ShareVideoPlayback`)。
 /// 2. シェアするタイプ(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
 ///    - 旅の写真: 街から開いたら、ポリゴン内容で街か県かが決まる(1.8.0 (17)。(16)までは写真の下の「〇〇市 / 〇〇県」)。
 ///      市区町村だけ・県の中の位置なら街のカード、都道府県だけなら県のカード(その県の外形を塗り、全国の都道府県を数える。1.8.0 (18))。
 ///    - 県の制覇率: 都道府県・政令指定都市を選ぶ1行と、その中の市区町村(区)の塗り。
 ///    - 全国の制覇率: 日本地図の塗り(市区町村まで / 都道府県だけ)。
 /// 3. レイアウト(写真・動画を敷いたときだけ、1.8.0 (14)): 標準・小さい箱・縦書き・線の地図。
-///    箱を使うレイアウト(標準・小さい箱)のときだけ、その下に小さく箱の見た目(アプリの色・白の線・黒の線)と枠線(あり・なし)、
+///    箱を使うレイアウト(標準・小さい箱)のときだけ、その下に小さく箱の見た目(アプリの色・白の線・黒の線。(13)〜(18)の枠線は(19)で消し、いつも「なし」)、
 ///    ポリゴン「大きく」なら並び(上下・左右・重ねる、1.8.0 (17))。
 /// 4. ポリゴンについて(写真・動画を敷いたときだけ): ポリゴンの表示(大きく / 文章の横 / なし)と、
-///    街から開いた旅の写真ならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ。写真が無くても出す。街か県のカードかも決める)。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
+///    街から開いた旅の写真ならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ。写真が無くても出す。街か県のカードかも決める)と、
+///    県の中の位置なら「市区町村の線」(初期値オフ。オフなら県の外形と街の塗りとピンだけ、1.8.0 (19))。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
 /// 5. テキストについて: 街のカードのテキスト内容(なし(初訪問)・みどころ・都市伝説・スポット)、初訪問なら情報(全国・県内・年月日、1.8.0 (12))、
-///    スポットなら載せるスポット(マスタのスポットと、最後に「カスタム」。カスタムはスポット名と説明を30文字まで書く、1.8.0 (18))、
+///    スポットなら載せるスポット(マスタのスポットと、最後に「カスタム」。カスタムはスポット名と説明を30文字まで書く、1.8.0 (18))と
+///    「説明を表示」(オフならスポット名だけ、1.8.0 (19))、
 ///    写真・動画を敷いたときは書体(ゴシック・明朝、1.8.0 (13))。選ぶものが無ければ見出しごと出さない。
 /// 6. 縦長 / 正方形(`ShareCardSheetScaffold`)。
 /// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
 /// ドラッグはポリゴンとテキスト(箱)の触った方だけを動かし(1.8.0 (17))、動かしたらプレビューの角の↺で初めの位置に戻せる。
 /// 動かした位置は、内容・範囲・ポリゴンの種類を変えたら初めの位置に戻す(そのカードのためのものなので)。
-/// 写真・箱の見た目・大きさ・書体・枠線・ポリゴン・位置の見せ方は、内容を変えてもそのまま残す(写真と位置のほかは最後に選んだものを覚えておく)。
+/// 写真・箱の見た目・大きさ・書体・ポリゴン・位置の見せ方は、内容を変えてもそのまま残す(写真と位置のほかは最後に選んだものを覚えておく)。
 ///
 /// 何を描くか(内容・範囲・種類・塗り)は`ShareCardChoice`→`ShareCardSelection`、その中身の作り方は`ShareCardSubjectFactory`、
 /// 見た目は`ShareCardModel`にまとめ、この画面は選択肢の並びと読み込みのきっかけだけを持つ。
@@ -50,6 +53,8 @@ struct ShareCardSheet: View {
     let silhouetteStore: SilhouetteMapStore?
 
     @Environment(SilhouetteMapStore.self) private var environmentStore: SilhouetteMapStore?
+    /// アプリに戻ったときに動画のプレビューを流し直すのに使う(1.8.0 (19))。
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Municipality.code) private var municipalities: [Municipality]
     @Query private var savedPlaces: [SavedPlace]
     @Query private var visitedPrefectures: [VisitedPrefecture]
@@ -83,14 +88,17 @@ struct ShareCardSheet: View {
     /// ポリゴン「大きく」のときのポリゴンとテキストの並び(1.8.0 (17))。
     @AppStorage(ShareCardStacking.storageKey) private var stacking: ShareCardStacking = .defaultStacking
     @AppStorage(ShareCardShapeMode.storageKey) private var shapeMode: ShareCardShapeMode = .defaultMode
+    /// 「県の中の位置」で、ほかの市区町村の線を描くか(1.8.0 (19))。初めはオフ。
+    @AppStorage(ShareCardShapeMode.showsMunicipalityLinesStorageKey) private var showsMunicipalityLines = false
     @AppStorage(ShareCardPolygonStyle.storageKey) private var polygonStyle: ShareCardPolygonStyle = .defaultStyle
     @AppStorage(ShareCardTypeface.storageKey) private var typeface: ShareCardTypeface = .defaultTypeface
-    @AppStorage(ShareCardBorder.storageKey) private var border: ShareCardBorder = .defaultBorder
     /// 初訪問のカードの箱に載せる情報(全国の踏破率・県内の踏破率・年月日、1.8.0 (12))。
     @AppStorage(ShareCardInfoLine.storageKey) private var infoLine: ShareCardInfoLine = .defaultLine
     /// スポットの「カスタム」で書いたスポット名と説明(1.8.0 (18))。最後に書いたものを覚えておく(街ごとには分けない)。
     @AppStorage(ShareCardCustomSpot.nameStorageKey) private var customSpotName = ""
     @AppStorage(ShareCardCustomSpot.detailStorageKey) private var customSpotDetail = ""
+    /// スポットの「説明を表示」(1.8.0 (19))。オフならスポット名だけを載せる。最後に選んだものを覚えておく。
+    @AppStorage(ShareCardSpotChoice.showsDetailStorageKey) private var showsSpotDetail = true
     /// 今描いているカード。写真を敷いたカードのプレビューは、このカードを位置だけ差し替えて描く。
     @State private var model: ShareCardModel?
     @State private var rendered: RenderedShareCard?
@@ -149,7 +157,7 @@ struct ShareCardSheet: View {
         // 縦書き・線の地図の線の地図も、この形を使う。
         let shapePlace = selection.shapePlace(chosen: shapeMode, hasBackground: hasBackground)
         let usesLocation = shapePlace.usesPrefectureMap
-        let locationShape = usesLocation ? factory.locationShape(for: selection, place: shapePlace) : nil
+        let locationShape = usesLocation ? factory.locationShape(for: selection, place: shapePlace, showsMunicipalityLines: showsMunicipalityLines) : nil
         ShareCardSheetScaffold(
             navigationTitle: navigationTitle,
             footnote: footnote(for: selection),
@@ -162,7 +170,8 @@ struct ShareCardSheet: View {
                 ShareCardInteractivePreview(
                     model: model, rendered: rendered, size: size, position: $position, isInteracting: $isInteracting,
                     initialPosition: .initial(for: arrangement),
-                    video: video.map { (player: playback.player as AVPlayer, displaySize: $0.displaySize) }
+                    video: video.map { (player: playback.player as AVPlayer, displaySize: $0.displaySize) },
+                    isVideoPaused: Binding(get: { playback.isPausedByUser }, set: { playback.setPaused($0) })
                 )
                 if let video, video.needsTrimming {
                     ShareVideoRangeSlider(clip: Binding(get: { self.video ?? video }, set: { self.video = $0 })) {
@@ -182,13 +191,14 @@ struct ShareCardSheet: View {
             // 箱はアプリの色で描く(`ShareCardModel.effectiveBoxStyle`)。
             if hasBackground {
                 ShareCardArrangementControls(
-                    arrangement: $arrangement, boxStyle: $boxStyle, border: $border, stacking: $stacking,
+                    arrangement: $arrangement, boxStyle: $boxStyle, stacking: $stacking,
                     showsStacking: polygonStyle == .large
                 )
             }
             // ポリゴン内容は街のカードか県のカードかも決めるので、写真が無くても出す(写真が無いときはポリゴンの表示を出さない)。
             ShareCardPolygonControls(
-                polygonStyle: $polygonStyle, shapeMode: $shapeMode, showsPolygonStyle: hasBackground,
+                polygonStyle: $polygonStyle, shapeMode: $shapeMode, showsMunicipalityLines: $showsMunicipalityLines,
+                showsPolygonStyle: hasBackground,
                 canChoosePlace: choice.canChoosePolygonContent(hasTown: townSubject != nil)
             )
             textControls(selection: selection, hasBackground: hasBackground)
@@ -213,6 +223,10 @@ struct ShareCardSheet: View {
         }
         .onChange(of: video) {
             playback.play(video)
+        }
+        // アプリを切り替えるとiOSが再生を止めるので、戻ったら一時停止にしていなければ流し直す(1.8.0 (19))。
+        .onChange(of: scenePhase) {
+            playback.handleScenePhase(scenePhase)
         }
         .onDisappear {
             videoExporter.cancel()
@@ -244,14 +258,16 @@ struct ShareCardSheet: View {
         .task(id: RenderKey(
             selection: selection, size: size, isMapReady: isMapReady,
             hasBackdrop: backdropKey.flatMap(snapshotStore.backdrop(for:)) != nil,
-            photoID: photo.map(ObjectIdentifier.init), videoURL: video?.url, boxStyle: boxStyle, arrangement: arrangement, typeface: typeface, border: border,
+            photoID: photo.map(ObjectIdentifier.init), videoURL: video?.url, boxStyle: boxStyle, arrangement: arrangement, typeface: typeface,
             polygonStyle: polygonStyle, stacking: stacking,
             position: isInteracting ? nil : position,
-            shapePlace: shapePlace, hasLocationShape: locationShape != nil, infoLine: infoLine, customSpot: customSpot,
+            shapePlace: shapePlace, hasLocationShape: locationShape != nil, showsMunicipalityLines: showsMunicipalityLines, infoLine: infoLine, customSpot: customSpot,
+            showsSpotDetail: showsSpotDetail,
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
         )) {
             guard let subject = factory.subject(
-                for: selection, summary: summary, hasPhoto: hasBackground, infoLine: infoLine, customSpot: customSpot
+                for: selection, summary: summary, hasPhoto: hasBackground, infoLine: infoLine, customSpot: customSpot,
+                showsSpotDetail: showsSpotDetail
             ) else {
                 model = nil
                 rendered = nil
@@ -264,7 +280,7 @@ struct ShareCardSheet: View {
                 backdrop: hasBackground ? nil : backdropKey.flatMap(snapshotStore.backdrop(for:)),
                 boxStyle: boxStyle, arrangement: arrangement, polygonStyle: polygonStyle, stacking: stacking, position: position,
                 locationShape: locationShape,
-                typeface: typeface, border: border
+                typeface: typeface
             )
             self.model = model
             // 動画はシェアするときに書き出すので、ここでは画像にしない(プレビューは`ShareCardInteractivePreview`が描く)。
@@ -386,6 +402,8 @@ struct ShareCardSheet: View {
                             if choice.spot == .custom {
                                 ShareCardCustomSpotFields(name: $customSpotName, detail: $customSpotDetail)
                             }
+                            // オフならスポット名だけ(行うこと・説明を載せない、1.8.0 (19))。カスタムでも同じ。
+                            ShareCardSmallToggle(title: "説明を表示", isOn: $showsSpotDetail)
                         }
                     }
                 }
@@ -449,16 +467,17 @@ struct ShareCardSheet: View {
         let boxStyle: ShareCardBoxStyle
         let arrangement: ShareCardArrangement
         let typeface: ShareCardTypeface
-        let border: ShareCardBorder
         let polygonStyle: ShareCardPolygonStyle
         let stacking: ShareCardStacking
         /// 指で動かしている間はnil(離したときに描き直す)。
         let position: ShareCardPosition?
         let shapePlace: ShareCardShapeMode
         let hasLocationShape: Bool
+        let showsMunicipalityLines: Bool
         let infoLine: ShareCardInfoLine
         /// スポットの「カスタム」の文字。書き換えたら描き直す(位置は戻さない、`PositionScope`には入れない)。
         let customSpot: ShareCardCustomSpot
+        let showsSpotDetail: Bool
         /// 初訪問・全国の都道府県のカードに載せる数。記録が増えたら描き直す。
         let visitedCount: Int
         let visitedPrefectureCount: Int

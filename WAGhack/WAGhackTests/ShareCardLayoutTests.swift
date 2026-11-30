@@ -23,8 +23,9 @@ struct ShareCardLayoutTests {
         #expect(ShareCardPosition.initial(for: .lineMap).placement == .bottom)
         #expect(Set([
             ShareCardArrangement.storageKey, ShareCardBoxStyle.storageKey, ShareCardShapeMode.storageKey, ShareCardPolygonStyle.storageKey,
-            ShareCardTypeface.storageKey, ShareCardBorder.storageKey, ShareCardStacking.storageKey,
-        ]).count == 7)
+            ShareCardTypeface.storageKey, ShareCardStacking.storageKey, ShareCardShapeMode.showsMunicipalityLinesStorageKey,
+            ShareCardSpotChoice.showsDetailStorageKey,
+        ]).count == 8)
         #expect(ShareCardModel(subject: .trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: []), size: .story).position == .initial)
     }
 
@@ -85,23 +86,31 @@ struct ShareCardLayoutTests {
         #expect(ShareCardBoxStyle.storageKey != ShareCardShapeMode.storageKey)
     }
 
-    /// 1.8.0 (13): 書体と枠線。初めはゴシック・枠線あり((12)までの見た目)。写真が無いカードはいつもその見た目で描く。
-    @Test func 書体と枠線の初めの値と写真が無いときの見た目() {
+    /// 1.8.0 (13): 書体。初めはゴシック((12)までの見た目)。写真が無いカードはいつもゴシックで描く。
+    /// 枠線は(19)で選択肢を消し、写真・動画を敷いたカードはいつも「なし」、写真が無いカードは(6)の見た目のまま「あり」。
+    @Test func 書体の初めの値と枠線は写真を敷けばいつもなし() {
         #expect(ShareCardTypeface.defaultTypeface == .gothic)
         #expect(ShareCardTypeface.allCases.map(\.rawValue) == ["gothic", "mincho"])
         #expect(ShareCardTypeface.allCases.map(\.title) == ["ゴシック", "明朝"])
-        #expect(ShareCardBorder.defaultBorder == .shown)
-        #expect(ShareCardBorder.allCases.map(\.rawValue) == ["shown", "hidden"])
-        #expect(ShareCardBorder.allCases.map(\.title) == ["あり", "なし"])
         #expect((0.8...0.85).contains(ShareCardTypeface.condensedWidthRatio))
 
         let card = ShareCardSubject.trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: [])
-        var model = ShareCardModel(subject: card, size: .story, typeface: .mincho, border: .hidden)
+        var model = ShareCardModel(subject: card, size: .story, typeface: .mincho)
         #expect(model.effectiveTypeface == .gothic)
         #expect(model.effectiveBorder == .shown)
         model.photo = UIImage()
         #expect(model.effectiveTypeface == .mincho)
         #expect(model.effectiveBorder == .hidden)
+        // (18)までに「あり」を保存していても読まない。
+        UserDefaults.standard.set("shown", forKey: "shareCardBorder")
+        defer { UserDefaults.standard.removeObject(forKey: "shareCardBorder") }
+        #expect(ShareCardModel(subject: card, size: .story, isVideoSticker: true).effectiveBorder == .hidden)
+    }
+
+    /// 1.8.0 (19): 「県の中の位置」の市区町村の線は初めはオフ。スポットの「説明を表示」は初めはオン(シェア画面の`@AppStorage`の初めの値)。
+    @Test func 市区町村の線のキーと説明を表示のキー() {
+        #expect(ShareCardShapeMode.showsMunicipalityLinesStorageKey == "shareCardShowsMunicipalityLines")
+        #expect(ShareCardSpotChoice.showsDetailStorageKey == "shareCardShowsSpotDetail")
     }
 
     @Test func 写真が無いときは箱をアプリの色で描く() {
@@ -491,7 +500,7 @@ struct ShareCardLayoutTests {
     }
 
     private func trivia(_ topic: TriviaShareCardContent.Topic) -> TriviaShareCardContent {
-        TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: topic)
+        TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: topic)
     }
 
     private func selection(

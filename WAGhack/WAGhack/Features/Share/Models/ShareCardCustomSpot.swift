@@ -12,6 +12,10 @@ nonisolated enum ShareCardSpotChoice: Hashable {
 
     /// 開いたときに選んでおく、マスタの最初のスポット。
     static let first: ShareCardSpotChoice = .listed(index: 0)
+
+    /// 「説明を表示」(1.8.0 (19))を覚えておくキー。初めはオン。オフならカードにスポット名だけを載せる(マスタのスポットもカスタムも)。
+    /// 値はUserDefaultsに残るので、キーは変えないこと。
+    static let showsDetailStorageKey = "shareCardShowsSpotDetail"
 }
 
 /// 「カスタム」で自分で書くスポット名と説明(1.8.0 (18))。どちらも30文字まで。

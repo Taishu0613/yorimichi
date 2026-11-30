@@ -18,6 +18,7 @@ import SwiftUI
 /// 動画(1.8.0 (14))は、動画を音を消してくり返し流し(`ShareVideoPlayback`)、その上に透明なステッカーのカードを重ねる。
 /// ステッカーは書き出しと同じく、動画の画面に縦横比を保って真ん中に収める(`ShareVideoExporter.stickerFrame`)。
 /// ピンチはまとまり全体の大きさ(`ShareCardPosition.contentScale`)を変える。
+/// 左上の小さなボタンで再生・一時停止を切り替える(1.8.0 (19))。
 struct ShareCardInteractivePreview: View {
     /// 最後に組んだカード。位置だけはこの画面の`position`に差し替えて描く。
     let model: ShareCardModel?
@@ -30,6 +31,8 @@ struct ShareCardInteractivePreview: View {
     var initialPosition: ShareCardPosition = .initial
     /// 動画のステッカーのとき、下に流す動画と、その大きさ(縦横比を決める)。
     var video: (player: AVPlayer, displaySize: CGSize)? = nil
+    /// 動画を一時停止にしているか(プレビューの左上のボタンで切り替える、1.8.0 (19))。動画が無ければ使わない。
+    var isVideoPaused: Binding<Bool>? = nil
 
     /// 箱とポリゴンの枠(カードのpt、ずらした後)。触った方を決めるのと、離したときの吸い付きに使う。
     @State private var textFrame: CGRect?
@@ -111,8 +114,13 @@ struct ShareCardInteractivePreview: View {
             .accessibilityElement()
             .accessibilityLabel(model.isVideoSticker ? "シェアする動画のプレビュー" : "シェアする画像のプレビュー")
             .accessibilityHint("タップした所に箱を寄せます")
-            // まとめた読み上げ(`accessibilityElement`)の外に置き、↺はボタンとして読み上げる。
+            // まとめた読み上げ(`accessibilityElement`)の外に置き、↺・再生/一時停止はボタンとして読み上げる。
             .overlay(alignment: .topTrailing) { resetButton }
+            .overlay(alignment: .topLeading) {
+                if video != nil, let isVideoPaused {
+                    playPauseButton(isPaused: isVideoPaused)
+                }
+            }
         }
         .aspectRatio(aspectRatio, contentMode: .fit)
         .frame(maxHeight: 440)
@@ -138,6 +146,25 @@ struct ShareCardInteractivePreview: View {
             .accessibilityLabel("位置を元に戻す")
             .transition(.opacity)
         }
+    }
+
+    /// 動画の再生・一時停止を切り替える小さなボタン(1.8.0 (19)、書き出す動画には入らない)。↺と反対の左上に、同じ見た目で置く。
+    /// プレビューのタップは箱を寄せる操作なので、再生・一時停止はこのボタンだけで切り替える。
+    private func playPauseButton(isPaused: Binding<Bool>) -> some View {
+        Button {
+            isPaused.wrappedValue.toggle()
+        } label: {
+            Image(systemName: isPaused.wrappedValue ? "play.fill" : "pause.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Pop.ink)
+                .frame(width: 30, height: 30)
+                .background(.regularMaterial, in: Circle())
+                .overlay(Circle().stroke(Pop.border, lineWidth: 1))
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .padding(8)
+        .accessibilityLabel(isPaused.wrappedValue ? "動画を再生" : "動画を一時停止")
     }
 
     /// 真ん中の線に合ったときの細いガイド線(書き出す画像には入らない)。

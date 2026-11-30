@@ -64,9 +64,15 @@ final class ShareVideoExportController {
 }
 
 /// シェア画面のプレビューで、選んだ動画(使う30秒)を音を消してくり返し流す(1.8.0 (14))。
+///
+/// 1.8.0 (19)から、プレビューの角のボタンで一時停止・再生を切り替えられる(`isPausedByUser`)。
+/// アプリを切り替えるとiOSが再生を止めるので、アプリに戻ったら(`scenePhase`が`active`)、一時停止にしていなければ流し直す
+/// (`handleScenePhase(_:)`。(18)までは戻っても止まったままだった)。
 @Observable
 final class ShareVideoPlayback {
     let player = AVQueuePlayer()
+    /// ユーザーがプレビューのボタンで一時停止にしたか。別の動画を選んだら戻す(新しい動画は流して見せる)。
+    private(set) var isPausedByUser = false
     private var looper: AVPlayerLooper?
     private var current: (url: URL, range: CMTimeRange?)?
 
@@ -75,18 +81,42 @@ final class ShareVideoPlayback {
         player.isMuted = true
     }
 
-    /// 動画か使う範囲が変わったときだけ流し直す。
+    /// 動画か使う範囲が変わったときだけ流し直す。使う範囲だけを変えたときは、一時停止にしていればその始まりで止めておく。
     func play(_ clip: ShareVideoClip?) {
         guard let clip else {
             stop()
             return
         }
         if let current, current.url == clip.url, current.range == clip.timeRange { return }
+        if current?.url != clip.url { isPausedByUser = false }
         current = (clip.url, clip.timeRange)
         player.removeAllItems()
         let item = AVPlayerItem(url: clip.url)
         looper = AVPlayerLooper(player: player, templateItem: item, timeRange: clip.timeRange ?? .invalid)
+        if !isPausedByUser { player.play() }
+    }
+
+    /// プレビューのボタンで一時停止・再生を切り替える。
+    func setPaused(_ isPaused: Bool) {
+        isPausedByUser = isPaused
+        guard current != nil else { return }
+        if isPaused {
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
+
+    /// アプリに戻ったとき、一時停止にしていなければ流し直す。
+    func handleScenePhase(_ phase: ScenePhase) {
+        guard Self.shouldResume(after: phase, hasVideo: current != nil, isPausedByUser: isPausedByUser) else { return }
         player.play()
+    }
+
+    /// アプリの状態が変わったときに流し直すか。戻ってきた(`active`)ときだけ、動画があって一時停止にしていなければ流す。
+    /// `inactive`(通知センターを下ろした等)・`background`ではiOSが止めるのに任せ、ここでは何もしない。
+    static func shouldResume(after phase: ScenePhase, hasVideo: Bool, isPausedByUser: Bool) -> Bool {
+        phase == .active && hasVideo && !isPausedByUser
     }
 
     func stop() {
@@ -94,6 +124,7 @@ final class ShareVideoPlayback {
         player.removeAllItems()
         looper = nil
         current = nil
+        isPausedByUser = false
     }
 }
 

@@ -3,7 +3,7 @@ import Foundation
 /// 豆知識のシェア用カードに載せるもの。市区町村の形と名前に、「みどころ」「怪奇・都市伝説」「スポット」の
 /// どれか1つを添える(「この街でできること」は1.8.0 (13)でシェア画面では「スポット」と呼ぶことにした)。「行った自慢」ではなく話のネタとして、旅をしていない人にも届くカードにする。
 ///
-/// 訪問済みかどうかは「訪問済み / まだ行ってない」の印だけで示し、訪問日時や場所は載せない。
+/// 訪問日時や場所は載せない。1.8.0 (18)までの「訪問済み / まだ行ってない」の印も、(19)でやめた(県名だけを残す)。
 struct TriviaShareCardContent: Equatable {
     enum Topic: Hashable {
         /// みどころ(マスタの「豆知識(有名なもの)」)。
@@ -13,11 +13,16 @@ struct TriviaShareCardContent: Equatable {
         /// スポット(みどころのマスタの1件)。箱の見出しはスポット名そのもの、本文は行うことと説明(1.8.0 (13))。
         /// `action`・`detail`はマスタに無ければnil。
         case spot(name: String, action: String?, detail: String?)
+
+        /// スポットの行うこと・説明を外した話題(「説明を表示」がオフのとき、1.8.0 (19))。スポット名だけが残る。スポット以外はそのまま。
+        var withoutSpotDetail: Topic {
+            guard case .spot(let name, _, _) = self else { return self }
+            return .spot(name: name, action: nil, detail: nil)
+        }
     }
 
     let municipalityName: String
     let prefectureName: String
-    let isVisited: Bool
     let topic: Topic
 
     /// 箱の見出し。スポットは「この街でできること」ではなく、スポット名そのもの(1.8.0 (13))。

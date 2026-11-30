@@ -709,3 +709,13 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 - **スポットのカスタム**（`ShareCardSpotChoice`・`ShareCardCustomSpot`）: テキスト内容「スポット」の「スポット」メニューの最後に「カスタム」。選ぶと「スポット名」「説明」の入力欄（`ShareCardCustomSpotFields`）。どちらも30文字まで（見た目の1字で数える）、入力欄の右に残りの文字数、31文字目からは入らない（貼り付けも30文字で切る）。空のときは例を薄く出す（「例：大須の古着屋めぐり」「例：レトロな古着を探して1日歩き回った」）。カードの見出しはスポット名、本文は説明。スポット名が空なら見出し（とアイコン）を出さない（縦書き・線の地図では市区町村名を大きく載せる）。最後に書いたものを覚える（`@AppStorage("shareCardCustomSpotName")`・`("shareCardCustomSpotDetail")`、街ごとには分けない）。カスタムがあるので、マスタのスポットが1件でもメニューを出す。
 - テスト: `ShareCardLayoutTests`（県のカードは県の地図だけ・県全体を外形で塗り名前は県名だけ）、`ShareCardEditorialTests`（県のカードの名前）、`ShareCardKindsTests`（カスタムの30文字・残りの数、書いた名前と説明、空なら見出しを出さない）。
 - 見本: `ShareCardSampleRenderer`が愛知県（標準・縦書き）・東京都（標準・線の地図）の県のカード、名古屋市のカスタムのスポット、カスタムの入力欄が見えるシェア画面全体を書き出す。
+
+### 動画の再生・一時停止、市区町村の線、訪問済みの印と枠線をやめる（1.8.0 (19)）
+
+- **動画のプレビューの再生・一時停止**（`ShareVideoPlayback`）: プレビューの左上（↺の反対）に小さな再生／一時停止のボタン。プレビューのタップは今までどおり箱を寄せる操作なので、切り替えはボタンだけ。アプリを切り替えるとiOSが再生を止めるので、戻ったとき（`scenePhase`が`active`、`handleScenePhase(_:)`・`shouldResume(after:hasVideo:isPausedByUser:)`）、一時停止にしていなければ流し直す。別の動画を選んだら再生に戻す。ループ・音なしは今までどおり。
+- **県の中の位置の「市区町村の線」**（`@AppStorage("shareCardShowsMunicipalityLines")`、初期値オフ）: 「ポリゴン内容」が県の中の位置のとき、その下に小さなトグル（写真・動画を敷いたときだけ。線が出るのは写真の上の線画だけのため）。オフなら県の外形と、その街の塗りとピンだけ（`ShareCardShape.drawsOuterOutlineOnly`、`ShareMunicipalityTarget.locationShape(for:showsMunicipalityLines:in:)`）。`SilhouetteMapView.Style.outerLineArt`は、外形をすべての区画から、塗りを塗る区画から作るようにした（都道府県だけ・県のカードはすべてを塗るので見た目は(18)と同じ）。大きく・縦書き・線の地図の線の地図のどれも同じ。政令市のまとめ方は(17)のまま。
+- **「訪問済み」の印をやめた**: みどころ・都市伝説・スポットのカードの「県名 · 訪問済み／まだ行ってない」を県名だけに（箱のカード・縦書き・線の地図とも）。`TriviaShareCardContent.isVisited`は消した（どの種類を出せるかは`MunicipalityShareSubject.isVisited`のまま）。
+- **スポットの「説明を表示」**（`@AppStorage("shareCardShowsSpotDetail")`、初期値オン）: テキスト内容「スポット」のとき、スポットのメニュー（カスタムなら入力欄）の下にトグル。オフならスポット名だけを載せ、行うこと・説明を載せない（`TriviaShareCardContent.Topic.withoutSpotDetail`、カスタムも同じ）。
+- **枠線の選択肢を消した**: 写真・動画を敷いたカードは箱もアプリ名もいつも枠線なし（`ShareCardModel.effectiveBorder`）。(18)までに保存した「あり」（`shareCardBorder`）は読まない。写真が無いカードは(6)の見た目のまま。
+- テスト: `ShareVideoExporterTests`（戻ったときに流し直す条件）、`ShareCardKindsTests`（説明を表示のオフ）、`ShareCardLayoutTests`（枠線はいつもなし・保存した「あり」を読まない、キー）、`ShareCardEditorialTests`（訪問済みの印が無い）。
+- 見本: `ShareCardSampleRenderer`が岩倉市の県の中の位置（線なし・線あり）、名古屋市のみどころ、名古屋城のスポット（説明あり・なし）、シェア画面全体を書き出す。

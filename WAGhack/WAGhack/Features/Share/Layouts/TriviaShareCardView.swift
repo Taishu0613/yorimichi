@@ -102,7 +102,7 @@ struct TriviaShareCardView: View {
         }
     }
 
-    /// 小さい箱: 話題の見出しと名前・都道府県・訪問の印を1行にし、本文は全文のまま、余白と行間を詰める。
+    /// 小さい箱: 話題の見出しと名前・都道府県を1行にし、本文は全文のまま、余白と行間を詰める。
     private func compactTopicCard(textScale: CGFloat) -> some View {
         let baseFontSize: CGFloat = isStory ? 12.5 : 10
         let headingSize: CGFloat = isStory ? 14 : 12
@@ -125,7 +125,7 @@ struct TriviaShareCardView: View {
         )
     }
 
-    /// 小さい箱の見出しの1行(話題・名前・都道府県と訪問の印)。
+    /// 小さい箱の見出しの1行(話題・名前・都道府県)。
     private func compactHeading(headingSize: CGFloat, textColor: Color) -> some View {
         HStack(alignment: .center, spacing: 6) {
             // カスタムのスポット名が空なら見出しとアイコンを出さない(1.8.0 (18))。
@@ -144,7 +144,7 @@ struct TriviaShareCardView: View {
                 .tracking(typeface.headingTracking(size: headingSize))
                 .foregroundStyle(textColor)
             Spacer(minLength: 4)
-            Text(prefectureAndVisitText)
+            Text(content.prefectureName)
                 .font(typeface.label(size: headingSize * 0.68, weight: .heavy))
                 .foregroundStyle(boxStyle.secondary(isLegend ? Pop.onNight.opacity(0.7) : Pop.muted))
         }
@@ -152,16 +152,9 @@ struct TriviaShareCardView: View {
         .minimumScaleFactor(0.7)
     }
 
-    /// 都道府県と訪問の印。標準の箱は名前のすぐ上の行、小さい箱は名前の右に小さな字で書く
-    /// (1.8.0 (13)で札をやめ、目立たない字にした)。
-    private var prefectureAndVisitText: String {
-        let visit = content.isVisited ? "訪問済み" : "まだ行ってない"
-        return content.prefectureName.isEmpty ? visit : "\(content.prefectureName) · \(visit)"
-    }
-
     // MARK: - 部品
 
-    /// 写真の上に置く、都道府県・訪問の印と名前のパネル。名前の長さに合わせて幅を決め、写真をなるべく隠さない。
+    /// 写真の上に置く、都道府県と名前のパネル。名前の長さに合わせて幅を決め、写真をなるべく隠さない。
     private func namePanel(nameSize: CGFloat, padding: CGFloat) -> some View {
         nameRow(nameSize: nameSize, style: boxStyle, marker: boxStyle.marker(), foreground: boxStyle.primary())
             .padding(padding)
@@ -169,7 +162,7 @@ struct TriviaShareCardView: View {
         .shareCardBox(boxStyle, fill: Color.white.opacity(0.9), shadow: Pop.theme.opacity(0.35), shadowOffset: 3)
     }
 
-    /// 名前と、そのすぐ上の行の都道府県・訪問の印。形を添えるとき(「文章の横」の`ShareCardModel.besideShape`は中くらい、
+    /// 名前と、そのすぐ上の行の都道府県。形を添えるとき(「文章の横」の`ShareCardModel.besideShape`は中くらい、
     /// 位置の`boxShape`は小さく)は名前の左に置く。
     private func nameRow(nameSize: CGFloat, style: ShareCardBoxStyle, marker: Color, foreground: Color) -> some View {
         HStack(alignment: .center, spacing: 10) {
@@ -179,7 +172,10 @@ struct TriviaShareCardView: View {
                 ShareCardBoxShape(shape: shape, boxStyle: style, side: nameSize * 1.5)
             }
             VStack(alignment: .leading, spacing: 0) {
-                ShareCardSubheading(text: prefectureAndVisitText, size: max(11, nameSize * 0.45), color: foreground)
+                // 名前のすぐ上の行に県名だけ(1.8.0 (19)で「· 訪問済み」をやめた)。
+                if !content.prefectureName.isEmpty {
+                    ShareCardSubheading(text: content.prefectureName, size: max(11, nameSize * 0.45), color: foreground)
+                }
                 ShareCardHeading(content.municipalityName, size: nameSize, marker: marker, foreground: foreground)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)

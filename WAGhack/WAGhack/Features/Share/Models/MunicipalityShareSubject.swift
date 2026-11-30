@@ -99,7 +99,15 @@ struct MunicipalityShareSubject: Hashable {
 
     /// 豆知識のカードの話題。初訪問は豆知識のカードではないのでnil。
     /// スポットの「カスタム」(1.8.0 (18))は`customSpot`(自分で書いたスポット名と説明)を載せる。
+    /// `showsSpotDetail`がfalse(「説明を表示」がオフ、1.8.0 (19))なら、スポットはスポット名だけにする(カスタムも同じ)。
     func topic(
+        for kind: MunicipalityShareKind, spot: ShareCardSpotChoice, customSpot: ShareCardCustomSpot, showsSpotDetail: Bool = true
+    ) -> TriviaShareCardContent.Topic? {
+        guard let topic = fullTopic(for: kind, spot: spot, customSpot: customSpot) else { return nil }
+        return showsSpotDetail ? topic : topic.withoutSpotDetail
+    }
+
+    private func fullTopic(
         for kind: MunicipalityShareKind, spot: ShareCardSpotChoice, customSpot: ShareCardCustomSpot
     ) -> TriviaShareCardContent.Topic? {
         switch kind {

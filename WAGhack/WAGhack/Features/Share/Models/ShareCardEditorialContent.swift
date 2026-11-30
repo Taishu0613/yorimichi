@@ -9,7 +9,7 @@ struct ShareCardEditorialContent: Equatable {
     let name: String
     /// 名前に添える小さな行。ふだんは県名、スポットは「県名 市区町村名」、地図のカードは何を数えたか。
     let subtitle: String
-    /// 小さく横書きで並べる数字・日付・訪問の印。
+    /// 小さく横書きで並べる数字・日付。豆知識(みどころ・都市伝説・スポット)は空(1.8.0 (19)で「訪問済み」の印をやめた)。
     let infoItems: [String]
     /// 本文(みどころ・都市伝説・スポット)。無い種類はnil。
     let body: Body?
@@ -61,11 +61,11 @@ extension ShareCardSubject {
     }
 
     private static func triviaContent(_ content: TriviaShareCardContent) -> ShareCardEditorialContent {
-        let visit = content.isVisited ? "訪問済み" : "まだ行ってない"
+        // 訪問の印は載せない(1.8.0 (19)。「訪問済みというラベルはない方が良い」との声から)。名前の小さな行の県名だけを残す。
         switch content.topic {
         case .highlights(let text), .legend(let text):
             return ShareCardEditorialContent(
-                name: content.municipalityName, subtitle: content.prefectureName, infoItems: [visit],
+                name: content.municipalityName, subtitle: content.prefectureName, infoItems: [],
                 body: .init(heading: content.title, lead: nil, text: text, isLegend: content.isLegend)
             )
         case .spot(let name, let action, let detail):
@@ -73,12 +73,12 @@ extension ShareCardSubject {
             // カスタムのスポット名が空なら(1.8.0 (18))、名前の所が空にならないよう、ほかの豆知識と同じく市区町村名を大きく載せる。
             guard !name.isEmpty else {
                 return ShareCardEditorialContent(
-                    name: content.municipalityName, subtitle: content.prefectureName, infoItems: [visit], body: body
+                    name: content.municipalityName, subtitle: content.prefectureName, infoItems: [], body: body
                 )
             }
             // スポットの名前はスポット名なので、どこの街かを小さな行に書く。
             let place = [content.prefectureName, content.municipalityName].filter { !$0.isEmpty }.joined(separator: " ")
-            return ShareCardEditorialContent(name: name, subtitle: place, infoItems: [visit], body: body)
+            return ShareCardEditorialContent(name: name, subtitle: place, infoItems: [], body: body)
         }
     }
 }

@@ -8,7 +8,7 @@ import UIKit
 struct ShareCardEditorialTests {
     @Test func 縦書きと線の地図は写真か動画を敷いたときだけで箱の見た目と枠線を使わない() {
         let card = ShareCardSubject.trivia(trivia(.highlights("城がある。")), map: nil, highlightedCodes: [])
-        var model = ShareCardModel(subject: card, size: .story, boxStyle: .blackLine, arrangement: .vertical, border: .shown)
+        var model = ShareCardModel(subject: card, size: .story, boxStyle: .blackLine, arrangement: .vertical)
         #expect(!model.usesEditorialLayout)
         #expect(model.effectiveBoxStyle == .app)
         model.photo = UIImage()
@@ -84,7 +84,8 @@ struct ShareCardEditorialTests {
         let content = ShareCardSubject.trivia(trivia(topic), map: nil, highlightedCodes: []).editorialContent()
         #expect(content.name == "名古屋城")
         #expect(content.subtitle == "愛知県 名古屋市")
-        #expect(content.infoItems == ["訪問済み"])
+        // 1.8.0 (19)で「訪問済み」の印をやめた。
+        #expect(content.infoItems.isEmpty)
         #expect(content.body == .init(heading: nil, lead: "本丸御殿の障壁画を見る", text: "金鯱の天守と復元御殿の城。", isLegend: false))
     }
 
@@ -93,6 +94,7 @@ struct ShareCardEditorialTests {
         let highlights = ShareCardSubject.trivia(trivia(.highlights(long)), map: nil, highlightedCodes: []).editorialContent()
         #expect(highlights.name == "名古屋市")
         #expect(highlights.body?.heading == "みどころ")
+        #expect(highlights.infoItems.isEmpty)
         // 本文は省略しない。
         #expect(highlights.body?.text == long)
         let legend = ShareCardSubject.trivia(trivia(.legend("金鯱が盗まれた。")), map: nil, highlightedCodes: []).editorialContent()
@@ -142,7 +144,7 @@ struct ShareCardEditorialTests {
     }
 
     private func trivia(_ topic: TriviaShareCardContent.Topic) -> TriviaShareCardContent {
-        TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: topic)
+        TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: topic)
     }
 
     private func makeSummary(visitedCodes: Set<String>) -> ExplorationSummary {

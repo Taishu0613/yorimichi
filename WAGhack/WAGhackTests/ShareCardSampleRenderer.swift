@@ -6,9 +6,8 @@ import SwiftUI
 import UIKit
 @testable import WAGhack
 
-/// 1.8.0 (18)の見本。旅の写真で「都道府県だけ」を選んだ県のカード(日本地図を出さず、その県の外形だけ。名前は県名だけ)を
-/// 愛知県・東京都で、標準・縦書き・線の地図に分けて書き出す。ほかに、名古屋市のスポットの「カスタム」(自分で書いたスポット名と説明)と、
-/// カスタムの入力欄が見えるシェア画面全体。ふだんのテストでは動かさない。
+/// 1.8.0 (19)の見本。岩倉市の「県の中の位置」(市区町村の線なし(初期値)/あり)、名古屋市のみどころ(「訪問済み」が無いこと)、
+/// 名古屋城のスポット(説明あり/なし)と、「市区町村の線」「説明を表示」が見えるシェア画面全体。ふだんのテストでは動かさない。
 ///
 /// `TEST_RUNNER_SHARE_CARD_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/ShareCardSampleRenderer ...`
 /// 写真はアプリと同じくWikipediaの名所の写真(`WikipediaImageService.spotPhoto`)を使う。取れなければ`SHARE_CARD_SAMPLE_PHOTO`、
@@ -18,88 +17,75 @@ struct ShareCardSampleRenderer {
     private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
-    func 県のカードとカスタムのスポットの見本を書き出す() async throws {
+    func 県の中の位置と訪問済みの無い豆知識とスポットの説明の見本を書き出す() async throws {
         let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let nagoyaPhoto = await Self.samplePhoto(spotName: "名古屋城", municipalityName: "名古屋市")
-        let tokyoPhoto = await Self.samplePhoto(spotName: "東京タワー", municipalityName: "港区")
 
         let store = SilhouetteMapStore()
         let repository = BoundaryRepository.bundled()
         let manifest = try await repository.loadManifest()
-
-        // 架空の旅(12都道府県、愛知県は市区町村の約半分)。県のカードの数(全国の都道府県)はここから取る。
-        let all = try await repository.boundaries(
+        let aichiBoundaries = try await repository.boundaries(
             in: manifest.files(in: .municipalities, lod: 0, intersecting: GeoBoundingBox(minLongitude: -180, minLatitude: -90, maxLongitude: 180, maxLatitude: 90)),
             pieceFilter: BoundaryPieceFilter(visibleWidthMeters: 700_000)
+        ).filter { $0.prefectureCode == "23" }
+        let codes = aichiBoundaries.map(\.code)
+
+        // 岩倉市の初訪問のカード(写真、標準、ポリゴン「大きく」、県の中の位置)。市区町村の線は初期値のオフと、オンの2枚。
+        let iwakura = ShareMunicipalityTarget(code: "23228", name: "岩倉市", prefectureName: "愛知県")
+        await iwakura.loadMap(in: store)
+        await iwakura.loadLocationMap(in: store)
+        let iwakuraMap = try #require(iwakura.map(in: store))
+        let firstVisitDate = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 12))
+        let iwakuraCard = ShareCardSubject.firstVisit(
+            FirstVisitShareCardContent(
+                municipalityName: "岩倉市", prefectureName: "愛知県", progress: ExplorationCount(visited: 124, total: 1_918),
+                firstVisitDate: firstVisitDate, prefectureProgress: ExplorationCount(visited: 27, total: 54), infoLine: .defaultLine
+            ),
+            map: iwakuraMap, highlightedCodes: iwakura.highlightedCodes(in: iwakuraMap)
         )
-        let prefectureNames = ["23": "愛知県", "13": "東京都"]
-        let entries = all.map {
-            ExplorationMunicipality(
-                // 見本に出すのは愛知県・東京都だけなので、県名はそこだけ入れる(ほかはコードのまま)。
-                code: $0.code, name: $0.name, prefectureCode: $0.prefectureCode,
-                prefectureName: prefectureNames[$0.prefectureCode] ?? $0.prefectureCode, isPrefecture: false
-            )
-        }
-        let codes = entries.map(\.code)
-        var visited: Set<String> = []
-        for prefix in ["01", "04", "13", "14", "17", "22", "26", "27", "37", "40", "47"] {
-            visited.formUnion(codes.filter { $0.hasPrefix(prefix) }.prefix(4))
-        }
-        let aichiCodes = codes.filter { $0.hasPrefix("23") }.sorted()
-        visited.formUnion(aichiCodes.enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element))
-        let summary = ExplorationProgressCalculator().summarize(municipalities: entries, visitedCodes: visited)
-
-        // 県のカード(シェア画面が作るのと同じく、県の地図の区画をすべて塗る)。
-        func arrivalCard(_ code: String) async throws -> ShareCardSubject {
-            await store.loadSharePrefectureMapIfNeeded(code: code)
-            let map = try #require(store.sharePrefectureMaps[code])
-            let prefecture = try #require(summary.prefectures.first { $0.code == code })
-            let content = RegionShareCardContent(arrival: prefecture, summary: summary, areaCodes: Set(map.areas.map(\.code)), date: .now)
-            return .region(content, map: map)
-        }
-        func model(_ subject: ShareCardSubject, photo: UIImage, arrangement: ShareCardArrangement) -> ShareCardModel {
+        func large(_ subject: ShareCardSubject, _ shape: ShareCardShape?) -> ShareCardModel {
             ShareCardModel(
-                subject: subject, size: .story, photo: photo, boxStyle: .whiteLine, arrangement: arrangement, polygonStyle: .large,
-                position: .initial(for: arrangement)
+                subject: subject, size: .story, photo: nagoyaPhoto, boxStyle: .whiteLine, arrangement: .standard, polygonStyle: .large,
+                position: .initial(for: .standard), locationShape: shape
             )
         }
-        let aichiCard = try await arrivalCard("23")
-        let tokyoCard = try await arrivalCard("13")
-        try write(model(aichiCard, photo: nagoyaPhoto, arrangement: .standard), name: "aichi-prefectureOnly-standard", in: directory)
-        try write(model(aichiCard, photo: nagoyaPhoto, arrangement: .vertical), name: "aichi-prefectureOnly-vertical", in: directory)
-        try write(model(tokyoCard, photo: tokyoPhoto, arrangement: .standard), name: "tokyo-prefectureOnly-standard", in: directory)
-        try write(model(tokyoCard, photo: tokyoPhoto, arrangement: .lineMap), name: "tokyo-prefectureOnly-lineMap", in: directory)
+        let iwakuraNoLines = try #require(iwakura.locationShape(for: .location, in: store))
+        #expect(iwakuraNoLines.drawsOuterOutlineOnly && iwakuraNoLines.pin != nil)
+        try write(large(iwakuraCard, iwakuraNoLines), name: "iwakura-location-noLines", in: directory)
+        try write(large(iwakuraCard, iwakura.locationShape(for: .location, showsMunicipalityLines: true, in: store)), name: "iwakura-location-lines", in: directory)
 
-        // 名古屋市のスポットの「カスタム」(県の中の位置、標準)。
+        // 名古屋市のみどころ(県名だけで「訪問済み」が無い)と、名古屋城のスポット(説明あり・なし)。
         let wards = codes.filter { $0.hasPrefix("231") && $0 != "23100" }
         let nagoya = ShareMunicipalityTarget(code: "23100", name: "名古屋市", prefectureName: "愛知県", wardCodes: Set(wards))
         await nagoya.loadMap(in: store)
-        await nagoya.loadLocationMap(in: store)
         let nagoyaMap = try #require(nagoya.map(in: store))
+        let nagoyaShape = nagoya.locationShape(for: .location, in: store)
         let townSubject = MunicipalityShareSubject(
             target: nagoya, isVisited: true, highlightsText: Self.highlights, legendText: "",
             spots: YorimichiSpot.spots(fromJSON: Self.nagoyaSpotsJSON)
         )
-        let customSpot = ShareCardCustomSpot(name: "大須の古着屋めぐり", detail: "レトロな古着を探して1日歩き回った")
-        let topic = try #require(townSubject.topic(for: .spots, spot: .custom, customSpot: customSpot))
-        let custom = ShareCardSubject.trivia(
-            TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", isVisited: true, topic: topic),
-            map: nagoyaMap, highlightedCodes: nagoya.highlightedCodes(in: nagoyaMap)
-        )
-        var customModel = model(custom, photo: nagoyaPhoto, arrangement: .standard)
-        customModel.locationShape = nagoya.locationShape(for: .location, in: store)
-        try write(customModel, name: "nagoya-customSpot-standard", in: directory)
+        let blank = ShareCardCustomSpot(name: "", detail: "")
+        func trivia(_ kind: MunicipalityShareKind, showsSpotDetail: Bool = true) throws -> ShareCardSubject {
+            let topic = try #require(townSubject.topic(for: kind, spot: .first, customSpot: blank, showsSpotDetail: showsSpotDetail))
+            return .trivia(
+                TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: topic),
+                map: nagoyaMap, highlightedCodes: nagoya.highlightedCodes(in: nagoyaMap)
+            )
+        }
+        try write(large(trivia(.highlights), nagoyaShape), name: "nagoya-highlights", in: directory)
+        try write(large(trivia(.spots), nagoyaShape), name: "nagoyajo-spot-detail", in: directory)
+        try write(large(trivia(.spots, showsSpotDetail: false), nagoyaShape), name: "nagoyajo-spot-nameOnly", in: directory)
 
-        // シェア画面はレイアウト「標準」・ポリゴン内容「県の中の位置」・テキスト内容「スポット」の「カスタム」で撮る
-        // (最後に選んだもの・書いたものを覚えておくので、その値を入れておく)。
-        let defaults: [String: String] = [
+        // シェア画面はレイアウト「標準」・ポリゴン内容「県の中の位置」・テキスト内容「スポット」(名古屋城)で撮る
+        // (最後に選んだものを覚えておくので、その値を入れておく)。
+        let defaults: [String: Any] = [
             ShareCardArrangement.storageKey: ShareCardArrangement.standard.rawValue,
             ShareCardShapeMode.storageKey: ShareCardShapeMode.location.rawValue,
             ShareCardPolygonStyle.storageKey: ShareCardPolygonStyle.large.rawValue,
             ShareCardStacking.storageKey: ShareCardStacking.stacked.rawValue,
-            ShareCardCustomSpot.nameStorageKey: customSpot.name,
-            ShareCardCustomSpot.detailStorageKey: customSpot.detail,
+            ShareCardShapeMode.showsMunicipalityLinesStorageKey: false,
+            ShareCardSpotChoice.showsDetailStorageKey: true,
         ]
         for (key, value) in defaults { UserDefaults.standard.set(value, forKey: key) }
         defer {
@@ -108,7 +94,7 @@ struct ShareCardSampleRenderer {
         try await writeSheetSnapshot(townSubject: townSubject, photo: nagoyaPhoto, store: store, in: directory)
     }
 
-    /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。スポットの「カスタム」で開き、入力欄まで写るようにする。`ImageRenderer`ではセグメントやメニューが描けないので、
+    /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。スポット(名古屋城)で開く。`ImageRenderer`ではセグメントやメニューが描けないので、
     /// 窓に載せて`drawHierarchy`で撮る。訪問記録は架空のもの(愛知県の2市区と東京都の1区)をメモリ上のデータベースに入れる。
     private func writeSheetSnapshot(
         townSubject: MunicipalityShareSubject, photo: UIImage, store: SilhouetteMapStore, in directory: URL
@@ -132,10 +118,10 @@ struct ShareCardSampleRenderer {
         try context.save()
 
         let entries: [(String, ShareCardSheetEntry)] = [
-            ("sheet-customSpot", .town(townSubject, initialKind: .spots)),
+            ("sheet-spot", .town(townSubject, initialKind: .spots)),
         ]
         for (name, entry) in entries {
-            let sheet = ShareCardSheet(entry: entry, silhouetteStore: store, initialPhoto: photo, initialSpot: .custom)
+            let sheet = ShareCardSheet(entry: entry, silhouetteStore: store, initialPhoto: photo, initialSpot: .first)
                 .modelContainer(container)
             let windowSize = CGSize(width: 402, height: 2_300)
             let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

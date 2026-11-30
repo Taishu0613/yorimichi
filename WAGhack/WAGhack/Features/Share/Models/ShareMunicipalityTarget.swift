@@ -47,9 +47,13 @@ struct ShareMunicipalityTarget: Hashable {
     /// 県の地図では、政令指定都市は区に分けず1つの市として描く(1.8.0 (17)、`ShareLocationPrefectureMap`)。
     /// ただし選んだ街がその市の区なら、どの区か分かるようその市だけ区に分けて描く(ほかの政令指定都市はまとめたまま)。
     /// - 県の中の位置: 県の地図を描き、この街を塗って、塗りの重心にピンを立てる(小さな町でも場所が分かるように、1.8.0 (17))。
+    ///   ほかの市区町村の線は`showsMunicipalityLines`(シェア画面の「市区町村の線」、初期値オフ、1.8.0 (19))のときだけ描く。
+    ///   オフなら県の外形と、この街の塗りとピンだけ(`ShareCardShape.drawsOuterOutlineOnly`)。
     /// - 都道府県だけ: 県の地図の区画をすべて塗り、外形だけを描く(`ShareCardShape.drawsOuterOutlineOnly`)。
     /// 市区町村だけのとき・県の地図がまだ無いときはnil(その街だけの形で描く)。
-    func locationShape(for mode: ShareCardShapeMode, in store: SilhouetteMapStore) -> ShareCardShape? {
+    func locationShape(
+        for mode: ShareCardShapeMode, showsMunicipalityLines: Bool = false, in store: SilhouetteMapStore
+    ) -> ShareCardShape? {
         guard mode.usesPrefectureMap, let locationMap = store.shareLocationPrefectureMaps[prefectureCode] else { return nil }
         let map = locationMap.map(showingWardsOf: wardCityKey)
         switch mode {
@@ -60,6 +64,7 @@ struct ShareMunicipalityTarget: Hashable {
             return ShareCardShape(
                 map: map, filledCodes: filledCodes, outlineWidth: 0.4,
                 placeholderSystemImage: "mappin.and.ellipse", isLocation: true,
+                drawsOuterOutlineOnly: !showsMunicipalityLines,
                 pin: map.centroid(of: filledCodes)
             )
         case .prefectureOnly:

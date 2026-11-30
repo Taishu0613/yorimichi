@@ -56,7 +56,10 @@ struct ShareCardEditorialCardView: View {
                 if let body = content.body {
                     paperSlip(body, fontSize: (isStory ? 13 : 10.5) * textScale)
                 }
-                infoLine
+                // 豆知識のカードは数字・日付が無い(1.8.0 (19)で「訪問済み」をやめた)ので、空の行を作らない。
+                if !content.infoItems.isEmpty {
+                    infoLine
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .padding(ShareCardInsets.photoContent(size))
