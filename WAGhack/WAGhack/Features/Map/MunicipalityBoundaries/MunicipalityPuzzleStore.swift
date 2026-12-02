@@ -197,6 +197,16 @@ final class MunicipalityPuzzleStore {
         AreaHitTest.boundary(containing: coordinate, in: tappableAreas)
     }
 
+    /// 政令指定都市の区から、その市まるごとの形(区をつなぎ合わせた外周。`code`は`DesignatedCity.key`)。
+    /// 区でなければ(または区が読み込まれていなければ)nil。区は都道府県単位で読み込まれるので、市の区はそろっている。
+    func designatedCity(ofWard ward: AdministrativeBoundary) -> AdministrativeBoundary? {
+        guard let cityName = DesignatedCity.cityName(ofWard: ward.name) else { return nil }
+        let wards = tappableAreas.filter {
+            $0.prefectureCode == ward.prefectureCode && DesignatedCity.cityName(ofWard: $0.name) == cityName
+        }
+        return designatedCities(from: wards).first
+    }
+
     /// 市区町村へ地図を寄せる範囲(`BoundaryFocusRect`参照)。記録時と現在地ボタンで使う。
     func focusRect(forMunicipality code: String, containing coordinate: CLLocationCoordinate2D) -> MKMapRect? {
         guard let bounds = municipalityFocusBounds[code] ?? boundingRect(forMunicipality: code) else { return nil }

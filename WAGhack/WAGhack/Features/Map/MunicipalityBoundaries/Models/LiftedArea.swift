@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import SwiftUI
 
 /// 地図を長押しして浮かせた区域。指を離すまで地図の上に重ねて描く(`MapLiftedAreaOverlay`)。
@@ -6,9 +7,18 @@ import SwiftUI
 /// 浮かせたまま上へスワイプすると、その区域の詳細(市区町村ページなら市区町村、全国ページなら都道府県の一覧)を開く。
 /// ピンを出していなくても、地図の区域から直接詳細へ行けるようにするための操作。
 struct LiftedArea {
+    /// 浮かせた区域の単位。指を離すまでにページが変わっても、浮かせた区域の単位で詳細を開く。
+    enum Kind: Equatable {
+        /// 市区町村(政令指定都市の区を含む)。`area.code`は行政区域コード(5桁)。
+        case municipality
+        /// 政令指定都市まるごと。`area.code`は`DesignatedCity.key`(例: 「23/名古屋市」)。
+        case designatedCity
+        /// 都道府県(全国ページ)。`area.code`は都道府県コード(2桁)。
+        case prefecture
+    }
+
     let area: PressedAreaName
-    /// 浮かせたときのページ。指を離すまでにページが変わっても、浮かせた区域の単位で詳細を開く。
-    let page: MapProgressPage
+    let kind: Kind
     let isVisited: Bool
     /// 区域の形を、浮かせた瞬間の地図のビューの座標(pt)に写したもの。浮かせている間は地図を動かさないので、作り直さない。
     let outline: Path
@@ -58,5 +68,40 @@ nonisolated enum LiftedAreaOutline {
             }
         }
         return path
+    }
+}
+
+/// 政令指定都市の区を長押ししたとき、市まるごとを浮かせるか、区を浮かせるか。
+///
+/// 地図で見ている大きさの単位を選ぶ(Appleマップで、引くと市・寄ると区の名前が出るのと同じ考え)。
+/// 市まるごとを浮かせても、押し続ければ指の下の区に切り替わるので、引いたままでも区を選べる。
+nonisolated enum DesignatedCityPressPolicy {
+    /// 市まるごとを浮かせてから、押し続けて区に切り替わるまでの時間。長押しの成立(0.5秒)と同じくらいにする。
+    static let narrowingDelay: Duration = .milliseconds(600)
+    /// 押し続けているとみなす指のずれ(pt)。これより動かしたら上へ払う操作とみなし、区に切り替えない。
+    static let holdingTolerance: CGFloat = 10
+
+    /// 市の範囲が今の表示範囲に縦横とも収まっていれば、市まるごとを選ぶ。
+    static func selectsWholeCity(cityRect: MKMapRect, visibleRect: MKMapRect) -> Bool {
+        guard visibleRect.width > 0, visibleRect.height > 0 else { return false }
+        return cityRect.width <= visibleRect.width && cityRect.height <= visibleRect.height
+    }
+
+    /// 指をほぼ動かさずに押し続けているか。
+    static func isHoldingStill(_ translation: CGSize) -> Bool {
+        hypot(translation.width, translation.height) <= holdingTolerance
+    }
+
+    /// 区域の島すべてを囲む範囲(地図の平面座標)。
+    static func mapRect(of polygons: [BoundaryPolygon]) -> MKMapRect {
+        polygons.reduce(MKMapRect.null) { rect, polygon in
+            let box = polygon.boundingBox
+            let northWest = MKMapPoint(CLLocationCoordinate2D(latitude: box.maxLatitude, longitude: box.minLongitude))
+            let southEast = MKMapPoint(CLLocationCoordinate2D(latitude: box.minLatitude, longitude: box.maxLongitude))
+            let boxRect = MKMapRect(
+                x: northWest.x, y: northWest.y, width: southEast.x - northWest.x, height: southEast.y - northWest.y
+            )
+            return rect.union(boxRect)
+        }
     }
 }
