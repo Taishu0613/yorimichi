@@ -75,13 +75,17 @@ struct ShareCardSampleRenderer {
     /// 23区が入る範囲の地図に載せ、窓に出して待つ。地図のタイルは`drawHierarchy`では写らないことがあるので、
     /// 待っている間に外から`xcrun simctl io booted screenshot`でも撮る(`SHARE_CARD_SAMPLE_MAP_WAIT`秒、既定は8秒)。
     /// `SHARE_CARD_SAMPLE_MAP_STYLE=dark`でダークモードの窓に出す(1.8.0 (23)。既定はライト)。
+    /// 縁の重なりを見るため、`SHARE_CARD_SAMPLE_MAP_REGION=緯度,経度,幅(度)`で範囲を、`SHARE_CARD_SAMPLE_MAP_CURRENT=<コード>`で
+    /// 現在地の市区町村を変えられる(1.8.0 (24))。
     @Test(.enabled(if: outputDirectory != nil))
     func 東京23区を紫で縁取った地図の見本を書き出す() async throws {
         let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
         let wait = Double(ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_MAP_WAIT"] ?? "") ?? 8
+        let environment = ProcessInfo.processInfo.environment
+        let regionValues = (environment["SHARE_CARD_SAMPLE_MAP_REGION"] ?? "35.69,139.74,0.42").split(separator: ",").compactMap { Double($0) }
         let region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: 35.69, longitude: 139.74),
-            span: MKCoordinateSpan(latitudeDelta: 0.42, longitudeDelta: 0.42)
+            center: CLLocationCoordinate2D(latitude: regionValues[0], longitude: regionValues[1]),
+            span: MKCoordinateSpan(latitudeDelta: regionValues[2], longitudeDelta: regionValues[2])
         )
         let windowSize = CGSize(width: 402, height: 874)
         let puzzleStore = MunicipalityPuzzleStore()
@@ -94,11 +98,14 @@ struct ShareCardSampleRenderer {
         let visibleRect = MKMapRect(x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
         let scale = BoundaryMapScale(visibleRect: visibleRect, mapWidthPoints: windowSize.width)
         puzzleStore.showRegion(region, scale: scale)
-        // 渋谷区・新宿区・千代田区と、横浜市西区(政令指定都市の青と見比べるため)を訪れたことにする。
-        let visited: Set<String> = ["13113", "13104", "13101", "14103"]
+        // 渋谷区・新宿区・千代田区と、横浜市西区・川崎市川崎区(政令指定都市の青と見比べるため)を訪れたことにする。
+        let visited: Set<String> = ["13113", "13104", "13101", "14103", "14131"]
         let view = TokyoSpecialWardsMapSample(
             store: puzzleStore, region: region, visitedCodes: visited,
-            designatedCities: DesignatedCityMapState(visitedKeys: [DesignatedCity.key(prefectureCode: "14", cityName: "横浜市")])
+            designatedCities: DesignatedCityMapState(visitedKeys: [
+                DesignatedCity.key(prefectureCode: "14", cityName: "横浜市"), DesignatedCity.key(prefectureCode: "14", cityName: "川崎市"),
+            ]),
+            currentCode: environment["SHARE_CARD_SAMPLE_MAP_CURRENT"]
         )
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -216,6 +223,7 @@ private struct TokyoSpecialWardsMapSample: View {
     let region: MKCoordinateRegion
     let visitedCodes: Set<String>
     let designatedCities: DesignatedCityMapState
+    let currentCode: String?
 
     var body: some View {
         Map(initialPosition: .region(region)) {
@@ -228,7 +236,7 @@ private struct TokyoSpecialWardsMapSample: View {
                 designatedCityOutlines: store.designatedCityOutlines,
                 designatedCities: designatedCities,
                 tokyoSpecialWardsOutlines: store.tokyoSpecialWardsOutlines,
-                currentCode: nil,
+                currentCode: currentCode,
                 prefectureConquestLevels: nil,
                 emphasis: nil,
                 lineWidths: store.lineWidths

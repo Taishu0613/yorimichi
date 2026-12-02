@@ -43,11 +43,29 @@ struct BoundaryOutline: Identifiable {
     let polygon: MKPolygon
 }
 
-/// 地図に載せる県境・海岸線1本。
+/// 地図に載せる網目の線1本。
 struct BoundaryLinePiece: Identifiable {
     /// LODと線のid(ファイルidとファイル内の番号)の組み合わせ。
     let id: String
     let polyline: MKPolyline
+}
+
+/// 地図に載せる県境・海岸線1本を、線をなぞって往復する面積0のポリゴンにしたもの(1.8.0 (24))。縁取りだけで描く。
+///
+/// `MKPolyline`ではなくポリゴンにしているのは、市・23区の外周や現在地の縁取り(どれもポリゴン)と書いた順で重ねるため。
+/// 線(`MapPolyline`)は`.aboveLabels`に置くと描かれず、既定の階層では同じ階層のポリゴンの縁取りより下に描かれ、
+/// 県境と重なる辺で市・23区の外周の色が県境の上に出ていた(iOS 26.5シミュレータで確認)。
+/// 往復の辺は同じ1本の縁取りの中なので、半透明でも濃く重ならない(県境の色は不透明)。
+struct BoundaryStrokePiece: Identifiable {
+    /// LODと線のid(ファイルidとファイル内の番号)の組み合わせ。
+    let id: String
+    let polygon: MKPolygon
+
+    /// 線の頂点を行きと帰りで並べた座標(始点 → 終点 → 始点の1つ手前まで)。閉じる辺が始点に戻るだけになり、余計な辺が出ない。
+    static func tracingCoordinates(of line: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+        guard line.count > 2 else { return line }
+        return line + line.dropFirst().dropLast().reversed()
+    }
 }
 
 /// 地図の表示範囲と表示モードに合わせて、描くべき市区町村のピースと県境を用意する。
@@ -59,7 +77,7 @@ final class MunicipalityPuzzleStore {
     /// 今の表示範囲で描ける市区町村のピース。県境のみの表示モードでは空。
     private(set) var municipalityPieces: [BoundaryPiece] = []
     /// 今の表示範囲の県境と海岸線。1本の県境は1回だけ入っている。
-    private(set) var prefectureBorders: [BoundaryLinePiece] = []
+    private(set) var prefectureBorders: [BoundaryStrokePiece] = []
     /// 未訪問の市区町村の網目を描く線(県内の市区町村どうしの境)。網目を描く縮尺の市区町村モードのときだけ用意する(それ以外は空)。
     ///
     /// 以前は未訪問の市区町村を1つずつ透明のポリゴン(縁取りだけ)で描いており、網目が出る縮尺では1画面に
@@ -97,6 +115,7 @@ final class MunicipalityPuzzleStore {
     /// 同じLODのまま全国を見て回るとピース数ぶん増えるが、1つあたりは座標の参照程度なので上限は設けていない。
     @ObservationIgnored private var pieceCache: [String: BoundaryPiece] = [:]
     @ObservationIgnored private var polylineCache: [String: MKPolyline] = [:]
+    @ObservationIgnored private var strokePolygonCache: [String: MKPolygon] = [:]
     /// 区をつなぎ合わせた市の外周。LODが変わるまで使い回す(キーは`DesignatedCity.key`)。
     @ObservationIgnored private var designatedCityCache: [String: AdministrativeBoundary] = [:]
     @ObservationIgnored private let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "MunicipalityPuzzle")
@@ -304,11 +323,12 @@ final class MunicipalityPuzzleStore {
             if lod != currentLOD {
                 pieceCache = [:]
                 polylineCache = [:]
+                strokePolygonCache = [:]
                 designatedCityCache = [:]
                 currentLOD = lod
             }
             let drawFilter = BoundaryPieceFilter(visibleWidthMeters: visibleWidth)
-            prefectureBorders = makeLinePieces(lod: lod, from: borderLines, within: searchBox, filter: drawFilter)
+            prefectureBorders = makeStrokePieces(lod: lod, from: borderLines, within: searchBox, filter: drawFilter)
             municipalityMeshLines = makeLinePieces(lod: lod, from: meshLines, within: searchBox, filter: Self.keepsEveryLine)
             prefectureAreas = makePieces(.prefectures, lod: lod, from: prefectures, within: searchBox, filter: drawFilter)
             municipalityPieces = makePieces(.municipalities, lod: lod, from: municipalities, within: searchBox, filter: drawFilter)
@@ -424,6 +444,28 @@ final class MunicipalityPuzzleStore {
             pieces.append(BoundaryLinePiece(id: id, polyline: cachedPolyline(id: id, for: line)))
         }
         return pieces
+    }
+
+    private func makeStrokePieces(
+        lod: Int,
+        from lines: [BoundaryLine],
+        within searchBox: GeoBoundingBox,
+        filter: BoundaryPieceFilter
+    ) -> [BoundaryStrokePiece] {
+        var pieces: [BoundaryStrokePiece] = []
+        for line in lines where filter.shouldDraw(line) && line.boundingBox.intersects(searchBox) {
+            let id = "lod\(lod)/\(line.id)"
+            pieces.append(BoundaryStrokePiece(id: id, polygon: cachedStrokePolygon(id: id, for: line)))
+        }
+        return pieces
+    }
+
+    private func cachedStrokePolygon(id: String, for line: BoundaryLine) -> MKPolygon {
+        if let cached = strokePolygonCache[id] { return cached }
+        let coordinates = BoundaryStrokePiece.tracingCoordinates(of: line.coordinates)
+        let made = MKPolygon(coordinates: coordinates, count: coordinates.count)
+        strokePolygonCache[id] = made
+        return made
     }
 
     private func cachedPolyline(id: String, for line: BoundaryLine) -> MKPolyline {

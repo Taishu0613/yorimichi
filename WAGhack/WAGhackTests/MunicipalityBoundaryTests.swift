@@ -232,6 +232,14 @@ struct BoundaryLineGeoJSONDecoderTests {
 }
 
 struct BoundaryPieceTests {
+    /// 1.8.0 (24): 県境は線を往復するポリゴンで描く。行きと帰りの頂点を並べ、閉じる辺は始点に戻るだけにする。
+    @Test func 県境の線を往復する座標にする() {
+        let line = [(0.0, 0.0), (1, 0), (2, 1), (3, 1)].map { CLLocationCoordinate2D(latitude: $0.1, longitude: $0.0) }
+        let traced = BoundaryStrokePiece.tracingCoordinates(of: line).map(\.longitude)
+        #expect(traced == [0, 1, 2, 3, 2, 1])
+        #expect(BoundaryStrokePiece.tracingCoordinates(of: Array(line.prefix(2))).count == 2)
+    }
+
     @Test func 穴の無いピースは輪郭を別に持たずポリゴンの縁取りで描く() {
         let piece = BoundaryPiece(id: "lod2/municipalities/13210/0", code: "13210", shape: polygon(holes: []))
 
