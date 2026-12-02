@@ -131,8 +131,13 @@ SwiftDataのQueryを取得層として維持し、単一実装だけのRepositor
 - 区域名: 地図を長押しすると、その場所の市区町村（全国ページでは都道府県）の名前を吹き出しで3秒出す（`MapAreaNameCallout`。2026-11）。記録済みの区域にはチェックを添える。
   - 市区町村名を常に描くと、Appleマップ標準の地名（アプリから消せない）と二重に見えるため、知りたい所を長押ししたときだけにしている。
   - タップではなく長押しにしているのは、タップはピンの選択に使うため。SwiftUIの`onTapGesture`を`Map`に付けるとピンを選べなくなった（1.7.2 (14)）。長押しの位置はUIKitの認識器を`UIGestureRecognizerRepresentable`で付けて取り、地図自身のジェスチャーと同時に認識させる（`MapLongPressGesture`）。
-  - 区域は読み込み済みの境界の形から点の内外判定で探す（`AreaHitTest`、`MunicipalityPuzzleStore.areaName(at:)`）。穴（飛び地）の中は飛び地の区域になる。
+  - 区域は読み込み済みの境界の形から点の内外判定で探す（`AreaHitTest`、`MunicipalityPuzzleStore.area(at:)`）。穴（飛び地）の中は飛び地の区域になる。
   - ピンを選んだら吹き出しは消す。
+  - 長押ししている間は、その区域の形を少し大きくして影を付け、名前と一緒に浮かせる（`MapLiftedAreaOverlay`。2026-12）。浮かせたまま上へ60pt以上払って離すと、その区域の詳細を中段のシートで開く（市区町村ページなら市区町村の詳細、全国ページならその県の市区町村一覧。`MapAreaLiftSwipe`）。ピンを隠していても、区域から詳細へ行けるようにするため。払わずに離したときは、これまでどおり名前の吹き出しを3秒残す。
+    - 浮かせている間は地図の操作を止める（`Map`の`interactionModes`を空にする）。上へ払う動きで地図がスクロールしないようにするのと、形を浮かせた瞬間の画面の座標で持っているため。
+    - `MapPolygon`には影も拡大も付けられないため、浮かせた形は`MapReader`で画面の座標へ写し、SwiftUIの図形として地図の上に重ねて描く（`LiftedAreaOutline`）。
+    - 指の移動量は毎フレーム変わるので、`MapScreen`の`@State`ではなく`MapAreaLiftController`に持たせ、重ねて描くビューだけが読む（地図全体を描き直さないため）。
+    - ピンの詳細を中段で開いている最中に別の区域から詳細を開いても、シートは閉じずに中身だけ入れ替える（`MapSheetRoute.isPlaceDetail`で、選択を外したのがピン以外のタップかを見分ける）。
   - 以前は都道府県ポリゴンの外周を県境として描いていた。元データのすき間で県が複数のポリゴンに分かれていた場所（千代田・中央・港区の外周、田原市と豊橋市の間など8か所）に、県内なのに県境の線が出ていた。データ生成で`-clean`を入れ、県境を線データにして解消した。
 - 穴（飛び地）のある形: MapKitは穴のあるポリゴンの縁取りを、同じ太さを指定しても太くぼやけて描く（iOS 26.5シミュレータで確認）。そのため川越市・小金井市など飛び地を囲む市区町村や、東京都などの訪問済みの縁取りだけが、引いたときに県境のような太い線に見えていた。穴のあるピースは、塗りを穴付きのポリゴン（縁取りなし）で描き、縁取りは外周と各穴をそれぞれ穴の無いポリゴンにして描く（`BoundaryPiece.outlines`）。線（`MapPolyline`）にしないのは、`.aboveLabels`に置けず灰色の県境の下に隠れることがあるため。
 - 表示モード: 踏破率ヘッダー上部のセグメント（市区町村｜都道府県）で切り替える（ヘッダーの横スワイプでも可）。市区町村では市区町村のピースを塗り、都道府県では都道府県ごとの制覇率で塗り分け、市区町村のデータは読み込まない。選択は`@AppStorage("map.progressPage")`で端末に保存（初期値は都道府県）。都道府県ページのままユーザーが画面幅40km以下まで拡大すると、市区町村ページへ自動で切り替える（`MapProgressPageZoomPolicy`。アプリが動かしたカメラでは切り替えない＝`MapCameraPosition.positionedByUser`で判定）。引いたときに都道府県ページへ戻す自動切り替えはしない。記録の儀式では、記録する単位に合わせてアプリが表示を切り替える（2026-10-22）。「日本」と初めての都道府県の儀式では都道府県ページ（都道府県の儀式では県全体へ寄せる）、その後に続く市区町村の誘いでは市区町村ページ（市区町村全体へ寄せる）にし、保存する選択も書き換える。初回の日本→都道府県→市区町村の流れで、地図の単位を記録の順に合わせるため。起動直後など都道府県が不明な間は保存値を書き換えずに都道府県ページを見せ、分かり次第保存した選択へ戻す。以前あった右上の境界メニュー（市区町村と県境／県境のみ）は、ヘッダーの切り替えと役割が重なるため廃止した。
@@ -199,7 +204,8 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 
 `カメラ停止(onMapCameraChange .onEnd。表示範囲と縮尺) / 表示モード変更 → MunicipalityPuzzleStore → BoundaryRepository(actor) → 市区町村ピース + 県境線 +（網目を描く縮尺のとき）市区町村境の線 +（都道府県表示のとき）都道府県の面 + 線の太さ`
 `上記 + SavedPlaceの訪問コード + 現在地コード + 制覇率 → MunicipalityPuzzleLayer（MapContent）`
-`地図の長押し → MapReaderで座標に変換 → MunicipalityPuzzleStore.areaName(at:)（読み込み済みの区域から内外判定）→ MapScreen.pressedAreaName → MapAreaNameCallout（3秒で消す）`
+`地図の長押し → MapReaderで座標に変換 → MunicipalityPuzzleStore.area(at:)（読み込み済みの区域から内外判定）→ MapAreaLiftController（浮かせた区域と指の移動量）→ MapLiftedAreaOverlay`
+`指を離す → 上へ払っていれば区域の詳細を開く / 払っていなければ MapScreen.pressedAreaName → MapAreaNameCallout（3秒で消す）`
 
 `Features/Map/MunicipalityBoundaries/`にまとめてあり、フォルダごと消せば機能を外せる。
 
@@ -210,6 +216,7 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 | `Models/BoundaryLOD.swift` | 画面幅からLODを決める（ヒステリシス） |
 | `Models/UnvisitedMunicipalityVisibility.swift` | 画面幅から未訪問の網目を描くかを決める（ヒステリシス） |
 | `Models/PressedAreaName.swift` | 長押しした区域名の値型と、座標がどの区域に入るかの判定（`AreaHitTest`） |
+| `Models/LiftedArea.swift` | 長押しで浮かせた区域の値型、上へ払ったら開くかの判定（`MapAreaLiftSwipe`）、形を画面の座標の`Path`にする処理（`LiftedAreaOutline`） |
 | `Models/BoundaryPieceFilter.swift` | 縮尺に対して小さすぎる島を省く規則 |
 | `Data/BoundaryGeoJSONDecoder.swift` | ポリゴンのGeoJSON → 値型への変換（市区町村`{c,n,p}`・都道府県`{p,n}`） |
 | `Data/BoundaryLineGeoJSONDecoder.swift` | 県境線・市区町村境の線のGeoJSON → `BoundaryLine`（`{p,k}`、kは`border`/`coast`/`municipal`） |
