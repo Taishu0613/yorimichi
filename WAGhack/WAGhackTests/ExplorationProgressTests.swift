@@ -138,6 +138,17 @@ struct ExplorationProgressTests {
         #expect(cityOnly.designatedCities.first?.progress.visited == 0)
     }
 
+    @Test func 東京23区を区の一覧と進み具合として組み立て市部は含めない() {
+        let summary = calculator.summarize(municipalities: [
+            entry("13101", "千代田区"), entry("13113", "渋谷区"), entry("13201", "八王子市")
+        ], visitedCodes: ["13113", "13201"])
+        let wards = try? #require(summary.tokyoSpecialWards)
+        #expect(wards?.code == TokyoSpecialWards.key)
+        #expect(wards?.wards.map(\.code) == ["13101", "13113"])
+        #expect(wards?.progress.visited == 1)
+        #expect(wards?.isVisited == true)
+    }
+
     private func entry(_ code: String, _ name: String, isPrefecture: Bool = false) -> ExplorationMunicipality {
         ExplorationMunicipality(
             code: code, name: name, prefectureCode: String(code.prefix(2)),

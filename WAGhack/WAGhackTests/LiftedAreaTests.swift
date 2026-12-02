@@ -63,6 +63,39 @@ struct LiftedAreaOutlineTests {
     }
 }
 
+struct LiftedAreaPlacementTests {
+    private let visibleArea = CGRect(x: 0, y: 100, width: 400, height: 500)
+
+    @Test func 小さな区域は浮かせた拡大率のまま見える範囲の中央へ運ぶ() {
+        let bounds = CGRect(x: 300, y: 500, width: 40, height: 20)
+        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08)
+
+        #expect(placement.scale == 1.08)
+        let center = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
+        #expect(abs(center.x - visibleArea.midX) < 0.001 && abs(center.y - visibleArea.midY) < 0.001)
+    }
+
+    @Test func 大きな区域は余白を残して見える範囲に収まるまで縮める() {
+        let bounds = CGRect(x: -200, y: 0, width: 800, height: 400)
+        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08)
+
+        let topLeft = placement.apply(to: CGPoint(x: bounds.minX, y: bounds.minY))
+        let bottomRight = placement.apply(to: CGPoint(x: bounds.maxX, y: bounds.maxY))
+        let available = visibleArea.insetBy(dx: LiftedAreaPlacement.margin, dy: LiftedAreaPlacement.margin)
+        #expect(abs(topLeft.x - available.minX) < 0.001 && abs(bottomRight.x - available.maxX) < 0.001)
+        #expect(topLeft.y >= available.minY && bottomRight.y <= available.maxY)
+    }
+
+    @Test func 見える範囲が分からなければその場で拡大するだけにする() {
+        let bounds = CGRect(x: 100, y: 100, width: 50, height: 50)
+        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: .zero, raisedScale: 1.08)
+
+        let center = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
+        #expect(abs(center.x - bounds.midX) < 0.001 && abs(center.y - bounds.midY) < 0.001)
+        #expect(placement.scale == 1.08)
+    }
+}
+
 struct DesignatedCityPressPolicyTests {
     @Test func 市が画面に収まるくらい引いていれば市まるごとを選ぶ() {
         let city = MKMapRect(x: 0, y: 0, width: 100, height: 80)

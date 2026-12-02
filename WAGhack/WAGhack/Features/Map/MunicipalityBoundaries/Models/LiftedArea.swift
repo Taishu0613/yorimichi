@@ -12,6 +12,7 @@ struct LiftedArea {
         /// 市区町村(政令指定都市の区を含む)。`area.code`は行政区域コード(5桁)。
         case municipality
         /// 政令指定都市まるごと。`area.code`は`DesignatedCity.key`(例: 「23/名古屋市」)。
+        /// 東京23区まるごとも同じ扱いにする(`TokyoSpecialWards.key`、1.8.0 (29))。
         case designatedCity
         /// 都道府県(全国ページ)。`area.code`は都道府県コード(2桁)。
         case prefecture
@@ -22,8 +23,57 @@ struct LiftedArea {
     let isVisited: Bool
     /// 区域の形を、浮かせた瞬間の地図のビューの座標(pt)に写したもの。浮かせている間は地図を動かさないので、作り直さない。
     let outline: Path
-    /// 長押しが成立した位置(地図のビューの座標)。形はここを中心に少し大きくし、名前の吹き出しもここに出す。
+    /// 長押しが成立した位置(地図のビューの座標)。
     let pressLocation: CGPoint
+    /// 浮かせた瞬間の、ヘッダーやシートに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
+    let visibleArea: CGRect
+}
+
+/// 浮かせた形を、隠れていない地図の範囲の中央へ運ぶ置き方(1.8.0 (29))。
+///
+/// その場で浮かせるだけだと、形が押している指に隠れて見えなかった。地図の範囲の中央へ運び、
+/// 大きな区域はその範囲に収まるまで縮める。小さな区域は拡大せず、浮かせた拡大率のままにする。
+nonisolated struct LiftedAreaPlacement: Equatable {
+    /// 地図の範囲の縁から空ける余白(pt)。形が端に貼り付かないようにする。
+    static let margin: CGFloat = 16
+
+    /// 形にかける拡大率。`scaleEffect(_:anchor: .topLeading)`で地図のビューの左上を基準にかける。
+    let scale: CGFloat
+    /// 拡大した後に形をずらす量(pt)。
+    let offset: CGSize
+
+    /// 何も動かさない置き方(浮かせる前・下ろした後)。
+    static let identity = LiftedAreaPlacement(scale: 1, offset: .zero)
+
+    /// 形を囲む範囲`outlineBounds`を、`raisedScale`倍(収まらなければ収まるまで縮めて)で`visibleArea`の中央に置く。
+    /// 形や範囲が空(レイアウト前など)なら、その場で`raisedScale`倍にするだけにする。
+    static func centered(outlineBounds: CGRect, in visibleArea: CGRect, raisedScale: CGFloat) -> LiftedAreaPlacement {
+        let available = visibleArea.insetBy(dx: margin, dy: margin)
+        guard !outlineBounds.isEmpty, !available.isEmpty else {
+            return around(CGPoint(x: outlineBounds.midX, y: outlineBounds.midY), scale: raisedScale, to: nil)
+        }
+        let fittingScale = min(available.width / outlineBounds.width, available.height / outlineBounds.height)
+        let scale = min(raisedScale, fittingScale)
+        return around(
+            CGPoint(x: outlineBounds.midX, y: outlineBounds.midY),
+            scale: scale,
+            to: CGPoint(x: visibleArea.midX, y: visibleArea.midY)
+        )
+    }
+
+    /// `center`を`scale`倍した後、`target`(nilなら元の位置)へ来るようにする置き方。
+    private static func around(_ center: CGPoint, scale: CGFloat, to target: CGPoint?) -> LiftedAreaPlacement {
+        let destination = target ?? center
+        return LiftedAreaPlacement(
+            scale: scale,
+            offset: CGSize(width: destination.x - center.x * scale, height: destination.y - center.y * scale)
+        )
+    }
+
+    /// 地図のビューの座標の点が、この置き方でどこへ動くか。
+    func apply(to point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x * scale + offset.width, y: point.y * scale + offset.height)
+    }
 }
 
 /// 浮かせた区域を上へスワイプしたときの判定と、指に合わせて形を動かす量。
@@ -71,13 +121,14 @@ nonisolated enum LiftedAreaOutline {
     }
 }
 
-/// 政令指定都市の区を長押ししたとき、市まるごとを浮かせるか、区を浮かせるか。
+/// 政令指定都市の区(と東京23区の区、1.8.0 (29))を長押ししたとき、市(23区)まるごとを浮かせるか、区を浮かせるか。
 ///
 /// 地図で見ている大きさの単位を選ぶ(Appleマップで、引くと市・寄ると区の名前が出るのと同じ考え)。
 /// 市まるごとを浮かせても、押し続ければ指の下の区に切り替わるので、引いたままでも区を選べる。
 nonisolated enum DesignatedCityPressPolicy {
-    /// 市まるごとを浮かせてから、押し続けて区に切り替わるまでの時間。長押しの成立(0.5秒)と同じくらいにする。
-    static let narrowingDelay: Duration = .milliseconds(600)
+    /// 市まるごとを浮かせてから、押し続けて区に切り替わるまでの時間。
+    /// 0.6秒では市まるごとを見ている間に区へ切り替わってしまい短かったため、1.2秒にした(1.8.0 (29)、ユーザーの指摘)。
+    static let narrowingDelay: Duration = .milliseconds(1_200)
     /// 押し続けているとみなす指のずれ(pt)。これより動かしたら上へ払う操作とみなし、区に切り替えない。
     static let holdingTolerance: CGFloat = 10
 

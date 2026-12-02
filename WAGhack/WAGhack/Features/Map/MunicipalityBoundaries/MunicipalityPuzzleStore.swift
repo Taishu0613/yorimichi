@@ -254,8 +254,12 @@ final class MunicipalityPuzzleStore {
     }
 
     /// 政令指定都市の区から、その市まるごとの形(区をつなぎ合わせた外周。`code`は`DesignatedCity.key`)。
+    /// 東京23区の区なら23区まるごとの形(`code`は`TokyoSpecialWards.key`、1.8.0 (29))。
     /// 区でなければ(または区が読み込まれていなければ)nil。区は都道府県単位で読み込まれるので、市の区はそろっている。
     func designatedCity(ofWard ward: AdministrativeBoundary) -> AdministrativeBoundary? {
+        if TokyoSpecialWards.contains(code: ward.code) {
+            return tokyoSpecialWards(from: tappableAreas).first
+        }
         guard let cityName = DesignatedCity.cityName(ofWard: ward.name) else { return nil }
         let wards = tappableAreas.filter {
             $0.prefectureCode == ward.prefectureCode && DesignatedCity.cityName(ofWard: $0.name) == cityName

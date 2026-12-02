@@ -496,7 +496,7 @@ struct MapScreen: View {
                 actionTask?.cancel()
                 pressedAreaNameHideTask?.cancel()
                 areaNarrowingTask?.cancel()
-                areaLift.drop()
+                areaLift.drop(returnsToPlace: false)
                 areaEffect.settleImmediately()
             }
             // 地図の高さは、この画面のいちばん外側で測る(1.8.0 (21))。
@@ -704,15 +704,17 @@ struct MapScreen: View {
             }
         case .ended(let translation):
             areaNarrowingTask?.cancel()
-            guard let liftedArea = dropLiftedArea() else { return }
-            if MapAreaLiftSwipe.opensDetail(after: translation) {
+            // 詳細を開くときは地図をその区域へ寄せるので、形は戻さずにその場で消す。
+            let opensDetail = MapAreaLiftSwipe.opensDetail(after: translation)
+            guard let liftedArea = dropLiftedArea(returnsToPlace: !opensDetail) else { return }
+            if opensDetail {
                 openDetail(of: liftedArea)
             } else {
                 showPressedAreaName(liftedArea.area)
             }
         case .cancelled:
             areaNarrowingTask?.cancel()
-            dropLiftedArea()
+            dropLiftedArea(returnsToPlace: true)
         }
     }
 
@@ -748,8 +750,26 @@ struct MapScreen: View {
             kind: kind,
             isVisited: isAreaVisited(boundary.code),
             outline: outline,
-            pressLocation: position
+            pressLocation: position,
+            visibleArea: unobscuredMapArea(proxy: proxy)
         ))
+    }
+
+    /// ヘッダーやシート・フッターに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
+    /// カメラの表示範囲(`visibleMapRect`、セーフエリアを除いた範囲)の角を画面へ写して求める。
+    /// 区域の形と同じ`MapProxy`で写すので、地図がステータスバーの裏まで広がっていても座標がずれない。
+    private func unobscuredMapArea(proxy: MapProxy) -> CGRect {
+        guard let visibleMapRect,
+              let topLeft = proxy.convert(MKMapPoint(x: visibleMapRect.minX, y: visibleMapRect.minY).coordinate, to: .local),
+              let bottomRight = proxy.convert(MKMapPoint(x: visibleMapRect.maxX, y: visibleMapRect.maxY).coordinate, to: .local)
+        else {
+            // 地図が一度も止まっていない(表示範囲がまだ無い)ときは、地図の高さとヘッダー・下の余白から見積もる。
+            return CGRect(
+                x: 0, y: headerOverlayHeight,
+                width: mapWidth, height: max(0, mapHeight - headerOverlayHeight - mapBottomInset)
+            )
+        }
+        return CGRect(x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
     }
 
     /// 政令指定都市まるごとを浮かせたあと、指を動かさずに押し続けたら、指の下の区に切り替える。
@@ -766,9 +786,9 @@ struct MapScreen: View {
     }
 
     @discardableResult
-    private func dropLiftedArea() -> LiftedArea? {
+    private func dropLiftedArea(returnsToPlace: Bool) -> LiftedArea? {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            areaLift.drop()
+            areaLift.drop(returnsToPlace: returnsToPlace)
         }
     }
 
@@ -826,13 +846,17 @@ struct MapScreen: View {
     }
 
     /// 区が属する政令指定都市の訪問状況。政令指定都市の区でなければnil。
+    /// 東京23区の区なら23区まるごと(`ExplorationSummary.tokyoSpecialWards`)を返す(1.8.0 (29))。
     private func designatedCity(containingWard code: String) -> DesignatedCityExploration? {
-        summary.prefectures.lazy.flatMap(\.designatedCities).first { city in city.wards.contains { $0.code == code } }
+        if TokyoSpecialWards.contains(code: code) { return summary.tokyoSpecialWards }
+        return summary.prefectures.lazy.flatMap(\.designatedCities).first { city in city.wards.contains { $0.code == code } }
     }
 
     /// 地図の形のキー(`DesignatedCity.key`)から、政令指定都市の訪問状況を探す。
+    /// `TokyoSpecialWards.key`なら23区まるごとを返す(1.8.0 (29))。
     private func designatedCity(key: String) -> DesignatedCityExploration? {
-        summary.prefectures.lazy.flatMap(\.designatedCities).first {
+        if key == TokyoSpecialWards.key { return summary.tokyoSpecialWards }
+        return summary.prefectures.lazy.flatMap(\.designatedCities).first {
             DesignatedCity.key(prefectureCode: $0.prefectureCode, cityName: $0.name) == key
         }
     }
@@ -1011,7 +1035,10 @@ struct MapScreen: View {
                     case .currentMunicipalityDetail(let municipality):
                         MunicipalityDetailScreen(municipality: municipality, fallbackName: municipality.municipalityName)
                     case .designatedCityDetail(let code):
-                        if let city = summary.prefectures.lazy.flatMap(\.designatedCities).first(where: { $0.code == code }) {
+                        // 東京23区まるごと(`code`は`TokyoSpecialWards.key`)も同じ画面で開く(1.8.0 (29))。
+                        if let city = code == TokyoSpecialWards.key
+                            ? summary.tokyoSpecialWards
+                            : summary.prefectures.lazy.flatMap(\.designatedCities).first(where: { $0.code == code }) {
                             MunicipalityDetailScreen(
                                 municipality: municipalities.first { $0.code == code },
                                 fallbackName: city.name,

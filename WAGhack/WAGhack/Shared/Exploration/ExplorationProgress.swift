@@ -157,6 +157,20 @@ struct ExplorationSummary {
         prefectures.flatMap(\.designatedCities)
     }
 
+    /// 東京23区を政令指定都市と同じ形(区の一覧と進み具合)で見るための訪問状況(1.8.0 (29))。
+    /// 地図で23区まるごとを長押しして上へ払うと、政令指定都市と同じ詳細画面で開く。`code`は`TokyoSpecialWards.key`。
+    /// 23区はマスタに市そのものの行が無いので組み立てる。進み具合の数え方(23区は1区ずつ)は変えない。
+    /// 東京都の市区町村が無ければ(マスタの読み込み前など)nil。
+    var tokyoSpecialWards: DesignatedCityExploration? {
+        guard let tokyo = prefectures.first(where: { $0.code == "13" }) else { return nil }
+        let wards = tokyo.municipalities.filter { TokyoSpecialWards.contains(code: $0.code) }
+        guard !wards.isEmpty else { return nil }
+        return DesignatedCityExploration(
+            code: TokyoSpecialWards.key, name: TokyoSpecialWards.name, prefectureCode: tokyo.code, wards: wards,
+            visitedWardCodes: tokyo.visitedCodes.intersection(TokyoSpecialWards.codes), isCityRecorded: false
+        )
+    }
+
     var designatedCityProgress: ExplorationCount {
         let cities = designatedCities
         return ExplorationCount(visited: cities.filter(\.isVisited).count, total: cities.count)

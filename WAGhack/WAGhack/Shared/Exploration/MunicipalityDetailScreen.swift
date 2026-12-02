@@ -218,8 +218,9 @@ struct MunicipalityDetailScreen: View {
             .tint(Pop.theme)
             .popoverTip(shareCardTip)
             .onAppear(perform: bounceIfTipShows)
-        } else if let designatedCity {
+        } else if let designatedCity, designatedCity.code != TokyoSpecialWards.key {
             // 区めぐりの進み具合を見ている政令指定都市の画面にだけ、その市の地図をシェアする入口を置く。
+            // 東京23区まるごと(1.8.0 (29))は区めぐりの地図のシェアにまだ無いので出さない。
             Button("\(designatedCity.name)の地図をシェア", systemImage: "square.and.arrow.up") {
                 presentedShare = .cityMap(code: designatedCity.code)
             }
