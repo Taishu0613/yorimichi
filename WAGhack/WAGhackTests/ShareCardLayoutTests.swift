@@ -80,10 +80,36 @@ struct ShareCardLayoutTests {
         #expect(ShareCardBoxStyle.allCases.map(\.title) == ["アプリの色", "白の線", "黒の線"])
         // 1.8.0 (15)で「都道府県だけ」を足して3択に。(8)からの値はそのまま引き継ぐ。
         #expect(ShareCardShapeMode.defaultMode == .location)
-        #expect(ShareCardShapeMode.allCases.map(\.rawValue) == ["shapeOnly", "location", "prefectureOnly"])
-        #expect(ShareCardShapeMode.allCases.map(\.title) == ["市区町村だけ", "県の中の位置", "都道府県だけ"])
-        #expect(ShareCardShapeMode.allCases.filter(\.usesPrefectureMap) == [.location, .prefectureOnly])
+        // (22)で区だけの「市の中の位置」を足した(並びは狭い範囲から広い範囲へ)。
+        #expect(ShareCardShapeMode.allCases.map(\.rawValue) == ["shapeOnly", "cityLocation", "location", "prefectureOnly"])
+        #expect(ShareCardShapeMode.allCases.map(\.title) == ["市区町村だけ", "市の中の位置", "県の中の位置", "都道府県だけ"])
+        #expect(ShareCardShapeMode.allCases.filter(\.usesSurroundingMap) == [.cityLocation, .location, .prefectureOnly])
+        #expect(ShareCardShapeMode.allCases.filter(\.showsPosition) == [.cityLocation, .location])
         #expect(ShareCardBoxStyle.storageKey != ShareCardShapeMode.storageKey)
+    }
+
+    /// 1.8.0 (22): 「市の中の位置」は政令指定都市の区と東京23区だけに出す。23区では「23区内の位置」と呼ぶ。
+    /// 区でない街・政令指定都市そのものには出さず、覚えている値が市の中の位置でも県の中の位置で描く。
+    @Test func 市の中の位置は政令市の区と23区だけに出す() {
+        let naka = ShareMunicipalityTarget(code: "23106", name: "名古屋市中区", prefectureName: "愛知県")
+        #expect(naka.shapeModeOptions == [.shapeOnly, .cityLocation, .location, .prefectureOnly])
+        #expect(naka.shapeModeOptions.map(naka.title(of:)) == ["市区町村だけ", "市の中の位置", "県の中の位置", "都道府県だけ"])
+        #expect(naka.wardGroup == .designatedCity(prefectureCode: "23", cityName: "名古屋市"))
+        #expect(naka.availableShapeMode(.cityLocation) == .cityLocation)
+
+        let shibuya = ShareMunicipalityTarget(code: "13113", name: "渋谷区", prefectureName: "東京都")
+        #expect(shibuya.shapeModeOptions.map(shibuya.title(of:)) == ["市区町村だけ", "23区内の位置", "県の中の位置", "都道府県だけ"])
+        #expect(shibuya.wardGroup == .tokyoSpecialWards)
+
+        let iwakura = ShareMunicipalityTarget(code: "23228", name: "岩倉市", prefectureName: "愛知県")
+        let nagoya = ShareMunicipalityTarget(code: "23100", name: "名古屋市", prefectureName: "愛知県", wardCodes: ["23101", "23106"])
+        let hachioji = ShareMunicipalityTarget(code: "13201", name: "八王子市", prefectureName: "東京都")
+        for town in [iwakura, nagoya, hachioji] {
+            #expect(town.wardGroup == nil)
+            #expect(town.shapeModeOptions == [.shapeOnly, .location, .prefectureOnly])
+            #expect(town.availableShapeMode(.cityLocation) == .location)
+            #expect(town.availableShapeMode(.prefectureOnly) == .prefectureOnly)
+        }
     }
 
     /// 1.8.0 (13): 書体。初めはゴシック((12)までの見た目)。写真が無いカードはいつもゴシックで描く。

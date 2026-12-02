@@ -28,6 +28,8 @@ final class SilhouetteMapStore {
     private(set) var shareDesignatedCityMaps: [String: SilhouetteMap] = [:]
     /// シェア用のカードの「県の中の位置」「都道府県だけ」と線の地図に描く、政令指定都市をまとめた県の地図(1.8.0 (17))。都道府県コード(2桁)ごと。
     private(set) var shareLocationPrefectureMaps: [String: ShareLocationPrefectureMap] = [:]
+    /// シェア用のカードの「市の中の位置」「23区内の位置」に描く、区に分けた市(23区)の地図(1.8.0 (22))。`ShareWardGroup.key`ごと。
+    private(set) var shareWardGroupMaps: [String: SilhouetteMap] = [:]
     /// シェア用のカード(豆知識・初訪問)に描く、市区町村単体の地図。行政区域コード(5桁)ごと。
     private(set) var shareMunicipalityMaps: [String: SilhouetteMap] = [:]
 
@@ -189,6 +191,31 @@ final class SilhouetteMapStore {
                 return
             }
             self.shareDesignatedCityMaps[cityCode] = map
+        }
+    }
+
+    /// 街のカードの「市の中の位置」「23区内の位置」に描く、その区のある市(23区)の地図を用意する(1.8.0 (22))。
+    /// 読み込み済み・読み込み中なら何もしない。
+    ///
+    /// 政令指定都市の地図(`loadShareDesignatedCityMapIfNeeded`)と同じ細かさで、区ごとに分けた地図にする。
+    /// 外形は描くときに区画をまとめて描く(`SilhouetteMapView.Style.outerLineArt`)ので、ここでは区の形だけを持つ。
+    /// 区から開いたときは市そのもののコードや区の一覧を持たないので、県のファイルからその市(23区)の区を名前・コードで選ぶ。
+    func loadShareWardGroupMapIfNeeded(_ group: ShareWardGroup) async {
+        guard shareWardGroupMaps[group.key] == nil else { return }
+        await load(key: "share-ward-group-\(group.key)") { repository, manifest in
+            // 政令指定都市の地図と同じフィルタにする(リポジトリはファイルごとに最初のフィルタの結果をキャッシュするため)。
+            let wards = try await repository.boundaries(
+                in: manifest.files(in: .municipalities, lod: Self.shareDesignatedCityLOD, prefectureCode: group.prefectureCode),
+                pieceFilter: BoundaryPieceFilter(visibleWidthMeters: 30_000)
+            ).filter(group.contains)
+            let builder = BoundarySilhouetteBuilder(targetPoints: Self.shareCardMapResolution, projectionKind: .mercator)
+            let map = await Task.detached(priority: .userInitiated) { builder.designatedCityMap(of: wards) }.value
+            try Task.checkCancellation()
+            guard let map else {
+                self.logger.error("\(group.key, privacy: .public)の区の境界が見つかりません")
+                return
+            }
+            self.shareWardGroupMaps[group.key] = map
         }
     }
 

@@ -88,13 +88,14 @@ struct ShareCardSubjectFactory {
 
     /// 「ポリゴン内容」で差し替える形(1.8.0 (8)、(15)で街は3択)。市区町村だけ・一回り大きな地図がまだ無いときはnil。
     ///
-    /// - この街: その県の地図で、県の中の位置か県の外形(`ShareMunicipalityTarget.locationShape(for:showsMunicipalityLines:in:)`)。
+    /// - この街: その県の地図で、県の中の位置か県の外形。区なら市(23区)の地図で市の中の位置も
+    ///   (`ShareMunicipalityTarget.locationShape(for:showsMunicipalityLines:in:)`)。
     ///   `showsMunicipalityLines`は県の中の位置で、ほかの市区町村の線を描くか(1.8.0 (19)、初期値オフ)。
     /// - 都道府県・政令指定都市: 日本地図(区画=都道府県)を薄く描き、その県を塗る。小さく描くので、進捗の隣の日本地図(`japanMap`)で足りる。
     func locationShape(
         for selection: ShareCardSelection, place: ShareCardShapeMode, showsMunicipalityLines: Bool = false
     ) -> ShareCardShape? {
-        guard place.usesPrefectureMap else { return nil }
+        guard place.usesSurroundingMap else { return nil }
         switch selection.target {
         case .town:
             return townSubject?.target.locationShape(for: place, showsMunicipalityLines: showsMunicipalityLines, in: store)
@@ -106,10 +107,10 @@ struct ShareCardSubjectFactory {
         }
     }
 
-    /// 「ポリゴン内容」に使う地図(街は県の地図、都道府県・政令指定都市は日本地図)を用意する。
-    func loadLocationMap(for selection: ShareCardSelection) async {
+    /// 「ポリゴン内容」に使う地図(街は県の地図か、市の中の位置なら市・23区の地図。都道府県・政令指定都市は日本地図)を用意する。
+    func loadLocationMap(for selection: ShareCardSelection, place: ShareCardShapeMode) async {
         switch selection.target {
-        case .town: await townSubject?.target.loadLocationMap(in: store)
+        case .town: await townSubject?.target.loadLocationMap(for: place, in: store)
         case .region: await store.loadJapanMapIfNeeded()
         }
     }

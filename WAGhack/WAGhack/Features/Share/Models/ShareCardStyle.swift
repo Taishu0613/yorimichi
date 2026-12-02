@@ -189,10 +189,15 @@ nonisolated enum ShareCardStacking: String, CaseIterable, Identifiable, Hashable
 /// 「都道府県だけ」を足した。選べるのは街から開いた旅の写真だけ(`ShareCardChoice.canChoosePolygonContent`)。
 /// (17)から、都道府県だけを選ぶと県のカードになる(`ShareTripPlace`。(18)から地図はその県の外形だけ)。
 /// 県・全国の制覇率のカードはもともと塗った地図なので選ばせない(写真が無いカードだけ、(6)の見た目のまま見出しに日本の中の位置を添える)。
+/// (22)で、政令指定都市の区・東京23区だけに「市の中の位置」「23区内の位置」(`cityLocation`)を足した。並びは狭い範囲から広い範囲へ。
+/// 選べるかと名前は街によって変わるので、シェア画面は`ShareMunicipalityTarget.shapeModeOptions`・`title(of:)`を使う。
 /// 値はUserDefaultsに残るので`rawValue`は変えない(`shapeOnly`・`location`は(8)からの値)。
 nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashable {
     /// その市区町村の形だけ。
     case shapeOnly
+    /// その区のある市(23区)の形の中でその区を塗り、ピンを立てる(1.8.0 (22))。政令指定都市の区・東京23区だけ。
+    /// ほかの区の線は「市区町村の線」のときだけ描く(県の中の位置と同じ)。
+    case cityLocation
     /// 県の形の中でその市区町村を塗り、ピンを立てる。ほかの市区町村の線は「市区町村の線」のときだけ描く(1.8.0 (19))。
     case location
     /// 県の外形だけ(中の市区町村の線は描かない)。塗りは県全体(1.8.0 (15))。
@@ -203,13 +208,17 @@ nonisolated enum ShareCardShapeMode: String, CaseIterable, Identifiable, Hashabl
     var title: String {
         switch self {
         case .shapeOnly: "市区町村だけ"
+        case .cityLocation: "市の中の位置"
         case .location: "県の中の位置"
         case .prefectureOnly: "都道府県だけ"
         }
     }
 
-    /// その街の県の地図(区画=市区町村)を使うか。
-    var usesPrefectureMap: Bool { self != .shapeOnly }
+    /// その街より広い範囲の地図(県の地図、市の中の位置なら市・23区の地図)を使うか。
+    var usesSurroundingMap: Bool { self != .shapeOnly }
+
+    /// 一回り広い範囲の中でその街を塗ってピンを立てる形か。「市区町村の線」を選べる(1.8.0 (19)、(22)から市の中の位置も)。
+    var showsPosition: Bool { self == .location || self == .cityLocation }
 
     static let storageKey = "shareCardShapeMode"
     static let defaultMode: ShareCardShapeMode = .location

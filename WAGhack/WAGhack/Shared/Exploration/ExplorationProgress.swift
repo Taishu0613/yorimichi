@@ -114,6 +114,21 @@ nonisolated enum DesignatedCity {
     }
 }
 
+/// 東京23区(特別区)。地図で23区をまとめて紫で示し、シェアの「23区内の位置」で23区の地図を描くのに使う(1.8.0 (22))。
+///
+/// 特別区は名前に「市」が無く`DesignatedCity`では見分けられないので、行政区域コード(13101 千代田区〜13123 江戸川区)で見分ける。
+/// 踏破率の数え方は変えない(23区はこれまでどおり1区ずつ数える)。
+nonisolated enum TokyoSpecialWards {
+    /// 23区をまとめた区画のコード(`DesignatedCity.key`と同じ形。境界データに23区全体のコードが無いため)。
+    static let key = "13/東京23区"
+    static let name = "東京23区"
+    static let codes: Set<String> = Set((101...123).map { "13\($0)" })
+
+    static func contains(code: String) -> Bool {
+        codes.contains(code)
+    }
+}
+
 struct ExplorationSummary {
     let prefectures: [PrefectureExploration]
     let eligibleCodes: Set<String>

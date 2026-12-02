@@ -31,8 +31,9 @@ enum ShareCardSheetEntry {
 ///    箱を使うレイアウト(標準・小さい箱)のときだけ、その下に小さく箱の見た目(アプリの色・白の線・黒の線。(13)〜(18)の枠線は(19)で消し、いつも「なし」)、
 ///    ポリゴン「大きく」なら並び(上下・左右・重ねる、1.8.0 (17))。
 /// 4. ポリゴンについて(写真・動画を敷いたときだけ): ポリゴンの表示(大きく / 文章の横 / なし)と、
-///    街から開いた旅の写真ならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ。写真が無くても出す。街か県のカードかも決める)と、
-///    県の中の位置なら「市区町村の線」(初期値オフ。オフなら県の外形と街の塗りとピンだけ、1.8.0 (19))。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
+///    街から開いた旅の写真ならポリゴン内容(市区町村だけ / 県の中の位置 / 都道府県だけ。政令指定都市の区は市の中の位置、
+///    東京23区は23区内の位置も(1.8.0 (22))。写真が無くても出す。街か県のカードかも決める)と、
+///    県の中の位置・市の中の位置なら「市区町村の線」(初期値オフ。オフなら県の外形と街の塗りとピンだけ、1.8.0 (19))。縦書き・線の地図でも表示を選べる(大きく・文章の横はそのレイアウトの決まった所に線の地図、なしなら添えない)。
 /// 5. テキストについて: 街のカードのテキスト内容(なし(初訪問)・みどころ・都市伝説・スポット)、初訪問なら情報(全国・県内・年月日、1.8.0 (12))、
 ///    スポットなら載せるスポット(マスタのスポットと、最後に「カスタム」。カスタムはスポット名と説明を30文字まで書く、1.8.0 (18))と
 ///    「説明を表示」(オフならスポット名だけ、1.8.0 (19))、
@@ -148,15 +149,17 @@ struct ShareCardSheet: View {
     var body: some View {
         let summary = summaryStore.summary(municipalities: municipalities, savedPlaces: savedPlaces, visitedPrefectures: visitedPrefectures)
         let candidates = ShareScopeCandidates(summary: summary, including: includedScope)
-        let selection = makeSelection(candidates: candidates)
+        // 覚えている「ポリゴン内容」が、この街で選べないもの(区でない街の市の中の位置)なら県の中の位置で描く(1.8.0 (22))。
+        let effectiveShapeMode = townSubject?.target.availableShapeMode(shapeMode) ?? shapeMode
+        let selection = makeSelection(candidates: candidates, shapeMode: effectiveShapeMode)
         let factory = factory
         let backdropKey = factory.backdropKey(for: selection, size: size)
         let isMapReady = factory.isMapReady(for: selection)
         let hasBackground = photo != nil || video != nil
         // 「ポリゴン内容」は街のカードだけが選ぶ。県・政令市は写真が無いときだけ日本の中の位置を添える(`ShareCardSelection.shapePlace`)。
         // 縦書き・線の地図の線の地図も、この形を使う。
-        let shapePlace = selection.shapePlace(chosen: shapeMode, hasBackground: hasBackground)
-        let usesLocation = shapePlace.usesPrefectureMap
+        let shapePlace = selection.shapePlace(chosen: effectiveShapeMode, hasBackground: hasBackground)
+        let usesLocation = shapePlace.usesSurroundingMap
         let locationShape = usesLocation ? factory.locationShape(for: selection, place: shapePlace, showsMunicipalityLines: showsMunicipalityLines) : nil
         ShareCardSheetScaffold(
             navigationTitle: navigationTitle,
@@ -197,7 +200,11 @@ struct ShareCardSheet: View {
             }
             // ポリゴン内容は街のカードか県のカードかも決めるので、写真が無くても出す(写真が無いときはポリゴンの表示を出さない)。
             ShareCardPolygonControls(
-                polygonStyle: $polygonStyle, shapeMode: $shapeMode, showsMunicipalityLines: $showsMunicipalityLines,
+                polygonStyle: $polygonStyle,
+                shapeMode: Binding(get: { effectiveShapeMode }, set: { shapeMode = $0 }),
+                showsMunicipalityLines: $showsMunicipalityLines,
+                shapeModeOptions: townSubject?.target.shapeModeOptions ?? ShareCardShapeMode.allCases,
+                shapeModeTitle: { townSubject?.target.title(of: $0) ?? $0.title },
                 showsPolygonStyle: hasBackground,
                 canChoosePlace: choice.canChoosePolygonContent(hasTown: townSubject != nil)
             )
@@ -242,9 +249,9 @@ struct ShareCardSheet: View {
             guard let scope = selection.mapScope else { return }
             await loadMap(for: scope, summary: summary)
         }
-        .task(id: LocationRequest(target: selection.target, usesLocation: usesLocation)) {
+        .task(id: LocationRequest(target: selection.target, place: shapePlace)) {
             guard usesLocation else { return }
-            await factory.loadLocationMap(for: selection)
+            await factory.loadLocationMap(for: selection, place: shapePlace)
         }
         // 写真を敷いている間は地図が見えないので撮らない。写真を外したら、その時の範囲・形で撮る。
         .task(id: BackdropRequest(key: backdropKey, isMapReady: isMapReady, needsMap: !hasBackground)) {
@@ -326,7 +333,7 @@ struct ShareCardSheet: View {
         }
     }
 
-    private func makeSelection(candidates: ShareScopeCandidates) -> ShareCardSelection {
+    private func makeSelection(candidates: ShareScopeCandidates, shapeMode: ShareCardShapeMode) -> ShareCardSelection {
         choice.selection(
             shapeMode: shapeMode,
             townPrefectureCode: townSubject.map { String($0.target.code.prefix(2)) },
@@ -446,7 +453,8 @@ struct ShareCardSheet: View {
 
     private struct LocationRequest: Hashable {
         let target: ShareCardTarget
-        let usesLocation: Bool
+        /// 市の中の位置と県の中の位置で読む地図が違うので、選んだものごとに読む(1.8.0 (22))。
+        let place: ShareCardShapeMode
     }
 
     private struct PositionScope: Equatable {

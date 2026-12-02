@@ -70,6 +70,18 @@ nonisolated enum DesignatedCityOutline {
         }
     }
 
+    /// 東京23区をまとめた外周の境界(地図の紫の縁取り・塗り、1.8.0 (22))。`code`は`TokyoSpecialWards.key`。
+    /// 政令指定都市と同じく、23区の共有の辺を消して作る。渡した境界に23区が1つも無ければnil。
+    /// 区は東京都のファイルにまとまっているので、1つでもあれば23区は全部入っている前提。
+    static func tokyoSpecialWardsBoundary(in boundaries: [AdministrativeBoundary]) -> AdministrativeBoundary? {
+        let wards = boundaries.filter { TokyoSpecialWards.contains(code: $0.code) }
+        guard let first = wards.first else { return nil }
+        return AdministrativeBoundary(
+            code: TokyoSpecialWards.key, name: TokyoSpecialWards.name, prefectureCode: first.prefectureCode,
+            polygons: rings(of: wards.flatMap(\.polygons))
+        )
+    }
+
     /// 頂点を完全一致で比べるためのキー(`CLLocationCoordinate2D`はHashableでないため)。
     private struct Point: Hashable {
         let latitude: Double

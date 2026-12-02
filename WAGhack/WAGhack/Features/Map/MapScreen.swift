@@ -509,6 +509,7 @@ struct MapScreen: View {
                 visitedCodes: visitedMunicipalityCodes,
                 designatedCityOutlines: puzzleStore.designatedCityOutlines,
                 designatedCities: designatedCityMapState,
+                tokyoSpecialWardsOutlines: puzzleStore.tokyoSpecialWardsOutlines,
                 currentCode: viewModel.currentVisit?.municipality.code,
                 prefectureConquestLevels: prefectureConquestLevels,
                 emphasis: areaEffect.emphasis,

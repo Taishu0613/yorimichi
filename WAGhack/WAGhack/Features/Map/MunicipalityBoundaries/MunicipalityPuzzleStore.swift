@@ -71,6 +71,9 @@ final class MunicipalityPuzzleStore {
     /// 今の表示範囲の政令指定都市の外周(`DesignatedCityOutline`)。`code`は`DesignatedCity.key`。
     /// 縁取り専用で穴を持たない。市区町村の読み込みのときだけ用意する(それ以外は空)。
     private(set) var designatedCityOutlines: [BoundaryPiece] = []
+    /// 今の表示範囲の東京23区をまとめた外周(`DesignatedCityOutline.tokyoSpecialWardsBoundary`、1.8.0 (22))。`code`は`TokyoSpecialWards.key`。
+    /// 政令指定都市の外周と同じく縁取りと薄い塗り専用。市区町村の読み込みのときだけ用意する(それ以外は空)。
+    private(set) var tokyoSpecialWardsOutlines: [BoundaryPiece] = []
     /// 未訪問の市区町村(網目)まで描くか。falseのときは訪問済み・現在地のピースだけを描く。
     private(set) var showsUnvisitedMunicipalities = false
     private(set) var displayMode: BoundaryDisplayMode = .municipalities
@@ -249,6 +252,7 @@ final class MunicipalityPuzzleStore {
             municipalityPieces = []
             municipalityMeshLines = []
             designatedCityOutlines = []
+            tokyoSpecialWardsOutlines = []
             updateLineWidths(for: scale)
             return
         }
@@ -311,6 +315,9 @@ final class MunicipalityPuzzleStore {
             designatedCityOutlines = makePieces(
                 "designatedCity", lod: lod, from: designatedCities(from: municipalities), within: searchBox, filter: drawFilter
             )
+            tokyoSpecialWardsOutlines = makePieces(
+                "tokyoSpecialWards", lod: lod, from: tokyoSpecialWards(from: municipalities), within: searchBox, filter: drawFilter
+            )
             // 同じ値を書き戻しても観測している地図全体の再評価が走るため、変わったときだけ書き換える。
             if showsUnvisited != showsUnvisitedMunicipalities {
                 showsUnvisitedMunicipalities = showsUnvisited
@@ -362,6 +369,15 @@ final class MunicipalityPuzzleStore {
             designatedCityCache[key] = city
             return city
         }
+    }
+
+    /// 読み込んだ区から、東京23区をまとめた外周を作る(1.8.0 (22))。キャッシュは政令指定都市と共有する(キーが重ならないため)。
+    private func tokyoSpecialWards(from municipalities: [AdministrativeBoundary]) -> [AdministrativeBoundary] {
+        guard municipalities.contains(where: { TokyoSpecialWards.contains(code: $0.code) }) else { return [] }
+        if let cached = designatedCityCache[TokyoSpecialWards.key] { return [cached] }
+        guard let wards = DesignatedCityOutline.tokyoSpecialWardsBoundary(in: municipalities) else { return [] }
+        designatedCityCache[TokyoSpecialWards.key] = wards
+        return [wards]
     }
 
     private func makePieces(

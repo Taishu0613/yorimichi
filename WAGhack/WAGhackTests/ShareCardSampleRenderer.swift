@@ -1,13 +1,14 @@
 import CoreGraphics
 import Foundation
+import MapKit
 import Testing
 import SwiftData
 import SwiftUI
 import UIKit
 @testable import WAGhack
 
-/// 1.8.0 (19)の見本。岩倉市の「県の中の位置」(市区町村の線なし(初期値)/あり)、名古屋市のみどころ(「訪問済み」が無いこと)、
-/// 名古屋城のスポット(説明あり/なし)と、「市区町村の線」「説明を表示」が見えるシェア画面全体。ふだんのテストでは動かさない。
+/// 1.8.0 (22)の見本。名古屋市中区の「市の中の位置」、渋谷区の「23区内の位置」と「県の中の位置」(市区町村の線は初期値のオフ)、
+/// 渋谷区で開いたシェア画面全体(ポリゴン内容に「23区内の位置」が出ること)と、東京23区を紫で縁取った地図。ふだんのテストでは動かさない。
 ///
 /// `TEST_RUNNER_SHARE_CARD_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/ShareCardSampleRenderer ...`
 /// 写真はアプリと同じくWikipediaの名所の写真(`WikipediaImageService.spotPhoto`)を使う。取れなければ`SHARE_CARD_SAMPLE_PHOTO`、
@@ -17,87 +18,108 @@ struct ShareCardSampleRenderer {
     private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
-    func 県の中の位置と訪問済みの無い豆知識とスポットの説明の見本を書き出す() async throws {
+    func 市の中の位置と23区内の位置の見本を書き出す() async throws {
         let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let nagoyaPhoto = await Self.samplePhoto(spotName: "名古屋城", municipalityName: "名古屋市")
-
         let store = SilhouetteMapStore()
-        let repository = BoundaryRepository.bundled()
-        let manifest = try await repository.loadManifest()
-        let aichiBoundaries = try await repository.boundaries(
-            in: manifest.files(in: .municipalities, lod: 0, intersecting: GeoBoundingBox(minLongitude: -180, minLatitude: -90, maxLongitude: 180, maxLatitude: 90)),
-            pieceFilter: BoundaryPieceFilter(visibleWidthMeters: 700_000)
-        ).filter { $0.prefectureCode == "23" }
-        let codes = aichiBoundaries.map(\.code)
+        let firstVisitDate = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 12))
 
-        // 岩倉市の初訪問のカード(写真、標準、ポリゴン「大きく」、県の中の位置)。市区町村の線は初期値のオフと、オンの2枚。
-        let iwakura = ShareMunicipalityTarget(code: "23228", name: "岩倉市", prefectureName: "愛知県")
-        await iwakura.loadMap(in: store)
-        await iwakura.loadLocationMap(in: store)
-        let iwakuraMap = try #require(iwakura.map(in: store))
-        let firstVisitDate = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 12))
-        let iwakuraCard = ShareCardSubject.firstVisit(
-            FirstVisitShareCardContent(
-                municipalityName: "岩倉市", prefectureName: "愛知県", progress: ExplorationCount(visited: 124, total: 1_918),
-                firstVisitDate: firstVisitDate, prefectureProgress: ExplorationCount(visited: 27, total: 54), infoLine: .defaultLine
-            ),
-            map: iwakuraMap, highlightedCodes: iwakura.highlightedCodes(in: iwakuraMap)
-        )
-        func large(_ subject: ShareCardSubject, _ shape: ShareCardShape?) -> ShareCardModel {
-            ShareCardModel(
-                subject: subject, size: .story, photo: nagoyaPhoto, boxStyle: .whiteLine, arrangement: .standard, polygonStyle: .large,
+        /// 初訪問のカード(写真、標準、白の線、ポリゴン「大きく」)。
+        func firstVisitCard(
+            _ town: ShareMunicipalityTarget, photo: UIImage, mode: ShareCardShapeMode
+        ) async throws -> ShareCardModel {
+            await town.loadMap(in: store)
+            await town.loadLocationMap(for: mode, in: store)
+            let map = try #require(town.map(in: store))
+            let shape = try #require(town.locationShape(for: mode, in: store))
+            #expect(shape.drawsOuterOutlineOnly && shape.pin != nil)
+            let subject = ShareCardSubject.firstVisit(
+                FirstVisitShareCardContent(
+                    municipalityName: town.name, prefectureName: town.prefectureName, progress: ExplorationCount(visited: 124, total: 1_918),
+                    firstVisitDate: firstVisitDate, prefectureProgress: ExplorationCount(visited: 12, total: 62), infoLine: .defaultLine
+                ),
+                map: map, highlightedCodes: town.highlightedCodes(in: map)
+            )
+            return ShareCardModel(
+                subject: subject, size: .story, photo: photo, boxStyle: .whiteLine, arrangement: .standard, polygonStyle: .large,
                 position: .initial(for: .standard), locationShape: shape
             )
         }
-        let iwakuraNoLines = try #require(iwakura.locationShape(for: .location, in: store))
-        #expect(iwakuraNoLines.drawsOuterOutlineOnly && iwakuraNoLines.pin != nil)
-        try write(large(iwakuraCard, iwakuraNoLines), name: "iwakura-location-noLines", in: directory)
-        try write(large(iwakuraCard, iwakura.locationShape(for: .location, showsMunicipalityLines: true, in: store)), name: "iwakura-location-lines", in: directory)
 
-        // 名古屋市のみどころ(県名だけで「訪問済み」が無い)と、名古屋城のスポット(説明あり・なし)。
-        let wards = codes.filter { $0.hasPrefix("231") && $0 != "23100" }
-        let nagoya = ShareMunicipalityTarget(code: "23100", name: "名古屋市", prefectureName: "愛知県", wardCodes: Set(wards))
-        await nagoya.loadMap(in: store)
-        let nagoyaMap = try #require(nagoya.map(in: store))
-        let nagoyaShape = nagoya.locationShape(for: .location, in: store)
-        let townSubject = MunicipalityShareSubject(
-            target: nagoya, isVisited: true, highlightsText: Self.highlights, legendText: "",
-            spots: YorimichiSpot.spots(fromJSON: Self.nagoyaSpotsJSON)
-        )
-        let blank = ShareCardCustomSpot(name: "", detail: "")
-        func trivia(_ kind: MunicipalityShareKind, showsSpotDetail: Bool = true) throws -> ShareCardSubject {
-            let topic = try #require(townSubject.topic(for: kind, spot: .first, customSpot: blank, showsSpotDetail: showsSpotDetail))
-            return .trivia(
-                TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: topic),
-                map: nagoyaMap, highlightedCodes: nagoya.highlightedCodes(in: nagoyaMap)
-            )
-        }
-        try write(large(trivia(.highlights), nagoyaShape), name: "nagoya-highlights", in: directory)
-        try write(large(trivia(.spots), nagoyaShape), name: "nagoyajo-spot-detail", in: directory)
-        try write(large(trivia(.spots, showsSpotDetail: false), nagoyaShape), name: "nagoyajo-spot-nameOnly", in: directory)
+        let naka = ShareMunicipalityTarget(code: "23106", name: "名古屋市中区", prefectureName: "愛知県")
+        let nakaPhoto = await Self.samplePhoto(spotName: "名古屋城", municipalityName: "名古屋市")
+        try write(await firstVisitCard(naka, photo: nakaPhoto, mode: .cityLocation), name: "nagoya-naka-cityLocation", in: directory)
 
-        // シェア画面はレイアウト「標準」・ポリゴン内容「県の中の位置」・テキスト内容「スポット」(名古屋城)で撮る
-        // (最後に選んだものを覚えておくので、その値を入れておく)。
+        let shibuya = ShareMunicipalityTarget(code: "13113", name: "渋谷区", prefectureName: "東京都")
+        let shibuyaPhoto = await Self.samplePhoto(spotName: "明治神宮", municipalityName: "渋谷区")
+        try write(await firstVisitCard(shibuya, photo: shibuyaPhoto, mode: .cityLocation), name: "shibuya-wardsLocation", in: directory)
+        try write(await firstVisitCard(shibuya, photo: shibuyaPhoto, mode: .location), name: "shibuya-prefectureLocation", in: directory)
+
+        // シェア画面はレイアウト「標準」・ポリゴン内容「23区内の位置」・初訪問で撮る(最後に選んだものを覚えておくので、その値を入れておく)。
         let defaults: [String: Any] = [
             ShareCardArrangement.storageKey: ShareCardArrangement.standard.rawValue,
-            ShareCardShapeMode.storageKey: ShareCardShapeMode.location.rawValue,
+            ShareCardShapeMode.storageKey: ShareCardShapeMode.cityLocation.rawValue,
             ShareCardPolygonStyle.storageKey: ShareCardPolygonStyle.large.rawValue,
             ShareCardStacking.storageKey: ShareCardStacking.stacked.rawValue,
             ShareCardShapeMode.showsMunicipalityLinesStorageKey: false,
-            ShareCardSpotChoice.showsDetailStorageKey: true,
         ]
         for (key, value) in defaults { UserDefaults.standard.set(value, forKey: key) }
         defer {
             for key in defaults.keys { UserDefaults.standard.removeObject(forKey: key) }
         }
-        try await writeSheetSnapshot(townSubject: townSubject, photo: nagoyaPhoto, store: store, in: directory)
+        let townSubject = MunicipalityShareSubject(target: shibuya, isVisited: true, highlightsText: "", legendText: "", spots: [])
+        try await writeSheetSnapshot(townSubject: townSubject, initialKind: .firstVisit, photo: shibuyaPhoto, store: store, in: directory)
+    }
+
+    /// メインの地図で、訪れた東京23区を紫で縁取り・薄く塗った見本(1.8.0 (22))。アプリと同じ`MunicipalityPuzzleLayer`を
+    /// 23区が入る範囲の地図に載せ、窓に出して待つ。地図のタイルは`drawHierarchy`では写らないことがあるので、
+    /// 待っている間に外から`xcrun simctl io booted screenshot`でも撮る(`SHARE_CARD_SAMPLE_MAP_WAIT`秒、既定は8秒)。
+    @Test(.enabled(if: outputDirectory != nil))
+    func 東京23区を紫で縁取った地図の見本を書き出す() async throws {
+        let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
+        let wait = Double(ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_MAP_WAIT"] ?? "") ?? 8
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 35.69, longitude: 139.74),
+            span: MKCoordinateSpan(latitudeDelta: 0.42, longitudeDelta: 0.42)
+        )
+        let windowSize = CGSize(width: 402, height: 874)
+        let puzzleStore = MunicipalityPuzzleStore()
+        let topLeft = MKMapPoint(CLLocationCoordinate2D(
+            latitude: region.center.latitude + region.span.latitudeDelta / 2, longitude: region.center.longitude - region.span.longitudeDelta / 2
+        ))
+        let bottomRight = MKMapPoint(CLLocationCoordinate2D(
+            latitude: region.center.latitude - region.span.latitudeDelta / 2, longitude: region.center.longitude + region.span.longitudeDelta / 2
+        ))
+        let visibleRect = MKMapRect(x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
+        let scale = BoundaryMapScale(visibleRect: visibleRect, mapWidthPoints: windowSize.width)
+        puzzleStore.showRegion(region, scale: scale)
+        // 渋谷区・新宿区・千代田区と、横浜市西区(政令指定都市の青と見比べるため)を訪れたことにする。
+        let visited: Set<String> = ["13113", "13104", "13101", "14103"]
+        let view = TokyoSpecialWardsMapSample(
+            store: puzzleStore, region: region, visitedCodes: visited,
+            designatedCities: DesignatedCityMapState(visitedKeys: [DesignatedCity.key(prefectureCode: "14", cityName: "横浜市")])
+        )
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: windowSize)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.windowLevel = .alert + 1
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .seconds(wait))
+        #expect(!puzzleStore.tokyoSpecialWardsOutlines.isEmpty)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(size: windowSize, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        window.isHidden = true
+        try #require(image.pngData()).write(to: directory.appendingPathComponent("map-tokyo-wards-drawHierarchy.png"))
     }
 
     /// シェア画面全体(操作の並びが分かるよう、縦に長い窓に描く)。スポット(名古屋城)で開く。`ImageRenderer`ではセグメントやメニューが描けないので、
     /// 窓に載せて`drawHierarchy`で撮る。訪問記録は架空のもの(愛知県の2市区と東京都の1区)をメモリ上のデータベースに入れる。
     private func writeSheetSnapshot(
-        townSubject: MunicipalityShareSubject, photo: UIImage, store: SilhouetteMapStore, in directory: URL
+        townSubject: MunicipalityShareSubject, initialKind: MunicipalityShareKind, photo: UIImage, store: SilhouetteMapStore, in directory: URL
     ) async throws {
         let container = try ModelContainer(
             for: SavedPlace.self, Municipality.self, VisitedPrefecture.self,
@@ -118,7 +140,7 @@ struct ShareCardSampleRenderer {
         try context.save()
 
         let entries: [(String, ShareCardSheetEntry)] = [
-            ("sheet-spot", .town(townSubject, initialKind: .spots)),
+            ("sheet-\(initialKind.rawValue)", .town(townSubject, initialKind: initialKind)),
         ]
         for (name, entry) in entries {
             let sheet = ShareCardSheet(entry: entry, silhouetteStore: store, initialPhoto: photo, initialSpot: .first)
@@ -183,5 +205,32 @@ struct ShareCardSampleRenderer {
         #expect(rendered.image.size.width * rendered.image.scale == model.size.pixelSize.width)
         let data = try #require(rendered.image.pngData())
         try data.write(to: directory.appendingPathComponent("\(name)-\(model.size.rawValue).png"))
+    }
+}
+
+/// メインの地図と同じ重ね方で、23区の縁取りを見る地図(見本用)。
+private struct TokyoSpecialWardsMapSample: View {
+    let store: MunicipalityPuzzleStore
+    let region: MKCoordinateRegion
+    let visitedCodes: Set<String>
+    let designatedCities: DesignatedCityMapState
+
+    var body: some View {
+        Map(initialPosition: .region(region)) {
+            MunicipalityPuzzleLayer(
+                municipalityPieces: store.municipalityPieces,
+                municipalityMeshLines: store.municipalityMeshLines,
+                prefectureBorders: store.prefectureBorders,
+                prefectureAreas: store.prefectureAreas,
+                visitedCodes: visitedCodes,
+                designatedCityOutlines: store.designatedCityOutlines,
+                designatedCities: designatedCities,
+                tokyoSpecialWardsOutlines: store.tokyoSpecialWardsOutlines,
+                currentCode: nil,
+                prefectureConquestLevels: nil,
+                emphasis: nil,
+                lineWidths: store.lineWidths
+            )
+        }
     }
 }

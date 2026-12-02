@@ -50,14 +50,26 @@ struct ShareMunicipalityTarget: Hashable {
     ///   ほかの市区町村の線は`showsMunicipalityLines`(シェア画面の「市区町村の線」、初期値オフ、1.8.0 (19))のときだけ描く。
     ///   オフなら県の外形と、この街の塗りとピンだけ(`ShareCardShape.drawsOuterOutlineOnly`)。
     /// - 都道府県だけ: 県の地図の区画をすべて塗り、外形だけを描く(`ShareCardShape.drawsOuterOutlineOnly`)。
-    /// 市区町村だけのとき・県の地図がまだ無いときはnil(その街だけの形で描く)。
+    /// - 市の中の位置(1.8.0 (22)、政令指定都市の区・東京23区だけ): 県の中の位置と同じ描き方で、県の代わりにその市(23区)の
+    ///   区の地図(`SilhouetteMapStore.shareWardGroupMaps`)を使う。線がオフなら市(23区)の外形と、この区の塗りとピンだけ。
+    /// 市区町村だけのとき・地図がまだ無いとき・この街で選べないとき(区でない街の市の中の位置)はnil(その街だけの形で描く)。
     func locationShape(
         for mode: ShareCardShapeMode, showsMunicipalityLines: Bool = false, in store: SilhouetteMapStore
     ) -> ShareCardShape? {
-        guard mode.usesPrefectureMap, let locationMap = store.shareLocationPrefectureMaps[prefectureCode] else { return nil }
+        if mode == .cityLocation {
+            guard let wardGroup, let map = store.shareWardGroupMaps[wardGroup.key] else { return nil }
+            let filledCodes: Set<String> = [code]
+            return ShareCardShape(
+                map: map, filledCodes: filledCodes, outlineWidth: 0.4,
+                placeholderSystemImage: "mappin.and.ellipse", isLocation: true,
+                drawsOuterOutlineOnly: !showsMunicipalityLines,
+                pin: map.centroid(of: filledCodes)
+            )
+        }
+        guard mode.usesSurroundingMap, let locationMap = store.shareLocationPrefectureMaps[prefectureCode] else { return nil }
         let map = locationMap.map(showingWardsOf: wardCityKey)
         switch mode {
-        case .shapeOnly:
+        case .shapeOnly, .cityLocation:
             return nil
         case .location:
             let filledCodes: Set<String> = [locationAreaCode]
@@ -87,10 +99,85 @@ struct ShareMunicipalityTarget: Hashable {
         return DesignatedCity.key(prefectureCode: prefectureCode, cityName: cityName)
     }
 
-    func loadLocationMap(in store: SilhouetteMapStore) async {
-        await store.loadShareLocationPrefectureMapIfNeeded(code: prefectureCode)
+    /// 「ポリゴン内容」に使う一回り広い地図を用意する。市の中の位置ならその市(23区)の地図、それ以外は県の地図。
+    func loadLocationMap(for mode: ShareCardShapeMode, in store: SilhouetteMapStore) async {
+        if mode == .cityLocation {
+            guard let wardGroup else { return }
+            await store.loadShareWardGroupMapIfNeeded(wardGroup)
+        } else {
+            await store.loadShareLocationPrefectureMapIfNeeded(code: prefectureCode)
+        }
+    }
+
+    /// この街が区なら、その区のある市(政令指定都市か東京23区、1.8.0 (22))。政令指定都市そのもの・区でない街はnil。
+    var wardGroup: ShareWardGroup? {
+        guard wardCodes == nil else { return nil }
+        return ShareWardGroup(wardCode: code, wardName: name)
+    }
+
+    /// この街で選べる「ポリゴン内容」(シェア画面の並び)。市の中の位置は区のときだけ(1.8.0 (22))。
+    var shapeModeOptions: [ShareCardShapeMode] {
+        ShareCardShapeMode.allCases.filter { $0 != .cityLocation || wardGroup != nil }
+    }
+
+    /// 選んだ(覚えている)「ポリゴン内容」を、この街で選べるものにする。区で選んだ市の中の位置を区でない街で開いたら県の中の位置で描く
+    /// (覚えている値は書き換えない。次に区を開いたときは市の中の位置に戻る)。
+    func availableShapeMode(_ chosen: ShareCardShapeMode) -> ShareCardShapeMode {
+        shapeModeOptions.contains(chosen) ? chosen : .location
+    }
+
+    /// シェア画面に出す「ポリゴン内容」の名前。23区の市の中の位置は「23区内の位置」(1.8.0 (22))。
+    func title(of mode: ShareCardShapeMode) -> String {
+        if mode == .cityLocation, let wardGroup { return wardGroup.locationTitle }
+        return mode.title
     }
 
     /// 本物の地図を撮り分けるときの名前。
     var snapshotID: String { "municipality-\(code)" }
+}
+
+/// 区をまとめた市。政令指定都市か東京23区(1.8.0 (22))。シェアの「市の中の位置」「23区内の位置」で、その市(23区)の地図を描く。
+nonisolated enum ShareWardGroup: Hashable, Sendable {
+    /// 政令指定都市(名前は「名古屋市」のように「市」まで)。
+    case designatedCity(prefectureCode: String, cityName: String)
+    case tokyoSpecialWards
+
+    /// 区の行政区域コードと名前(「名古屋市中区」「渋谷区」)から。政令指定都市の区・東京23区でなければnil。
+    init?(wardCode: String, wardName: String) {
+        if TokyoSpecialWards.contains(code: wardCode) {
+            self = .tokyoSpecialWards
+        } else if let cityName = DesignatedCity.cityName(ofWard: wardName) {
+            self = .designatedCity(prefectureCode: String(wardCode.prefix(2)), cityName: cityName)
+        } else {
+            return nil
+        }
+    }
+
+    /// 地図を覚えておくキー。
+    var key: String {
+        switch self {
+        case .designatedCity(let prefectureCode, let cityName): DesignatedCity.key(prefectureCode: prefectureCode, cityName: cityName)
+        case .tokyoSpecialWards: TokyoSpecialWards.key
+        }
+    }
+
+    var prefectureCode: String {
+        switch self {
+        case .designatedCity(let prefectureCode, _): prefectureCode
+        case .tokyoSpecialWards: "13"
+        }
+    }
+
+    /// 「ポリゴン内容」の名前。23区は「23区の中の位置」だと4つ並べたセグメントで切れるので「23区内の位置」にする。
+    var locationTitle: String {
+        switch self {
+        case .designatedCity: "市の中の位置"
+        case .tokyoSpecialWards: "23区内の位置"
+        }
+    }
+
+    /// この市(23区)の区か。
+    func contains(_ boundary: AdministrativeBoundary) -> Bool {
+        ShareWardGroup(wardCode: boundary.code, wardName: boundary.name) == self
+    }
 }

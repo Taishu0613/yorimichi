@@ -124,13 +124,19 @@ struct ShareCardArrangementControls: View {
 /// - ポリゴンの表示(〜(14)の「形」): 大きく・文章の横・なし。縦書き・線の地図でも選べる(大きく・文章の横はそのレイアウトの決まった置き方)。
 /// - ポリゴン内容(〜(14)の「県の中の位置」): 市区町村だけ・県の中の位置・都道府県だけ。街から開いた旅の写真だけ。
 ///   (17)から街のカードか県のカードかもこれで決める(都道府県だけ=県のカード)ので、表示が「なし」でも・写真が無くても出す。
-/// - 市区町村の線(1.8.0 (19)): 県の中の位置のとき、ほかの市区町村の線を描くか。初期値オフ(県の外形と街の塗りとピンだけ)。
+///   (22)から、政令指定都市の区・東京23区では「市の中の位置」「23区内の位置」も出す(並びと名前は街ごと、`shapeModeOptions`)。
+/// - 市区町村の線(1.8.0 (19)): 県の中の位置(と(22)からの市の中の位置)のとき、ほかの市区町村の線を描くか。
+///   初期値オフ(外形と街の塗りとピンだけ)。
 ///   線が出るのは写真・動画の上の線画(大きく・縦書き・線の地図)だけなので、写真・動画を敷いたときだけ出す。
 /// 出すものが無ければ見出しごと出さない。
 struct ShareCardPolygonControls: View {
     @Binding var polygonStyle: ShareCardPolygonStyle
     @Binding var shapeMode: ShareCardShapeMode
     @Binding var showsMunicipalityLines: Bool
+    /// 選べるポリゴン内容(`ShareMunicipalityTarget.shapeModeOptions`)。
+    let shapeModeOptions: [ShareCardShapeMode]
+    /// ポリゴン内容の名前(`ShareMunicipalityTarget.title(of:)`。23区は「23区内の位置」)。
+    let shapeModeTitle: (ShareCardShapeMode) -> String
     /// ポリゴンの表示を出すか(写真・動画を敷いたときだけ)。
     let showsPolygonStyle: Bool
     /// ポリゴン内容を選べるか(`ShareCardChoice.canChoosePolygonContent`)。
@@ -154,8 +160,8 @@ struct ShareCardPolygonControls: View {
         if canChoosePlace {
             ShareCardSubRow("ポリゴン内容") {
                 VStack(alignment: .leading, spacing: 6) {
-                    ShareCardSegmentedPicker(title: "ポリゴン内容", selection: $shapeMode, options: ShareCardShapeMode.allCases, label: \.title)
-                    if showsPolygonStyle, shapeMode == .location {
+                    ShareCardSegmentedPicker(title: "ポリゴン内容", selection: $shapeMode, options: shapeModeOptions, label: shapeModeTitle)
+                    if showsPolygonStyle, shapeMode.showsPosition {
                         ShareCardSmallToggle(title: "市区町村の線", isOn: $showsMunicipalityLines)
                     }
                 }
