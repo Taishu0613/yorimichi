@@ -380,6 +380,17 @@ struct DesignatedCityOutlineTests {
         #expect(TokyoSpecialWards.codes.count == 23)
     }
 
+    /// 1.8.0 (23): 地図の23区の薄い紫は、まだ訪れていない区だけに塗る(訪れた区のtealに紫を重ねない)。
+    @Test func 東京23区の紫はまだ訪れていない区だけを塗る() {
+        #expect(TokyoSpecialWardsStyle.purpleFilledWardCodes(visitedCodes: ["13201"]).isEmpty)
+        let codes = TokyoSpecialWardsStyle.purpleFilledWardCodes(visitedCodes: ["13113", "13201"], excluding: ["13104"])
+        #expect(codes.count == 21)
+        #expect(!codes.contains("13113"))
+        #expect(!codes.contains("13104"))
+        #expect(!codes.contains("13201"))
+        #expect(codes.contains("13101"))
+    }
+
     /// 同梱の境界データ(全LOD)で、23区の外周が閉じた輪になり、いちばん大きい輪が23区の本土を囲むこと。
     @Test func 同梱の境界データから東京23区の外周を作れる() async throws {
         let repository = BoundaryRepository.bundled()

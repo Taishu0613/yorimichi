@@ -74,6 +74,7 @@ struct ShareCardSampleRenderer {
     /// メインの地図で、訪れた東京23区を紫で縁取り・薄く塗った見本(1.8.0 (22))。アプリと同じ`MunicipalityPuzzleLayer`を
     /// 23区が入る範囲の地図に載せ、窓に出して待つ。地図のタイルは`drawHierarchy`では写らないことがあるので、
     /// 待っている間に外から`xcrun simctl io booted screenshot`でも撮る(`SHARE_CARD_SAMPLE_MAP_WAIT`秒、既定は8秒)。
+    /// `SHARE_CARD_SAMPLE_MAP_STYLE=dark`でダークモードの窓に出す(1.8.0 (23)。既定はライト)。
     @Test(.enabled(if: outputDirectory != nil))
     func 東京23区を紫で縁取った地図の見本を書き出す() async throws {
         let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
@@ -104,6 +105,7 @@ struct ShareCardSampleRenderer {
         window.frame = CGRect(origin: .zero, size: windowSize)
         window.rootViewController = UIHostingController(rootView: view)
         window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_MAP_STYLE"] == "dark" ? .dark : .light
         window.makeKeyAndVisible()
         try await Task.sleep(for: .seconds(wait))
         #expect(!puzzleStore.tokyoSpecialWardsOutlines.isEmpty)

@@ -32,7 +32,8 @@ struct MunicipalityPuzzleLayer: MapContent {
     /// 政令指定都市の訪問状況。訪れた市は外周を縁取る。
     let designatedCities: DesignatedCityMapState
     /// 東京23区をまとめた外周(`MunicipalityPuzzleStore.tokyoSpecialWardsOutlines`、1.8.0 (22))。
-    /// 政令指定都市と同じく、区を1つでも訪れたら紫で縁取り、薄く塗る(`TokyoSpecialWardsStyle`)。
+    /// 区を1つでも訪れたら外周を紫で縁取る(`TokyoSpecialWardsStyle`)。中の塗りは、まだ訪れていない区だけを
+    /// 区ごとに薄い紫で塗る(1.8.0 (23)。`tokyoSpecialWardPurplePieces`参照)。
     let tokyoSpecialWardsOutlines: [BoundaryPiece]
     /// 現在地の市区町村。「次にはめるピース」として縁取りで目立たせる。
     let currentCode: String?
@@ -59,6 +60,13 @@ struct MunicipalityPuzzleLayer: MapContent {
         // 線には`mapOverlayLevel`を付けない(付けると描かれない。県境の線のコメント参照)。
         // 見た目は未訪問のピースの線(`MunicipalityPieceStyle`)と同じにする。
         // 一筆書きのため同じ区間を往復する部分があるが、1本の線の中の重なりは濃く見えない(iOS 26.5シミュレータで確認)。
+        // 23区のまだ訪れていない区の薄い紫(1.8.0 (23))。網目より先(下)に置き、隣どうしの区の継ぎ目を網目の線で覆う。
+        // 線は描かない。区の境は網目の線がそのまま示すので、未訪問の区の見た目(網目の線)は変わらない。
+        ForEach(tokyoSpecialWardPurplePieces) { piece in
+            MapPolygon(piece.polygon)
+                .foregroundStyle(TokyoSpecialWardsStyle.fill)
+                .mapOverlayLevel(level: .aboveRoads)
+        }
         if prefectureConquestLevels == nil {
             let meshStyle = MunicipalityPieceStyle(isVisited: false, lineWidths: lineWidths)
             ForEach(municipalityMeshLines) { line in
@@ -83,12 +91,8 @@ struct MunicipalityPuzzleLayer: MapContent {
                 .foregroundStyle(DesignatedCityStyle.fill)
                 .mapOverlayLevel(level: .aboveRoads)
         }
-        // 東京23区も政令指定都市と同じ描き方で、色だけ紫にする(1.8.0 (22))。
-        ForEach(visitedTokyoSpecialWardsOutlines) { outline in
-            MapPolygon(outline.polygon)
-                .foregroundStyle(TokyoSpecialWardsStyle.fill)
-                .mapOverlayLevel(level: .aboveRoads)
-        }
+        // 東京23区は外周の塗りを置かない(1.8.0 (23))。政令指定都市のように外周全体を塗ると、訪れた区のtealに紫が重なって
+        // くすんだ色になるため。代わりにまだ訪れていない区だけを紫で塗る(網目の前の`tokyoSpecialWardPurplePieces`)。
         ForEach(prefectureBorders) { border in
             // 線には`mapOverlayLevel(.aboveLabels)`を付けないこと。付けると線が描かれなくなる
             // (iOS 26.5シミュレータで確認。ポリゴンは同じ指定で描ける)。既定の階層でも市区町村の上に見えている。
@@ -191,6 +195,15 @@ struct MunicipalityPuzzleLayer: MapContent {
         guard prefectureConquestLevels == nil, !tokyoSpecialWardsOutlines.isEmpty,
               !visitedCodes.isDisjoint(with: TokyoSpecialWards.codes) else { return [] }
         return tokyoSpecialWardsOutlines
+    }
+
+    /// 薄い紫で塗る23区の区のピース。外周を縁取るとき(`visitedTokyoSpecialWardsOutlines`と同じ条件)だけ。
+    /// 現在地と演出中の区域は、その見た目(`visibleMunicipalityPieces`で描く)を優先して紫を重ねない。
+    private var tokyoSpecialWardPurplePieces: [BoundaryPiece] {
+        guard !visitedTokyoSpecialWardsOutlines.isEmpty else { return [] }
+        let excludedCodes = Set([currentCode, municipalityEmphasis?.code].compactMap { $0 })
+        let codes = TokyoSpecialWardsStyle.purpleFilledWardCodes(visitedCodes: visitedCodes, excluding: excludedCodes)
+        return municipalityPieces.filter { codes.contains($0.code) }
     }
 
     private var currentPieces: [BoundaryPiece] {
@@ -324,12 +337,22 @@ enum DesignatedCityStyle {
     }
 }
 
-/// 東京23区の見た目(1.8.0 (22))。政令指定都市(`DesignatedCityStyle`)と同じ描き方で、色だけを紫(.purple)にする。
+/// 東京23区の見た目(1.8.0 (22))。外周の線は政令指定都市(`DesignatedCityStyle`)と同じ描き方で、色だけを紫(.purple)にする。
 /// 政令指定都市の青、区の塗りのtealと見分けられるよう、システムの紫を使う。線の太さは政令指定都市と同じ。
+///
+/// 塗りは外周全体ではなく、まだ訪れていない区だけに置く(1.8.0 (23))。訪れた区のtealに紫を重ねると
+/// 色が混ざって灰色がかった濁った色に見えたため、tealと紫が同じ場所に重ならないようにしている。
 enum TokyoSpecialWardsStyle {
     /// ダークモードの地図では暗い背景に沈むため、政令指定都市と同じく少し濃くする。
     static let outlineStroke = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.6, dark: 0.8)
     static let fill = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.15, dark: 0.24)
+
+    /// 薄い紫で塗る区のコード。23区を1つも訪れていなければ空(外周の縁取りと同じく、強調そのものを出さない)。
+    /// 訪れた区はtealだけで塗るので含めない。`excludedCodes`(現在地・演出中の区域)は、その見た目を優先して含めない。
+    static func purpleFilledWardCodes(visitedCodes: Set<String>, excluding excludedCodes: Set<String> = []) -> Set<String> {
+        guard !visitedCodes.isDisjoint(with: TokyoSpecialWards.codes) else { return [] }
+        return TokyoSpecialWards.codes.subtracting(visitedCodes).subtracting(excludedCodes)
+    }
 }
 
 /// 現在地の市区町村の縁取り。訪問の有無にかかわらず示す。色は現在地カード・選択中ピンの.tealと揃える。
