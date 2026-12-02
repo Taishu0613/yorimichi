@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreLocation
+import MapKit
 import SwiftUI
 import Testing
 @testable import WAGhack
@@ -59,5 +60,42 @@ struct LiftedAreaOutlineTests {
 
     private func coordinate(_ longitude: Double, _ latitude: Double) -> CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
+struct DesignatedCityPressPolicyTests {
+    @Test func 市が画面に収まるくらい引いていれば市まるごとを選ぶ() {
+        let city = MKMapRect(x: 0, y: 0, width: 100, height: 80)
+        #expect(DesignatedCityPressPolicy.selectsWholeCity(cityRect: city, visibleRect: MKMapRect(x: 0, y: 0, width: 120, height: 200)))
+    }
+
+    @Test func 市がはみ出すくらい寄っていれば区を選ぶ() {
+        let city = MKMapRect(x: 0, y: 0, width: 100, height: 80)
+        #expect(!DesignatedCityPressPolicy.selectsWholeCity(cityRect: city, visibleRect: MKMapRect(x: 0, y: 0, width: 90, height: 200)))
+        #expect(!DesignatedCityPressPolicy.selectsWholeCity(cityRect: city, visibleRect: MKMapRect(x: 0, y: 0, width: 120, height: 70)))
+    }
+
+    @Test func 表示範囲がまだ分からなければ区を選ぶ() {
+        let city = MKMapRect(x: 0, y: 0, width: 100, height: 80)
+        #expect(!DesignatedCityPressPolicy.selectsWholeCity(cityRect: city, visibleRect: MKMapRect.null))
+    }
+
+    @Test func 指をほとんど動かしていなければ押し続けているとみなす() {
+        #expect(DesignatedCityPressPolicy.isHoldingStill(CGSize(width: 3, height: -4)))
+        #expect(!DesignatedCityPressPolicy.isHoldingStill(CGSize(width: 0, height: -20)))
+    }
+
+    @Test func 島をすべて囲む範囲を返す() {
+        let west = BoundaryPolygon(
+            exterior: [], holes: [], boundingBox: GeoBoundingBox(minLongitude: 136.8, minLatitude: 35.1, maxLongitude: 136.9, maxLatitude: 35.2)
+        )
+        let east = BoundaryPolygon(
+            exterior: [], holes: [], boundingBox: GeoBoundingBox(minLongitude: 137.0, minLatitude: 35.0, maxLongitude: 137.1, maxLatitude: 35.1)
+        )
+        let rect = DesignatedCityPressPolicy.mapRect(of: [west, east])
+        let northWest = MKMapPoint(CLLocationCoordinate2D(latitude: 35.2, longitude: 136.8))
+        let southEast = MKMapPoint(CLLocationCoordinate2D(latitude: 35.0, longitude: 137.1))
+        #expect(abs(rect.minX - northWest.x) < 1 && abs(rect.minY - northWest.y) < 1)
+        #expect(abs(rect.maxX - southEast.x) < 1 && abs(rect.maxY - southEast.y) < 1)
     }
 }
