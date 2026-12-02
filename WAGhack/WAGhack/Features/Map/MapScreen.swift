@@ -482,6 +482,20 @@ struct MapScreen: View {
                 actionTask?.cancel()
                 areaEffect.settleImmediately()
             }
+            // 地図の高さは、この画面のいちばん外側で測る(1.8.0 (21))。
+            // (20)までは地図そのもの(下の余白`safeAreaPadding`の内側)で測っていた。内側の枠は余白の分だけ縮むうえ、
+            // 詳細表示中は余白(`mapBottomInset`)がこの高さの半分なので、「高さが縮む→余白が減る→高さが伸びる→…」と
+            // 互いに書き換え合い、そのたびに地図(区域のポリゴン)ごと描き直していた。キーボードの出入りで高さが変わると、
+            // 小数の端数で2つの値を行き来したまま止まらず、シェア画面のスポットのカスタム入力で固まって落ちた(実機のログで確認)。
+            // いちばん外側の枠は親(画面)が決めるので、中の余白に左右されない。`MapFullFrameRect`の「地図のビュー全体の高さ」もこれ。
+            // 念のため1pt単位に丸め、小数の端数だけの変化では描き直さない。
+            // なお、ここに`.ignoresSafeArea(.keyboard)`を付けると、シートの裏のこの画面の高さがキーボードの出入りで
+            // 何度も少しずつ変わり(シミュレータで4回)、かえって描き直しが増えた。付けなければ出入りごとに1〜2回で決まる。
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height.rounded()
+            } action: { height in
+                mapHeight = height
+            }
     }
 
     private func mapLayer(prefecture: PrefectureExploration?, summary: ExplorationSummary) -> some View {
@@ -555,11 +569,6 @@ struct MapScreen: View {
         }
         .onChange(of: loadingBoundaryMode, initial: true) { _, mode in
             puzzleStore.setDisplayMode(mode)
-        }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
-        } action: { height in
-            mapHeight = height
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.width
