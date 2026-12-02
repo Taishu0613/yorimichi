@@ -19,6 +19,9 @@ import SwiftUI
 /// ステッカーは書き出しと同じく、動画の画面に縦横比を保って真ん中に収める(`ShareVideoExporter.stickerFrame`)。
 /// ピンチはまとまり全体の大きさ(`ShareCardPosition.contentScale`)を変える。
 /// 左上の小さなボタンで再生・一時停止を切り替える(1.8.0 (19))。
+///
+/// 写真・動画を2つ以上敷いたとき(1.8.0 (25))は、めくるプレビュー(`ShareCardPagedPreview`)の1ページとして使う。
+/// そのときは形にも文字にも触れていない所のドラッグでは何も動かさず、横にはじいたらめくる(`onPageSwipe`)。
 struct ShareCardInteractivePreview: View {
     /// 最後に組んだカード。位置だけはこの画面の`position`に差し替えて描く。
     let model: ShareCardModel?
@@ -30,9 +33,22 @@ struct ShareCardInteractivePreview: View {
     /// ↺で戻す位置(レイアウトごとの初めの位置)。今の位置がこれと違うときだけ↺を出す。
     var initialPosition: ShareCardPosition = .initial
     /// 動画のステッカーのとき、下に流す動画と、その大きさ(縦横比を決める)。
-    var video: (player: AVPlayer, displaySize: CGSize)? = nil
+    /// めくるプレビューで見ていないページは`player`をnilにし、動画の1コマ目(`poster`)を出す(流すのは見ているページだけ、1.8.0 (25))。
+    var video: (player: AVPlayer?, poster: UIImage?, displaySize: CGSize)? = nil
     /// 動画を一時停止にしているか(プレビューの左上のボタンで切り替える、1.8.0 (19))。動画が無ければ使わない。
     var isVideoPaused: Binding<Bool>? = nil
+    /// 形にも文字にも触れていない所を横にはじいたときに呼ぶ(めくるプレビュー、1.8.0 (25))。左へはじけば1、右へは-1。
+    /// nilのとき((24)までと1つだけのとき)は、そこからのドラッグでも文字を動かす。
+    /// カードの上ではこのドラッグがプレビューのスクロールより先に指を取るので、めくるのはここで受けて知らせる
+    /// (カードの外の余白からは、ふつうにスクロールしてめくれる)。
+    var onPageSwipe: ((Int) -> Void)? = nil
+
+    private var allowsPageSwipe: Bool { onPageSwipe != nil }
+
+    /// これより長く横にはじいたら、めくる(画面のpt。指を離した後の勢いも含める)。
+    private static let pageSwipeDistance: CGFloat = 60
+    /// プレビューの下の操作の案内を出すか。めくるプレビューでは、ページの外に1つだけ出す。
+    var showsHint = true
 
     /// 箱とポリゴンの枠(カードのpt、ずらした後)。触った方を決めるのと、離したときの吸い付きに使う。
     @State private var textFrame: CGRect?
@@ -48,6 +64,8 @@ struct ShareCardInteractivePreview: View {
     private enum DragTarget {
         case text
         case polygon
+        /// 形にも文字にも触れていない(`onPageSwipe`があるとき)。何も動かさず、離したときに動いていなければタップとして寄せる。
+        case none
     }
 
     private struct DragStart {
@@ -63,16 +81,23 @@ struct ShareCardInteractivePreview: View {
         if let model, model.usesPhotoLayout, model.size == size {
             VStack(spacing: 8) {
                 livePreview(model)
-                Label(
-                    model.isVideoSticker ? "タップで寄せる・形と文字はドラッグで別々に・ピンチで大きさ" : "タップで寄せる・形と文字はドラッグで別々に動かす",
-                    systemImage: "hand.tap"
-                )
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Pop.muted)
+                if showsHint {
+                    Self.hint(isVideoSticker: model.isVideoSticker)
+                }
             }
         } else {
             ShareCardPreview(rendered: rendered, size: size)
         }
+    }
+
+    /// プレビューの下の操作の案内。
+    static func hint(isVideoSticker: Bool) -> some View {
+        Label(
+            isVideoSticker ? "タップで寄せる・形と文字はドラッグで別々に・ピンチで大きさ" : "タップで寄せる・形と文字はドラッグで別々に動かす",
+            systemImage: "hand.tap"
+        )
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(Pop.muted)
     }
 
     private func livePreview(_ model: ShareCardModel) -> some View {
@@ -86,9 +111,21 @@ struct ShareCardInteractivePreview: View {
             let scale = min(proxy.size.width / cardSize.width, proxy.size.height / cardSize.height)
             ZStack {
                 if let video {
-                    ShareVideoPlayerView(player: video.player)
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .background(Color.black)
+                    if let player = video.player {
+                        ShareVideoPlayerView(player: player)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .background(Color.black)
+                    } else {
+                        Color.black
+                            .overlay {
+                                if let poster = video.poster {
+                                    Image(uiImage: poster)
+                                        .resizable()
+                                        .scaledToFit()
+                                }
+                            }
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
                 }
                 ShareCardCanvas(model: live)
                     .frame(width: cardSize.width, height: cardSize.height)
@@ -117,7 +154,7 @@ struct ShareCardInteractivePreview: View {
             // まとめた読み上げ(`accessibilityElement`)の外に置き、↺・再生/一時停止はボタンとして読み上げる。
             .overlay(alignment: .topTrailing) { resetButton }
             .overlay(alignment: .topLeading) {
-                if video != nil, let isVideoPaused {
+                if video?.player != nil, let isVideoPaused {
                     playPauseButton(isPaused: isVideoPaused)
                 }
             }
@@ -196,14 +233,18 @@ struct ShareCardInteractivePreview: View {
     private func dragGesture(scale: CGFloat, cardSize: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                isInteracting = true
                 var start = dragStart ?? makeDragStart(at: CGPoint(x: value.startLocation.x / scale, y: value.startLocation.y / scale))
+                // 何にも触れていなければ、めくる指(ページのスクロール)を止めない。
+                if start.target != .none {
+                    isInteracting = true
+                }
                 if !start.hasMoved, hypot(value.translation.width, value.translation.height) < Self.tapSlop {
                     dragStart = start
                     return
                 }
                 start.hasMoved = true
                 dragStart = start
+                guard start.target != .none else { return }
                 let moved = CGSize(width: value.translation.width / scale, height: value.translation.height / scale)
                 let aligned = ShareCardPosition.alignedToCenterLines(offset: moved, groupFrameWithoutOffset: start.frame, cardSize: cardSize)
                 setOffset(for: start, visualDelta: aligned.offset)
@@ -219,6 +260,14 @@ struct ShareCardInteractivePreview: View {
                     // タップ: タップした所に一番近い位置へまとまりを寄せる。
                     let point = CGPoint(x: value.location.x / scale / cardSize.width, y: value.location.y / scale / cardSize.height)
                     withAnimation(.snappy) { position = position.placed(at: .nearest(toUnitPoint: point)) }
+                    return
+                }
+                guard start.target != .none else {
+                    // 何にも触れずに横へはじいたら、隣の写真・動画へめくる。
+                    let predicted = value.predictedEndTranslation
+                    if abs(predicted.width) > Self.pageSwipeDistance, abs(predicted.width) > abs(predicted.height) {
+                        onPageSwipe?(predicted.width < 0 ? 1 : -1)
+                    }
                     return
                 }
                 let moved = CGSize(
@@ -241,12 +290,15 @@ struct ShareCardInteractivePreview: View {
         if let polygonFrame, polygonFrame.contains(point) {
             return DragStart(target: .polygon, offset: position.polygonOffset, frame: polygonFrame)
         }
+        if allowsPageSwipe {
+            return DragStart(target: .none, offset: .zero, frame: .zero)
+        }
         return DragStart(target: .text, offset: position.offset, frame: textFrame ?? .zero)
     }
 
     private func currentOffset(of target: DragTarget) -> CGSize {
         switch target {
-        case .text: position.offset
+        case .text, .none: position.offset
         case .polygon: position.polygonOffset
         }
     }
@@ -261,6 +313,7 @@ struct ShareCardInteractivePreview: View {
         switch start.target {
         case .text: position.offset = offset
         case .polygon: position.polygonOffset = offset
+        case .none: break
         }
     }
 

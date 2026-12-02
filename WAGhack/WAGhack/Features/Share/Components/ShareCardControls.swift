@@ -239,64 +239,61 @@ struct ShareCardSegmentedControl<Value: Hashable & Identifiable>: View {
 
 /// 背景の写真・動画を選ぶ・外す。写真はどのカードでも全面の背景で、カードの印象を大きく変えるので、シェア画面のいちばん上に置く(1.8.0 (11))。
 /// まだ無ければ「写真を選ぶ」「動画を選ぶ」を目立たせる。動画(1.8.0 (14))を選ぶと、カードは動画に重ねるステッカーになる。
-/// 写真と動画はどちらか一方(選んだ方に置き換える。シェア画面が`photoItem`・`videoItem`の変化で片方を外す)。
+///
+/// 1.8.0 (25)から、写真ライブラリで4つまで(`ShareBackgroundSet.maximumCount`)選べ、選んだ順に並ぶ。
+/// 「写真を選ぶ」はライブラリの写真と動画をどちらも出し(写真と動画を混ぜて選べる)、「動画を選ぶ」は動画だけを出す。
+/// 選び直すと、選んだものに置き換える(前に選んだものは選んだ状態で開くので、足したり外したりもできる)。
 struct ShareCardPhotoControls: View {
-    @Binding var photoItem: PhotosPickerItem?
-    @Binding var photo: UIImage?
-    @Binding var videoItem: PhotosPickerItem?
+    @Binding var pickerItems: [PhotosPickerItem]
+    let hasPhoto: Bool
     let hasVideo: Bool
-    /// 動画を外す(一時ファイルの片付けはシェア画面が行う)。
-    let onRemoveVideo: () -> Void
+    /// 写真・動画を全部外す(一時ファイルの片付けはシェア画面が行う)。
+    let onRemove: () -> Void
     /// 動画を読み込んでいる間。
     let isLoadingVideo: Bool
     /// 写真・動画を読み込めなかったときの案内。
     let errorMessage: String?
 
+    private var hasBackground: Bool { hasPhoto || hasVideo }
+
     var body: some View {
         ShareCardLabeledControl("背景") {
             HStack(spacing: 10) {
-                if photo == nil && !hasVideo {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
+                if !hasBackground {
+                    picker(matching: .any(of: [.images, .videos])) {
                         Label("写真を選ぶ", systemImage: "photo")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Pop.theme)
-                    PhotosPicker(selection: $videoItem, matching: .videos) {
+                    picker(matching: .videos) {
                         Label("動画を選ぶ", systemImage: "video")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Pop.theme)
                 } else {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label(photo == nil ? "写真にする" : "写真を変える", systemImage: "photo")
+                    picker(matching: .any(of: [.images, .videos])) {
+                        Label(hasPhoto ? "写真を変える" : "写真にする", systemImage: "photo")
                     }
                     .buttonStyle(.bordered)
                     .tint(Pop.theme)
-                    PhotosPicker(selection: $videoItem, matching: .videos) {
+                    picker(matching: .videos) {
                         Label(hasVideo ? "動画を変える" : "動画にする", systemImage: "video")
                     }
                     .buttonStyle(.bordered)
                     .tint(Pop.theme)
-                    Button("外す", systemImage: "xmark.circle") {
-                        if hasVideo {
-                            onRemoveVideo()
-                        } else {
-                            photoItem = nil
-                            photo = nil
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Pop.muted)
+                    Button("外す", systemImage: "xmark.circle", action: onRemove)
+                        .buttonStyle(.bordered)
+                        .tint(Pop.muted)
                 }
             }
             // 選んだ後は3つ並ぶので、小さめにして1行に収める。
-            .controlSize(photo == nil && !hasVideo ? .regular : .small)
+            .controlSize(hasBackground ? .small : .regular)
             if isLoadingVideo {
                 ProgressView("動画を読み込んでいます")
                     .font(.footnote)
-            } else if photo == nil && !hasVideo {
+            } else if !hasBackground {
                 // 写真が無い間は、その範囲の本物の地図を薄く敷いて描いている。
-                Text("写真を選ぶと写真が主役のカードに、動画を選ぶと動画に載せるステッカーになり、レイアウトや形を選べます(今は地図を敷いています)")
+                Text("写真を選ぶと写真が主役のカードに、動画を選ぶと動画に載せるステッカーになり、レイアウトや形を選べます。\(ShareBackgroundSet.maximumCount)つまで選ぶと、まとめて作れます(今は地図を敷いています)")
                     .font(.footnote)
                     .foregroundStyle(Pop.muted)
             }
@@ -306,6 +303,14 @@ struct ShareCardPhotoControls: View {
                     .foregroundStyle(.red)
             }
         }
+    }
+
+    /// 4つまで、選んだ順に選べる写真ライブラリ。
+    private func picker(matching filter: PHPickerFilter, @ViewBuilder label: () -> some View) -> some View {
+        PhotosPicker(
+            selection: $pickerItems, maxSelectionCount: ShareBackgroundSet.maximumCount, selectionBehavior: .ordered,
+            matching: filter, label: label
+        )
     }
 }
 

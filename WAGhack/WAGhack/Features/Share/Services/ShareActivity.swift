@@ -35,6 +35,18 @@ enum ShareCardActivity {
         present(activityItems: [url, message])
     }
 
+    /// まとめて書き出した写真・動画(1.8.0 (25))。共有シートは1つにして、写真は画像、動画はファイルのURLで渡す
+    /// (「写真に保存」でまとめて保存できる)。終えたら1回のシェアとして数える。
+    static func present(files: [ShareExportedFile], message: String) {
+        let items: [Any] = files.map { file -> Any in
+            switch file {
+            case .image(let image): image
+            case .video(let url): url
+            }
+        }
+        present(activityItems: items + [message])
+    }
+
     private static func present(activityItems: [Any]) {
         guard let presenter = topViewController() else {
             logger.error("共有シートを出す画面が見つかりませんでした")

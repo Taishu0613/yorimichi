@@ -3,6 +3,7 @@ import PhotosUI
 import SwiftData
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import os
 
 /// シェア画面をどこから開いたか。開いた場所で、上の切り替え(範囲)の選択肢が変わる。
@@ -22,6 +23,9 @@ enum ShareCardSheetEntry {
 ///    動画(1.8.0 (14))を選ぶと、カードは動画に重ねる透明なステッカーになり(`ShareCardModel.isVideoSticker`)、サイズは縦長に決まる。
 ///    30秒より長い動画は、プレビューの下のスライダーで使う30秒を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
 ///    プレビューの左上のボタンで再生・一時停止を切り替え、アプリに戻ったら一時停止にしていなければ流し直す(1.8.0 (19)、`ShareVideoPlayback`)。
+///    1.8.0 (25)から写真・動画を4つまで選べる(`ShareBackgroundSet`)。2つ以上ならプレビューを左右にめくって切り替え(`ShareCardPagedPreview`)、
+///    下の選択肢は全部で同じものを使い、ポリゴンとテキストの位置だけを1つずつ動かす。シェアはまとめて書き出して共有シートを1つ開く
+///    (`ShareBatchExportController`)。1つだけなら(24)までと同じ。
 /// 2. シェアするタイプ(`ShareCardPurpose`): 旅の写真 / 県の制覇率 / 全国の制覇率。
 ///    - 旅の写真: 街から開いたら、ポリゴン内容で街か県かが決まる(1.8.0 (17)。(16)までは写真の下の「〇〇市 / 〇〇県」)。
 ///      市区町村だけ・県の中の位置なら街のカード、都道府県だけなら県のカード(その県の外形を塗り、全国の都道府県を数える。1.8.0 (18))。
@@ -74,16 +78,16 @@ struct ShareCardSheet: View {
     // MARK: 見た目
 
     @State private var size: ShareCardSize = .story
-    @State private var photoItem: PhotosPickerItem?
-    @State private var photo: UIImage?
+    /// 写真ライブラリで選んだもの(4つまで、選んだ順)。読み込んだら`backgrounds`に置き換える。
+    @State private var pickerItems: [PhotosPickerItem] = []
+    /// 背景に敷く写真・動画と、今プレビューで見ているもの(1.8.0 (25))。位置も1つずつここに持つ。
+    @State private var backgrounds: ShareBackgroundSet
     /// 写真・動画を読み込めなかったときの案内。
     @State private var photoErrorMessage: String?
-    @State private var videoItem: PhotosPickerItem?
-    /// 背景の動画(1.8.0 (14))。あれば写真は使わない。
-    @State private var video: ShareVideoClip?
     @State private var isLoadingVideo = false
     @State private var playback = ShareVideoPlayback()
     @State private var videoExporter = ShareVideoExportController()
+    @State private var batchExporter = ShareBatchExportController()
     @AppStorage(ShareCardBoxStyle.storageKey) private var boxStyle: ShareCardBoxStyle = .defaultStyle
     @AppStorage(ShareCardArrangement.storageKey) private var arrangement: ShareCardArrangement = .defaultArrangement
     /// ポリゴン「大きく」のときのポリゴンとテキストの並び(1.8.0 (17))。
@@ -106,8 +110,9 @@ struct ShareCardSheet: View {
 
     // MARK: 位置
 
-    /// まとまりの位置とポリゴンの大きさ(写真を敷いたカードだけ)。シェアする画像にも使う。
-    @State private var position: ShareCardPosition = .initial
+    /// 写真・動画が無いときの位置。写真が無いカードは位置を使わないが、カードには入れておく。
+    /// 写真・動画を敷いたときの位置は、1つずつ`backgrounds`に持つ(`position`)。
+    @State private var fallbackPosition: ShareCardPosition = .initial
     /// プレビューの上で指を動かしている間。スクロールを止め、画像の書き出しは離すまで待つ。
     @State private var isInteracting = false
 
@@ -115,9 +120,13 @@ struct ShareCardSheet: View {
 
     /// - Parameters:
     ///   - initialPhoto: 初めから敷いておく写真。見本の画像(テスト)用で、ふだんはnil。
+    ///   - initialBackgrounds: 初めから敷いておく写真・動画(1.8.0 (25)、見本の画像用)。`initialPhoto`より後に並ぶ。
+    ///   - initialPage: 初めに見せる写真・動画の番号(0から、見本の画像用)。
     ///   - initialSpot: 初めに選んでおくスポット。見本の画像(テスト)用で、ふだんはマスタの最初のスポット。
     init(
         entry: ShareCardSheetEntry, silhouetteStore: SilhouetteMapStore? = nil, initialPhoto: UIImage? = nil,
+        initialBackgrounds: [ShareBackgroundItem.Media] = [],
+        initialPage: Int = 0,
         initialSpot: ShareCardSpotChoice = .first
     ) {
         self.entry = entry
@@ -132,10 +141,39 @@ struct ShareCardSheet: View {
             choice.townKind = subject.initialKind(preferred: initialKind) ?? .highlights
         }
         _choice = State(initialValue: choice)
-        _photo = State(initialValue: initialPhoto)
+        let media = (initialPhoto.map { [ShareBackgroundItem.Media.photo($0)] } ?? []) + initialBackgrounds
+        var backgrounds = ShareBackgroundSet(items: media.map { ShareBackgroundItem(media: $0, position: .initial) })
+        if backgrounds.items.indices.contains(initialPage) {
+            backgrounds.currentID = backgrounds.items[initialPage].id
+        }
+        _backgrounds = State(initialValue: backgrounds)
+        if media.contains(where: { if case .video = $0 { true } else { false } }) {
+            _size = State(initialValue: .story)
+        }
     }
 
     private var store: SilhouetteMapStore { silhouetteStore ?? environmentStore ?? fallbackStore }
+
+    /// 今プレビューで見ている写真(動画なら nil)。
+    private var photo: UIImage? { backgrounds.current?.photo }
+    /// 今プレビューで見ている動画(1.8.0 (14))。カードは動画に重ねるステッカーになる。
+    private var video: ShareVideoClip? { backgrounds.current?.video }
+
+    /// まとまりの位置とポリゴンの大きさ。写真・動画を敷いていれば今見ているものの位置(1つずつ持つ、1.8.0 (25))。シェアする画像にも使う。
+    private var position: ShareCardPosition {
+        get { backgrounds.currentPosition ?? fallbackPosition }
+        nonmutating set {
+            if backgrounds.current != nil {
+                backgrounds.currentPosition = newValue
+            } else {
+                fallbackPosition = newValue
+            }
+        }
+    }
+
+    private var positionBinding: Binding<ShareCardPosition> {
+        Binding(get: { position }, set: { position = $0 })
+    }
 
     private var townSubject: MunicipalityShareSubject? {
         if case .town(let subject, _) = entry { return subject }
@@ -155,7 +193,7 @@ struct ShareCardSheet: View {
         let factory = factory
         let backdropKey = factory.backdropKey(for: selection, size: size)
         let isMapReady = factory.isMapReady(for: selection)
-        let hasBackground = photo != nil || video != nil
+        let hasBackground = !backgrounds.isEmpty
         // 「ポリゴン内容」は街のカードだけが選ぶ。県・政令市は写真が無いときだけ日本の中の位置を添える(`ShareCardSelection.shapePlace`)。
         // 縦書き・線の地図の線の地図も、この形を使う。
         let shapePlace = selection.shapePlace(chosen: effectiveShapeMode, hasBackground: hasBackground)
@@ -167,25 +205,38 @@ struct ShareCardSheet: View {
             rendered: rendered,
             size: $size,
             isScrollDisabled: isInteracting,
-            isSizeLocked: video != nil
+            isSizeLocked: backgrounds.hasVideo
         ) {
             VStack(spacing: 6) {
-                ShareCardInteractivePreview(
-                    model: model, rendered: rendered, size: size, position: $position, isInteracting: $isInteracting,
-                    initialPosition: .initial(for: arrangement),
-                    video: video.map { (player: playback.player as AVPlayer, displaySize: $0.displaySize) },
-                    isVideoPaused: Binding(get: { playback.isPausedByUser }, set: { playback.setPaused($0) })
-                )
+                let isVideoPaused = Binding(get: { playback.isPausedByUser }, set: { playback.setPaused($0) })
+                if backgrounds.isMultiple, let model {
+                    ShareCardPagedPreview(
+                        pages: pagedPreviewPages(base: model),
+                        currentID: $backgrounds.currentID,
+                        position: positionBinding(of:),
+                        isInteracting: $isInteracting,
+                        initialPosition: .initial(for: arrangement),
+                        player: playback.player,
+                        isVideoPaused: isVideoPaused
+                    )
+                } else {
+                    ShareCardInteractivePreview(
+                        model: model, rendered: rendered, size: size, position: positionBinding, isInteracting: $isInteracting,
+                        initialPosition: .initial(for: arrangement),
+                        video: video.map { (player: playback.player as AVPlayer, poster: nil, displaySize: $0.displaySize) },
+                        isVideoPaused: isVideoPaused
+                    )
+                }
                 if let video, video.needsTrimming {
-                    ShareVideoRangeSlider(clip: Binding(get: { self.video ?? video }, set: { self.video = $0 })) {
+                    ShareVideoRangeSlider(clip: Binding(get: { self.video ?? video }, set: { backgrounds.setCurrentClip($0) })) {
                         playback.play(self.video)
                     }
                 }
             }
         } controls: {
             ShareCardPhotoControls(
-                photoItem: $photoItem, photo: $photo, videoItem: $videoItem, hasVideo: video != nil,
-                onRemoveVideo: removeVideo, isLoadingVideo: isLoadingVideo, errorMessage: photoErrorMessage
+                pickerItems: $pickerItems, hasPhoto: backgrounds.items.contains { $0.photo != nil }, hasVideo: backgrounds.hasVideo,
+                onRemove: removeBackgrounds, isLoadingVideo: isLoadingVideo, errorMessage: photoErrorMessage
             )
             VStack(alignment: .leading, spacing: 8) {
                 purposeControls(candidates: candidates)
@@ -210,7 +261,12 @@ struct ShareCardSheet: View {
             )
             textControls(selection: selection, hasBackground: hasBackground)
         } footer: {
-            if video != nil {
+            if backgrounds.isMultiple {
+                ShareBatchExportButton(
+                    state: batchExporter.state, count: backgrounds.items.count, isReady: model != nil && !isInteracting,
+                    onExport: exportAll, onCancel: batchExporter.cancel
+                )
+            } else if video != nil {
                 ShareVideoExportButton(
                     state: videoExporter.state, isReady: model?.isVideoSticker == true && !isInteracting,
                     onExport: exportVideo, onCancel: videoExporter.cancel
@@ -219,14 +275,17 @@ struct ShareCardSheet: View {
                 ShareCardShareButton(rendered: rendered)
             }
         }
-        // 動かした位置はそのカードのためのもの。内容・範囲・ポリゴンの種類・レイアウト・背景(写真か動画か)を変えたら初めの位置に戻す。
+        // 動かした位置はそのカードのためのもの。内容・範囲・ポリゴンの種類・レイアウトを変えたら、どの写真・動画も初めの位置に戻す。
+        // 写真・動画を選び直したときは、選んだものを初めの位置で並べる(`replaceBackgrounds`)。
         .onChange(of: PositionScope(
-            selection: selection, polygonStyle: polygonStyle, arrangement: arrangement, stacking: stacking, isVideo: video != nil
+            selection: selection, polygonStyle: polygonStyle, arrangement: arrangement, stacking: stacking
         )) {
-            position = .initial(for: arrangement)
+            resetPositions()
         }
         .onAppear {
-            position = .initial(for: arrangement)
+            resetPositions()
+            // 初めから動画を敷いて開いたとき(見本)も流す。ふだんは開いてから選ぶので、下の`onChange(of: video)`で流れる。
+            playback.play(video)
         }
         .onChange(of: video) {
             playback.play(video)
@@ -237,6 +296,7 @@ struct ShareCardSheet: View {
         }
         .onDisappear {
             videoExporter.cancel()
+            batchExporter.cancel()
             playback.stop()
             ShareVideoStorage.removeAll()
         }
@@ -258,8 +318,7 @@ struct ShareCardSheet: View {
             guard !hasBackground, let backdropKey, let map = factory.silhouetteMap(for: selection) else { return }
             await snapshotStore.loadBackdropIfNeeded(for: backdropKey, map: map)
         }
-        .task(id: photoItem) { await loadPhoto() }
-        .task(id: videoItem) { await loadVideo() }
+        .task(id: pickerItems) { await loadBackgrounds() }
         // 地図の読み込みが終わったとき・本物の地図が届いたとき・選択肢や数を変えたときに描き直す。
         // 指で動かしている間は位置を鍵に入れない(1コマごとに画像を書き出さないため。プレビューは`ShareCardInteractivePreview`が描く)。
         .task(id: RenderKey(
@@ -291,7 +350,8 @@ struct ShareCardSheet: View {
             )
             self.model = model
             // 動画はシェアするときに書き出すので、ここでは画像にしない(プレビューは`ShareCardInteractivePreview`が描く)。
-            guard video == nil else {
+            // 2つ以上を敷いたときも、シェアするときにまとめて書き出す(`exportAll`)。
+            guard video == nil, !backgrounds.isMultiple else {
                 rendered = nil
                 return
             }
@@ -310,7 +370,7 @@ struct ShareCardSheet: View {
     }
 
     private func footnote(for selection: ShareCardSelection) -> String {
-        if video != nil {
+        if backgrounds.hasVideo {
             return "動画は元の画質・解像度のまま、音声もそのままにステッカーを重ねて書き出します(30秒まで)。ステッカーには選んだ数字や話題だけが入り、訪れた場所や時刻は入りません。"
         }
         return switch selection.target {
@@ -462,7 +522,6 @@ struct ShareCardSheet: View {
         let polygonStyle: ShareCardPolygonStyle
         let arrangement: ShareCardArrangement
         let stacking: ShareCardStacking
-        let isVideo: Bool
     }
 
     private struct RenderKey: Hashable {
@@ -507,63 +566,123 @@ struct ShareCardSheet: View {
         loadedScopes.insert(scope)
     }
 
-    /// 背景の写真を読み込む(`ShareCardPhotoLoader`)。
-    private func loadPhoto() async {
-        guard let photoItem else { return }
+    /// 選んだ写真・動画を、選んだ順に読み込む(写真は`ShareCardPhotoLoader`、動画は1.8.0 (14)から)。
+    /// 読み込めたものだけで背景を置き換え、動画が入っていればサイズを縦長にする。1つも読めなければ今の背景のまま案内を出す。
+    private func loadBackgrounds() async {
+        let items = Array(pickerItems.prefix(ShareBackgroundSet.maximumCount))
+        // 「外す」で空にしたときは、外す処理(`removeBackgrounds`)が片付けている。
+        guard !items.isEmpty else { return }
         photoErrorMessage = nil
-        do {
-            let image = try await ShareCardPhotoLoader.load(photoItem)
-            guard !Task.isCancelled else { return }
-            photo = image
-            // 写真と動画はどちらか一方。
-            removeVideo()
-        } catch {
-            logger.error("写真を読み込めませんでした: \(String(describing: error), privacy: .public)")
-            photoErrorMessage = "写真を読み込めませんでした"
-        }
-    }
-
-    /// 背景の動画を読み込む(1.8.0 (14))。読み込めたら写真を外し、サイズを縦長にする。
-    private func loadVideo() async {
-        guard let videoItem else { return }
-        photoErrorMessage = nil
-        isLoadingVideo = true
+        let includesVideo = items.contains { !Self.isPhoto($0) }
+        isLoadingVideo = includesVideo
         defer { isLoadingVideo = false }
-        do {
-            guard let file = try await videoItem.loadTransferable(type: ShareVideoFile.self) else {
-                throw ShareVideoExporter.ExportError.noVideoTrack
+        var media: [ShareBackgroundItem.Media] = []
+        var failedCount = 0
+        for item in items {
+            do {
+                if Self.isPhoto(item) {
+                    media.append(.photo(try await ShareCardPhotoLoader.load(item)))
+                } else {
+                    guard let file = try await item.loadTransferable(type: ShareVideoFile.self) else {
+                        throw ShareVideoExporter.ExportError.noVideoTrack
+                    }
+                    let clip = try await ShareVideoClip.load(url: file.url)
+                    media.append(.video(clip, poster: await ShareVideoPoster.make(for: clip)))
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                logger.error("写真・動画を読み込めませんでした: \(String(describing: error), privacy: .public)")
+                failedCount += 1
             }
-            let clip = try await ShareVideoClip.load(url: file.url)
-            guard !Task.isCancelled else { return }
-            removeVideoFile()
-            video = clip
-            photoItem = nil
-            photo = nil
-            size = .story
-        } catch {
-            guard !Task.isCancelled else { return }
-            logger.error("動画を読み込めませんでした: \(String(describing: error), privacy: .public)")
-            photoErrorMessage = "動画を読み込めませんでした"
         }
+        guard !Task.isCancelled else { return }
+        guard !media.isEmpty else {
+            photoErrorMessage = includesVideo ? "動画を読み込めませんでした" : "写真を読み込めませんでした"
+            return
+        }
+        if failedCount > 0 {
+            photoErrorMessage = "読み込めなかった\(failedCount)つを除きました"
+        }
+        replaceBackgrounds(with: media)
     }
 
-    /// 動画を外す。書き出し中なら止める。
-    private func removeVideo() {
-        guard video != nil || videoItem != nil else { return }
+    /// 写真として読むか。Live Photosは写真(静止画)として扱う。写真でなければ動画。
+    private static func isPhoto(_ item: PhotosPickerItem) -> Bool {
+        item.supportedContentTypes.contains { $0.conforms(to: .image) }
+    }
+
+    /// 背景を選び直したものに置き換える。書き出し中なら止め、前の動画の写し(一時ファイル)を消す。
+    private func replaceBackgrounds(with media: [ShareBackgroundItem.Media]) {
         videoExporter.cancel()
-        removeVideoFile()
-        videoItem = nil
-        video = nil
+        batchExporter.cancel()
+        removeVideoFiles()
+        backgrounds.replace(with: media, initialPosition: .initial(for: arrangement))
+        if backgrounds.hasVideo {
+            size = .story
+        }
     }
 
-    /// 前に選んだ動画の写し(一時ファイル)を消す。書き出した動画は、共有し終えるまで残すため消さない(画面を閉じたらまとめて消す)。
-    private func removeVideoFile() {
-        guard let url = video?.url else { return }
-        do {
-            try FileManager.default.removeItem(at: url)
-        } catch {
-            logger.error("動画の一時ファイルを消せませんでした: \(String(describing: error), privacy: .public)")
+    /// 写真・動画を全部外す。書き出し中なら止める。
+    private func removeBackgrounds() {
+        videoExporter.cancel()
+        batchExporter.cancel()
+        removeVideoFiles()
+        backgrounds.removeAll()
+        pickerItems = []
+    }
+
+    /// 今の背景の動画の写し(一時ファイル)を消す。書き出した動画は、共有し終えるまで残すため消さない(画面を閉じたらまとめて消す)。
+    private func removeVideoFiles() {
+        for url in backgrounds.items.compactMap(\.video?.url) {
+            do {
+                try FileManager.default.removeItem(at: url)
+            } catch {
+                logger.error("動画の一時ファイルを消せませんでした: \(String(describing: error), privacy: .public)")
+            }
         }
+    }
+
+    private func resetPositions() {
+        let initial = ShareCardPosition.initial(for: arrangement)
+        backgrounds.resetPositions(to: initial)
+        fallbackPosition = initial
+    }
+
+    private func positionBinding(of id: UUID) -> Binding<ShareCardPosition> {
+        Binding(
+            get: { backgrounds.position(of: id) ?? fallbackPosition },
+            set: { backgrounds.setPosition($0, of: id) }
+        )
+    }
+
+    // MARK: - 2つ以上の写真・動画(1.8.0 (25))
+
+    /// 今のカード(`base`)に、写真・動画とその位置を1つずつ当てる。選択肢(内容・レイアウト・書体など)は全部で同じ。
+    private func pageModel(_ base: ShareCardModel, for item: ShareBackgroundItem) -> ShareCardModel {
+        var model = base
+        model.photo = item.photo
+        model.isVideoSticker = item.video != nil
+        // 動画は縦長だけ(1つのときと同じ)。動画が入っているとサイズは縦長に決まっている。
+        model.size = item.video == nil ? size : .story
+        model.position = item.position
+        model.backdrop = nil
+        return model
+    }
+
+    private func pagedPreviewPages(base: ShareCardModel) -> [ShareCardPagedPreview.Page] {
+        backgrounds.items.map { item in
+            ShareCardPagedPreview.Page(
+                id: item.id, model: pageModel(base, for: item),
+                video: item.video.map { (displaySize: $0.displaySize, poster: item.poster) }
+            )
+        }
+    }
+
+    /// 全部を1つずつ書き出し、共有シートを1つ開く。
+    private func exportAll() {
+        guard let model else { return }
+        let pages = backgrounds.items.map { ShareBatchExportPage(model: pageModel(model, for: $0), clip: $0.video) }
+        batchExporter.export(pages, message: model.subject.shareText)
     }
 
     /// 動画にステッカーを重ねて書き出し、共有シートを開く。位置は今プレビューで動かした所。
