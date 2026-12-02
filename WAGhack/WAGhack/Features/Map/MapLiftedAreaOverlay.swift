@@ -59,8 +59,8 @@ private struct LiftedAreaPiece: View {
     /// 出した直後はfalseにしておき、onAppearでtrueにして「持ち上がる」動きを見せる。
     @State private var isRaised = false
 
-    /// 浮かせたときの拡大率。区域が地図から少し持ち上がったと分かる程度にとどめる。
-    private static let raisedScale: CGFloat = 1.04
+    /// 浮かせたときの拡大率。1.04では浮いたと気づきにくかったため、ひと回り大きくした(2026-12)。
+    private static let raisedScale: CGFloat = 1.08
 
     private var scale: CGFloat {
         isRaised && !reduceMotion ? Self.raisedScale : 1
