@@ -40,8 +40,11 @@ struct MapScreen: View {
     /// 実際に表示するページは`progressPage`を参照すること。
     @AppStorage("map.progressPage") private var preferredProgressPage: MapProgressPage = .prefectures
     @State private var selectedPlaceID: PersistentIdentifier?
-    /// 地図を長押しした区域の名前。吹き出しで少しの間だけ出す(`handleMapLongPress`)。
+    /// 地図を長押しした区域の名前。指を離した後、吹き出しで少しの間だけ出す(`handleMapLongPress`)。
+    /// 押している間の吹き出しは、浮かせた区域と一緒に`MapLiftedAreaOverlay`が描く。
     @State private var pressedAreaName: PressedAreaName?
+    /// 長押しで浮かせている区域と、浮かせてからの指の移動量。上へスワイプするとその区域の詳細を開く(`handleMapLongPress`)。
+    @State private var areaLift = MapAreaLiftController()
     /// 区域名の吹き出しを消すまでの待ち。続けてタップしたら取り消して、最後のタップから数え直す。
     @State private var pressedAreaNameHideTask: Task<Void, Never>?
     @State private var actionTask: Task<Void, Never>?
@@ -453,6 +456,7 @@ struct MapScreen: View {
                 focusTask?.cancel()
                 actionTask?.cancel()
                 pressedAreaNameHideTask?.cancel()
+                areaLift.drop()
                 areaEffect.settleImmediately()
             }
     }
@@ -460,7 +464,13 @@ struct MapScreen: View {
     private func mapLayer(prefecture: PrefectureExploration?, summary: ExplorationSummary) -> some View {
         // 長押しした場所の座標を得るためにMapReaderで包む(`handleMapLongPress`)。
         MapReader { proxy in
-            Map(position: $cameraPosition, selection: $selectedPlaceID) {
+            // 区域を浮かせている間は地図を動かさない。上へのスワイプで地図までスクロールしてしまうのと、
+            // 浮かせた形(浮かせた瞬間の画面の座標で持っている)が下の地図からずれるのを防ぐ。
+            Map(
+                position: $cameraPosition,
+                interactionModes: areaLift.liftedArea == nil ? .all : [],
+                selection: $selectedPlaceID
+            ) {
                 // ピースは地面に敷くものなので、ピンや現在地より先(下)に置く。
                 MunicipalityPuzzleLayer(
                     municipalityPieces: puzzleStore.municipalityPieces,
@@ -501,6 +511,7 @@ struct MapScreen: View {
                 }
                 // 地図を長押しした区域の名前。市区町村名を常に描くとAppleマップ標準の地名と二重に見えるため、
                 // 知りたい所を長押ししたときだけ出す(`PressedAreaName`)。ピンより後(上)に置き、ピンに隠れないようにする。
+                // 押している間は浮かせた区域と一緒に`MapLiftedAreaOverlay`が出し、ここは指を離した後だけ出す。
                 if let pressedAreaName {
                     Annotation(coordinate: pressedAreaName.coordinate, anchor: .bottom) {
                         MapAreaNameCallout(name: pressedAreaName.name, isVisited: isAreaVisited(pressedAreaName.code))
@@ -511,11 +522,15 @@ struct MapScreen: View {
                 }
             }
             // タップはピンの選択に使うので、区域名は長押しで出す(`onTapGesture`だとピンを選べなくなる。`MapLongPressGesture`参照)。
-            .gesture(MapLongPressGesture { position in
-                handleMapLongPress(at: position, proxy: proxy)
+            .gesture(MapLongPressGesture { event in
+                handleMapLongPress(event, proxy: proxy)
             })
-            // 長押しが効いたと指で分かるよう、吹き出しを出すたびに軽く震わせる。
-            .sensoryFeedback(.impact(weight: .light), trigger: pressedAreaName) { _, newValue in newValue != nil }
+            // 浮かせた区域は地図と同じ大きさで重ねる(形を地図のビューの座標で持っているため)。
+            .overlay {
+                MapLiftedAreaOverlay(controller: areaLift)
+            }
+            // 長押しが効いたと指で分かるよう、区域を浮かせるたびに軽く震わせる。
+            .sensoryFeedback(.impact(weight: .light), trigger: areaLift.liftedArea?.area) { _, newValue in newValue != nil }
             .mapStyle(transportLayer.mapStyle)
             .mapControls {
                 MapCompass()
@@ -618,21 +633,85 @@ struct MapScreen: View {
     /// 区域名の吹き出しを出しておく長さ。名前を読むには足り、地図を見る邪魔にならない程度。
     private static let pressedAreaNameDuration: Duration = .seconds(3)
 
-    /// 地図を長押ししたら、その場所の区域(市区町村ページなら市区町村、全国ページなら都道府県)の名前を吹き出しで出す。
-    /// 区域の外(海など)を長押ししたら吹き出しを消す。ピンを選んだら`handleSelectionChange`で消す。
-    private func handleMapLongPress(at position: CGPoint, proxy: MapProxy) {
-        pressedAreaNameHideTask?.cancel()
-        guard let coordinate = proxy.convert(position, from: .local),
-              let areaName = puzzleStore.areaName(at: coordinate) else {
-            pressedAreaName = nil
-            return
+    /// 地図の長押しの各段階を受け取る。
+    /// - 長押しが成立したら、その場所の区域(市区町村ページなら市区町村、全国ページなら都道府県)を名前と一緒に浮かせる。
+    ///   区域の外(海など)を長押ししたら、出ている吹き出しを消すだけにする。
+    /// - 浮かせたまま上へスワイプして指を離したら、その区域の詳細を開く。ピンを出していなくても区域から詳細へ行けるようにするため。
+    /// - 上へ払わずに離したら、これまでどおり名前の吹き出しを少しの間だけ残す。
+    private func handleMapLongPress(_ event: MapLongPressGesture.Event, proxy: MapProxy) {
+        switch event {
+        case .began(let position):
+            liftArea(at: position, proxy: proxy)
+        case .moved(let translation):
+            areaLift.move(by: translation)
+        case .ended(let translation):
+            guard let liftedArea = dropLiftedArea() else { return }
+            if MapAreaLiftSwipe.opensDetail(after: translation) {
+                openDetail(of: liftedArea)
+            } else {
+                showPressedAreaName(liftedArea.area)
+            }
+        case .cancelled:
+            dropLiftedArea()
         }
+    }
+
+    private func liftArea(at position: CGPoint, proxy: MapProxy) {
+        pressedAreaNameHideTask?.cancel()
+        pressedAreaName = nil
+        guard let coordinate = proxy.convert(position, from: .local),
+              let boundary = puzzleStore.area(at: coordinate) else { return }
+        // 浮かせている間は地図を止めるので、形は浮かせた瞬間に一度だけ画面の座標へ写せばよい。
+        let outline = LiftedAreaOutline.path(for: boundary.polygons) { proxy.convert($0, to: .local) }
+        areaLift.lift(LiftedArea(
+            area: PressedAreaName(code: boundary.code, name: boundary.name, coordinate: coordinate),
+            page: progressPage,
+            isVisited: isAreaVisited(boundary.code),
+            outline: outline,
+            pressLocation: position
+        ))
+    }
+
+    @discardableResult
+    private func dropLiftedArea() -> LiftedArea? {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            areaLift.drop()
+        }
+    }
+
+    /// 指を離した後、区域名の吹き出しを少しの間だけ出す。ピンを選んだら`handleSelectionChange`で消す。
+    private func showPressedAreaName(_ areaName: PressedAreaName) {
+        pressedAreaNameHideTask?.cancel()
         pressedAreaName = areaName
         pressedAreaNameHideTask = Task {
             try? await Task.sleep(for: Self.pressedAreaNameDuration)
             // 取り消し(次の長押し)なら、新しい吹き出しを消さないようここで止める。
             guard !Task.isCancelled else { return }
             pressedAreaName = nil
+        }
+    }
+
+    /// 浮かせた区域の詳細を、ピンを選んだときと同じ中段のシートで開き、ピンと同じくその区域全体へ地図を寄せる。
+    /// 市区町村なら市区町村の詳細、都道府県(全国ページ)ならその県の市区町村の一覧を開く。
+    private func openDetail(of liftedArea: LiftedArea) {
+        let area = liftedArea.area
+        // 寄せる処理は市区町村を受け取る。県へ寄せるときに使うのは都道府県コードだけなので、その県の行を渡す。
+        let focusMunicipality: Municipality?
+        switch liftedArea.page {
+        case .municipalities:
+            guard let municipality = municipalities.first(where: { $0.code == area.code }) else { return }
+            showMunicipalityDetail(municipality, detent: .medium)
+            focusMunicipality = municipality
+        case .prefectures:
+            let name = summary.prefectures.first { $0.code == area.code }?.name ?? area.name
+            selectedPlaceID = nil
+            sheetPath = [.prefecture(code: area.code, name: name)]
+            presentSheet(at: .medium)
+            focusMunicipality = municipalities.first { $0.prefectureCode == area.code }
+        }
+        // ピンを選んだときと同じく、その区域全体へ寄せる。
+        if let focusMunicipality {
+            requestAreaFocus(on: focusMunicipality, at: area.coordinate, zoomingTo: liftedArea.page)
         }
     }
 
@@ -660,8 +739,10 @@ struct MapScreen: View {
             // 展開済みかどうかに関わらず、ここでpathを確定させる(展開側では計算し直さない)。
             sheetPath = expandedRoutes(for: selectedPlace)
             presentSheet(at: .medium)
-        } else if isSheetExpanded {
+        } else if isSheetExpanded, sheetPath.contains(where: \.isPlaceDetail) {
             // ピン以外の場所をタップして選択が外れたら、シートを閉じてフッターへ戻す。
+            // 長押しした区域・現在地バッジの詳細を開くときも選択を外すが、そのときはpathが先にその詳細へ
+            // 置き換わっているので閉じない(閉じると開いたばかりのシートが消える)。
             isSheetExpanded = false
         }
     }
@@ -1513,6 +1594,11 @@ private enum MapSheetRoute: Hashable {
     case currentMunicipalityDetail(Municipality)
     case badgeCollection
     case badge(BadgeID)
+
+    /// 選んだピン(記録した場所)の詳細か。
+    var isPlaceDetail: Bool {
+        if case .municipalityDetail = self { true } else { false }
+    }
 
     /// バッジ図鑑・バッジの詳細か。地図と並べて見るものではないので、中段の高さを持たせない。
     var isBadge: Bool {

@@ -190,11 +190,11 @@ final class MunicipalityPuzzleStore {
     // 市区町村のフォーカスは事前に用意した全域の範囲を優先する。
     // それ以外は描画用のピースを参照するため、画面外や小さい島は含まれない。
 
-    /// 地図を長押しした場所の区域名。市区町村モードなら市区町村、県境のみのモードなら都道府県を返す。
+    /// 地図を長押しした場所の区域。市区町村モードなら市区町村、県境のみのモードなら都道府県を返す。
+    /// 名前の吹き出しと、区域を浮かせて描く形(`LiftedArea`)に使う。
     /// 読み込み済みの範囲(表示範囲の少し外まで)だけを調べる。区域の外(海など)や、小さすぎて読み込んでいない島ならnil。
-    func areaName(at coordinate: CLLocationCoordinate2D) -> PressedAreaName? {
-        guard let boundary = AreaHitTest.boundary(containing: coordinate, in: tappableAreas) else { return nil }
-        return PressedAreaName(code: boundary.code, name: boundary.name, coordinate: coordinate)
+    func area(at coordinate: CLLocationCoordinate2D) -> AdministrativeBoundary? {
+        AreaHitTest.boundary(containing: coordinate, in: tappableAreas)
     }
 
     /// 市区町村へ地図を寄せる範囲(`BoundaryFocusRect`参照)。記録時と現在地ボタンで使う。
