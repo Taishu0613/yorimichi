@@ -18,10 +18,14 @@ struct BoundaryPiece: Identifiable {
     /// `MKPolyline`ではなくポリゴンにしているのは、縁取りと同じ階層(`mapOverlayLevel`)に置けるようにするため
     /// (線は`.aboveLabels`に置くと描かれず、既定の階層では灰色の県境の下に隠れることがある)。
     let outlines: [BoundaryOutline]?
+    /// 元の境界(`AdministrativeBoundary.polygons`)での島の番号。線の区切り(`MunicipalityPuzzleStore.municipalityPieceStrokes`)を
+    /// 元の形から作るのに使う。テストなどで元の形が無ければnil。
+    let polygonIndex: Int?
 
-    init(id: String, code: String, shape: BoundaryPolygon) {
+    init(id: String, code: String, shape: BoundaryPolygon, polygonIndex: Int? = nil) {
         self.id = id
         self.code = code
+        self.polygonIndex = polygonIndex
         let holes = shape.holes.map { MKPolygon(coordinates: $0, count: $0.count) }
         polygon = MKPolygon(coordinates: shape.exterior, count: shape.exterior.count, interiorPolygons: holes)
         if shape.holes.isEmpty {
@@ -56,16 +60,34 @@ struct BoundaryLinePiece: Identifiable {
 /// 線(`MapPolyline`)は`.aboveLabels`に置くと描かれず、既定の階層では同じ階層のポリゴンの縁取りより下に描かれ、
 /// 県境と重なる辺で市・23区の外周の色が県境の上に出ていた(iOS 26.5シミュレータで確認)。
 /// 往復の辺は同じ1本の縁取りの中なので、半透明でも濃く重ならない(県境の色は不透明)。
+///
+/// 1.8.0 (27)からは、県境に加えて23区・政令指定都市の外周と、県境や外周に面する市区町村の線もこの形で描く。
+/// 優先の高い線と重なる辺を抜いた区間(`BoundaryFrameNetwork`)は、輪ではなく途切れた線になるため。
 struct BoundaryStrokePiece: Identifiable {
-    /// LODと線のid(ファイルidとファイル内の番号)の組み合わせ。
+    /// LODと線のid(ファイルidとファイル内の番号)と区間の組み合わせ。
     let id: String
     let polygon: MKPolygon
+    /// この区間の持ち主(`BoundaryChain.label`)。県境なら面する都道府県のコード、外周や市区町村の線なら
+    /// その辺を外周に持つ23区・政令指定都市のキー。描く側が色や描くかどうかを決めるのに使う。
+    let owners: Set<String>
 
     /// 線の頂点を行きと帰りで並べた座標(始点 → 終点 → 始点の1つ手前まで)。閉じる辺が始点に戻るだけになり、余計な辺が出ない。
     static func tracingCoordinates(of line: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
         guard line.count > 2 else { return line }
         return line + line.dropFirst().dropLast().reversed()
     }
+}
+
+/// 23区・政令指定都市の外周の一区間(1.8.0 (27))。枠を描くとき(区を訪れた市)は枠の色の`stroke`で、
+/// 描かないときは網目と同じ見た目の`polyline`で描く。網目からはこの区間を抜いてあるため(`BoundaryFrameNetwork`)。
+struct BoundaryFrameLine: Identifiable {
+    let stroke: BoundaryStrokePiece
+    /// 網目の線(`MapPolyline`)と同じ描き方にするための線。網目は線で描いており、訪れた区の縁取り(ポリゴン)より
+    /// 必ず下に描かれる。代わりを務めるこの区間も同じ線にして、その上下関係を保つ。
+    let polyline: MKPolyline
+
+    var id: String { stroke.id }
+    var owners: Set<String> { stroke.owners }
 }
 
 /// 地図の表示範囲と表示モードに合わせて、描くべき市区町村のピースと県境を用意する。
@@ -76,22 +98,29 @@ struct BoundaryStrokePiece: Identifiable {
 final class MunicipalityPuzzleStore {
     /// 今の表示範囲で描ける市区町村のピース。県境のみの表示モードでは空。
     private(set) var municipalityPieces: [BoundaryPiece] = []
-    /// 今の表示範囲の県境と海岸線。1本の県境は1回だけ入っている。
+    /// 今の表示範囲の県境と海岸線。1本の県境は1回だけ入っている。面する都道府県が変わるところで区切ってある
+    /// (`owners`が面する都道府県。完全制覇した県の県境だけ色を変えるため、1.8.0 (27))。
     private(set) var prefectureBorders: [BoundaryStrokePiece] = []
     /// 未訪問の市区町村の網目を描く線(県内の市区町村どうしの境)。網目を描く縮尺の市区町村モードのときだけ用意する(それ以外は空)。
     ///
     /// 以前は未訪問の市区町村を1つずつ透明のポリゴン(縁取りだけ)で描いており、網目が出る縮尺では1画面に
     /// 500〜600枚が載って重かった。MapKitは1枚ごとに描画を持つため、境を県ごとの一筆書きの線(数本)にまとめて枚数を減らしている。
     /// 隣り合う境を両側から2回描くことも無くなる。
+    /// 23区・政令指定都市の外周に乗る区間は抜いてあり、`frameLines`が引き受ける(1.8.0 (27))。
     private(set) var municipalityMeshLines: [BoundaryLinePiece] = []
     /// 今の表示範囲の都道府県の面。制覇率の塗り専用で、「県境のみ」の読み込みのときだけ用意する(それ以外は空)。
     private(set) var prefectureAreas: [BoundaryPiece] = []
     /// 今の表示範囲の政令指定都市の外周(`DesignatedCityOutline`)。`code`は`DesignatedCity.key`。
-    /// 縁取り専用で穴を持たない。市区町村の読み込みのときだけ用意する(それ以外は空)。
+    /// 中の薄い塗り専用で穴を持たない(線は`frameLines`)。市区町村の読み込みのときだけ用意する(それ以外は空)。
     private(set) var designatedCityOutlines: [BoundaryPiece] = []
-    /// 今の表示範囲の東京23区をまとめた外周(`DesignatedCityOutline.tokyoSpecialWardsBoundary`、1.8.0 (22))。`code`は`TokyoSpecialWards.key`。
-    /// 政令指定都市の外周と同じく縁取りと薄い塗り専用。市区町村の読み込みのときだけ用意する(それ以外は空)。
-    private(set) var tokyoSpecialWardsOutlines: [BoundaryPiece] = []
+    /// 今の表示範囲の東京23区(1.8.0 (22))と政令指定都市の外周の線。県境・海岸線と重なる辺を抜いて区切ってある
+    /// (`BoundaryFrameNetwork.frameChains`、1.8.0 (27))。`owners`は`TokyoSpecialWards.key`か`DesignatedCity.key`
+    /// (隣り合う2つの市の境は両方)。市区町村の読み込みのときだけ用意する(それ以外は空)。
+    private(set) var frameLines: [BoundaryFrameLine] = []
+    /// 県境・海岸線か23区・政令指定都市の外周に面する市区町村のピースの線(キーはピースのid)。
+    /// 県境・海岸線と重なる辺を抜き、外周に乗る辺は`owners`で分けてある(1.8.0 (27))。
+    /// ここに無いピースは、どの辺も優先の高い線と重ならないので、ピースの縁取りでそのまま描く。
+    private(set) var municipalityPieceStrokes: [String: [BoundaryStrokePiece]] = [:]
     /// 未訪問の市区町村(網目)まで描くか。falseのときは訪問済み・現在地のピースだけを描く。
     private(set) var showsUnvisitedMunicipalities = false
     private(set) var displayMode: BoundaryDisplayMode = .municipalities
@@ -118,6 +147,11 @@ final class MunicipalityPuzzleStore {
     @ObservationIgnored private var strokePolygonCache: [String: MKPolygon] = [:]
     /// 区をつなぎ合わせた市の外周。LODが変わるまで使い回す(キーは`DesignatedCity.key`)。
     @ObservationIgnored private var designatedCityCache: [String: AdministrativeBoundary] = [:]
+    /// 辺の持ち主の表と、作ったときに読み込んでいたファイルの組み合わせ。同じ組み合わせなら作り直さない。
+    @ObservationIgnored private var frameNetwork: (key: String, network: BoundaryFrameNetwork)?
+    /// 市区町村のピースの線の区切り(キーはピースのid、nilは区切らない)。辺の持ち主の表を作り直したら捨てる
+    /// (隣の県の県境線を読み込んだかどうかで区切りが変わるため)。区間の形(`strokePolygonCache`)はidが同じなら使い回す。
+    @ObservationIgnored private var pieceChainCache: [String: [BoundaryRingChain]?] = [:]
     /// 長押しした場所の区域名を調べるための、読み込み済みの区域の形(市区町村モードなら市区町村、県境のみなら都道府県)。
     /// 描画には使わないので観測しない(書き換えても地図の再評価が走らないように)。
     @ObservationIgnored private var tappableAreas: [AdministrativeBoundary] = []
@@ -291,7 +325,8 @@ final class MunicipalityPuzzleStore {
             municipalityPieces = []
             municipalityMeshLines = []
             designatedCityOutlines = []
-            tokyoSpecialWardsOutlines = []
+            frameLines = []
+            municipalityPieceStrokes = [:]
             tappableAreas = []
             updateLineWidths(for: scale)
             return
@@ -304,10 +339,8 @@ final class MunicipalityPuzzleStore {
             // 読み込み時は「このLODで最も拡大した状態」でも見えない島だけを捨てる。キャッシュを縮尺に依存させないため。
             let loadFilter = BoundaryPieceFilter(visibleWidthMeters: selector.minimumVisibleWidthMeters(of: lod))
 
-            let borderLines = try await repository.lines(
-                in: manifest.files(in: .prefectureLines, lod: lod, intersecting: searchBox),
-                pieceFilter: loadFilter
-            )
+            let borderFiles = manifest.files(in: .prefectureLines, lod: lod, intersecting: searchBox)
+            let borderLines = try await repository.lines(in: borderFiles, pieceFilter: loadFilter)
             // 広域では網目が細かすぎて見分けられず重いだけなので、県境と訪問済みの市区町村だけを描く。
             let showsUnvisited = UnvisitedMunicipalityVisibility.isVisible(
                 current: showsUnvisitedMunicipalities, visibleWidthMeters: visibleWidth
@@ -323,21 +356,17 @@ final class MunicipalityPuzzleStore {
                     pieceFilter: Self.keepsEveryLine
                 )
             }
+            let areaLayer: BoundaryLayer = mode == .municipalities ? .municipalities : .prefectures
+            let areaFiles = manifest.files(in: areaLayer, lod: lod, intersecting: searchBox)
             // 県境のみのモードでは、重い市区町村ファイルはそもそも読まない。
             // 代わりに都道府県の面を読む(都道府県の制覇率を塗る表示で使う。47件なので軽い)。
             var municipalities: [AdministrativeBoundary] = []
             var prefectures: [AdministrativeBoundary] = []
             switch mode {
             case .municipalities:
-                municipalities = try await repository.boundaries(
-                    in: manifest.files(in: .municipalities, lod: lod, intersecting: searchBox),
-                    pieceFilter: loadFilter
-                )
+                municipalities = try await repository.boundaries(in: areaFiles, pieceFilter: loadFilter)
             case .prefecturesOnly:
-                prefectures = try await repository.boundaries(
-                    in: manifest.files(in: .prefectures, lod: lod, intersecting: searchBox),
-                    pieceFilter: loadFilter
-                )
+                prefectures = try await repository.boundaries(in: areaFiles, pieceFilter: loadFilter)
             }
             try Task.checkCancellation()
 
@@ -346,19 +375,27 @@ final class MunicipalityPuzzleStore {
                 polylineCache = [:]
                 strokePolygonCache = [:]
                 designatedCityCache = [:]
+                pieceChainCache = [:]
+                frameNetwork = nil
                 currentLOD = lod
             }
+            let cities = designatedCities(from: municipalities)
+            let frames = tokyoSpecialWards(from: municipalities) + cities
+            let network = try await frameNetwork(
+                key: "lod\(lod)/" + (borderFiles + areaFiles).map(\.id).sorted().joined(separator: ","),
+                prefectureLines: borderLines, areas: mode == .municipalities ? municipalities : prefectures, frames: frames
+            )
             let drawFilter = BoundaryPieceFilter(visibleWidthMeters: visibleWidth)
-            prefectureBorders = makeStrokePieces(lod: lod, from: borderLines, within: searchBox, filter: drawFilter)
-            municipalityMeshLines = makeLinePieces(lod: lod, from: meshLines, within: searchBox, filter: Self.keepsEveryLine)
+            prefectureBorders = makePrefectureBorderPieces(
+                lod: lod, from: borderLines, network: network, within: searchBox, filter: drawFilter
+            )
+            municipalityMeshLines = makeMeshPieces(lod: lod, from: meshLines, network: network, within: searchBox)
             prefectureAreas = makePieces(.prefectures, lod: lod, from: prefectures, within: searchBox, filter: drawFilter)
-            municipalityPieces = makePieces(.municipalities, lod: lod, from: municipalities, within: searchBox, filter: drawFilter)
-            designatedCityOutlines = makePieces(
-                "designatedCity", lod: lod, from: designatedCities(from: municipalities), within: searchBox, filter: drawFilter
-            )
-            tokyoSpecialWardsOutlines = makePieces(
-                "tokyoSpecialWards", lod: lod, from: tokyoSpecialWards(from: municipalities), within: searchBox, filter: drawFilter
-            )
+            let pieces = makePieces(.municipalities, lod: lod, from: municipalities, within: searchBox, filter: drawFilter)
+            municipalityPieces = pieces
+            municipalityPieceStrokes = makePieceStrokes(for: pieces, from: municipalities, network: network)
+            designatedCityOutlines = makePieces("designatedCity", lod: lod, from: cities, within: searchBox, filter: drawFilter)
+            frameLines = makeFrameLines(lod: lod, from: frames, network: network, within: searchBox, filter: drawFilter)
             tappableAreas = mode == .municipalities ? municipalities : prefectures
             // 同じ値を書き戻しても観測している地図全体の再評価が走るため、変わったときだけ書き換える。
             if showsUnvisited != showsUnvisitedMunicipalities {
@@ -447,59 +484,133 @@ final class MunicipalityPuzzleStore {
                 // LODをidに含めること。含めないとLODが変わってもidが同じになり、地図側が古いLODの形を
                 // 置き換えずに残す。簡略化の違う2本の線が重なり、境界の一部だけが太い帯に見える不具合が出ていた。
                 let id = "lod\(lod)/\(kind)/\(boundary.code)/\(index)"
-                pieces.append(cachedPiece(id: id, code: boundary.code, for: polygon))
+                pieces.append(cachedPiece(id: id, code: boundary.code, polygonIndex: index, for: polygon))
             }
         }
         return pieces
     }
 
-    private func makeLinePieces(
-        lod: Int,
-        from lines: [BoundaryLine],
-        within searchBox: GeoBoundingBox,
-        filter: BoundaryPieceFilter
-    ) -> [BoundaryLinePiece] {
-        var pieces: [BoundaryLinePiece] = []
-        for line in lines where filter.shouldDraw(line) && line.boundingBox.intersects(searchBox) {
-            // ファイルidにLODも含まれるが、市区町村のピースと形式を揃えるため先頭にも付ける。
-            let id = "lod\(lod)/\(line.id)"
-            pieces.append(BoundaryLinePiece(id: id, polyline: cachedPolyline(id: id, for: line)))
-        }
-        return pieces
+    /// 辺の持ち主の表(`BoundaryFrameNetwork`)。読み込んだファイルの組み合わせ(`key`)が前回と同じなら使い回す。
+    /// 表を作るには読み込んだ区域の辺を全部たどるので(LOD4の東京都で約3万本)、メインスレッドの外で作る。
+    private func frameNetwork(
+        key: String, prefectureLines: [BoundaryLine], areas: [AdministrativeBoundary], frames: [AdministrativeBoundary]
+    ) async throws -> BoundaryFrameNetwork {
+        if let frameNetwork, frameNetwork.key == key { return frameNetwork.network }
+        let network = await Task.detached(priority: .userInitiated) {
+            BoundaryFrameNetwork(prefectureLines: prefectureLines, areas: areas, frames: frames)
+        }.value
+        try Task.checkCancellation()
+        frameNetwork = (key, network)
+        pieceChainCache = [:]
+        return network
     }
 
-    private func makeStrokePieces(
+    /// 県境・海岸線を、面する都道府県が変わるところで区切って描く区間にする。
+    private func makePrefectureBorderPieces(
         lod: Int,
         from lines: [BoundaryLine],
+        network: BoundaryFrameNetwork,
         within searchBox: GeoBoundingBox,
         filter: BoundaryPieceFilter
     ) -> [BoundaryStrokePiece] {
         var pieces: [BoundaryStrokePiece] = []
         for line in lines where filter.shouldDraw(line) && line.boundingBox.intersects(searchBox) {
-            let id = "lod\(lod)/\(line.id)"
-            pieces.append(BoundaryStrokePiece(id: id, polygon: cachedStrokePolygon(id: id, for: line)))
+            for chain in network.prefectureChains(of: line) {
+                pieces.append(cachedStrokePiece(id: "lod\(lod)/\(line.id)/\(chain.idSuffix)", chain: chain))
+            }
         }
         return pieces
     }
 
-    private func cachedStrokePolygon(id: String, for line: BoundaryLine) -> MKPolygon {
-        if let cached = strokePolygonCache[id] { return cached }
-        let coordinates = BoundaryStrokePiece.tracingCoordinates(of: line.coordinates)
-        let made = MKPolygon(coordinates: coordinates, count: coordinates.count)
-        strokePolygonCache[id] = made
-        return made
+    /// 網目の線から、23区・政令指定都市の外周に乗る区間を抜いた線。
+    /// 網目の線は省かない(理由は`load`の読み込み箇所のコメント参照)。
+    private func makeMeshPieces(
+        lod: Int,
+        from lines: [BoundaryLine],
+        network: BoundaryFrameNetwork,
+        within searchBox: GeoBoundingBox
+    ) -> [BoundaryLinePiece] {
+        var pieces: [BoundaryLinePiece] = []
+        for line in lines where line.boundingBox.intersects(searchBox) {
+            for chain in network.meshChains(of: line) {
+                // ファイルidにLODも含まれるが、市区町村のピースと形式を揃えるため先頭にも付ける。
+                let id = "lod\(lod)/\(line.id)/\(chain.idSuffix)"
+                pieces.append(BoundaryLinePiece(id: id, polyline: cachedPolyline(id: id, for: chain.coordinates)))
+            }
+        }
+        return pieces
     }
 
-    private func cachedPolyline(id: String, for line: BoundaryLine) -> MKPolyline {
+    /// 23区・政令指定都市の外周を、県境・海岸線と重なる辺を抜いて区切った線にする。
+    /// 島ごとの絞り込みは外周の塗り(`makePieces`)と同じ規則にする。
+    private func makeFrameLines(
+        lod: Int,
+        from frames: [AdministrativeBoundary],
+        network: BoundaryFrameNetwork,
+        within searchBox: GeoBoundingBox,
+        filter: BoundaryPieceFilter
+    ) -> [BoundaryFrameLine] {
+        var lines: [BoundaryFrameLine] = []
+        for frame in frames {
+            for ringChain in network.frameChains(of: frame) {
+                let polygon = frame.polygons[ringChain.polygonIndex]
+                guard filter.shouldDraw(polygon, at: ringChain.polygonIndex), polygon.boundingBox.intersects(searchBox) else { continue }
+                let id = "lod\(lod)/frame/\(frame.code)/\(ringChain.idSuffix)"
+                lines.append(BoundaryFrameLine(
+                    stroke: cachedStrokePiece(id: id, chain: ringChain.chain),
+                    polyline: cachedPolyline(id: id, for: ringChain.chain.coordinates)
+                ))
+            }
+        }
+        return lines
+    }
+
+    /// 描く市区町村のピースのうち、県境・海岸線か23区・政令指定都市の外周に面するものの線の区間(キーはピースのid)。
+    private func makePieceStrokes(
+        for pieces: [BoundaryPiece], from boundaries: [AdministrativeBoundary], network: BoundaryFrameNetwork
+    ) -> [String: [BoundaryStrokePiece]] {
+        let boundariesByCode = Dictionary(boundaries.map { ($0.code, $0) }, uniquingKeysWith: { first, _ in first })
+        var strokes: [String: [BoundaryStrokePiece]] = [:]
+        for piece in pieces {
+            guard let boundary = boundariesByCode[piece.code], let index = piece.polygonIndex,
+                  boundary.polygons.indices.contains(index) else { continue }
+            let chains: [BoundaryRingChain]?
+            if let cached = pieceChainCache[piece.id] {
+                chains = cached
+            } else {
+                chains = network.pieceChains(of: boundary.polygons[index])
+                pieceChainCache[piece.id] = chains
+            }
+            guard let chains else { continue }
+            strokes[piece.id] = chains.map { ringChain in
+                cachedStrokePiece(id: "\(piece.id)/stroke/\(ringChain.idSuffix)", chain: ringChain.chain)
+            }
+        }
+        return strokes
+    }
+
+    private func cachedStrokePiece(id: String, chain: BoundaryChain) -> BoundaryStrokePiece {
+        let polygon: MKPolygon
+        if let cached = strokePolygonCache[id] {
+            polygon = cached
+        } else {
+            let coordinates = BoundaryStrokePiece.tracingCoordinates(of: chain.coordinates)
+            polygon = MKPolygon(coordinates: coordinates, count: coordinates.count)
+            strokePolygonCache[id] = polygon
+        }
+        return BoundaryStrokePiece(id: id, polygon: polygon, owners: chain.label)
+    }
+
+    private func cachedPolyline(id: String, for coordinates: [CLLocationCoordinate2D]) -> MKPolyline {
         if let cached = polylineCache[id] { return cached }
-        let made = MKPolyline(coordinates: line.coordinates, count: line.coordinates.count)
+        let made = MKPolyline(coordinates: coordinates, count: coordinates.count)
         polylineCache[id] = made
         return made
     }
 
-    private func cachedPiece(id: String, code: String, for polygon: BoundaryPolygon) -> BoundaryPiece {
+    private func cachedPiece(id: String, code: String, polygonIndex: Int, for polygon: BoundaryPolygon) -> BoundaryPiece {
         if let cached = pieceCache[id] { return cached }
-        let made = BoundaryPiece(id: id, code: code, shape: polygon)
+        let made = BoundaryPiece(id: id, code: code, shape: polygon, polygonIndex: polygonIndex)
         pieceCache[id] = made
         return made
     }

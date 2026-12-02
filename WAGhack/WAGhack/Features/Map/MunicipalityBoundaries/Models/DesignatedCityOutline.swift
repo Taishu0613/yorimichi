@@ -11,39 +11,39 @@ nonisolated enum DesignatedCityOutline {
     /// 輪は始点と終点が同じ座標で閉じている。
     static func rings(of polygons: [BoundaryPolygon]) -> [BoundaryPolygon] {
         // 辺の向きは区によって逆になるため、向きを無視して数える。並びは最初に現れた順を保ち、結果を毎回同じにする。
-        var edgeCounts: [Edge: Int] = [:]
-        var edgeOrder: [(from: Point, to: Point)] = []
-        var coordinates: [Point: CLLocationCoordinate2D] = [:]
+        var edgeCounts: [BoundaryEdgeKey: Int] = [:]
+        var edgeOrder: [(from: BoundaryVertexKey, to: BoundaryVertexKey)] = []
+        var coordinates: [BoundaryVertexKey: CLLocationCoordinate2D] = [:]
         for polygon in polygons {
             for ring in [polygon.exterior] + polygon.holes {
                 for (start, end) in zip(ring, ring.dropFirst()) {
-                    let from = Point(start)
-                    let to = Point(end)
+                    let from = BoundaryVertexKey(start)
+                    let to = BoundaryVertexKey(end)
                     guard from != to else { continue }
                     coordinates[from] = start
                     coordinates[to] = end
-                    let edge = Edge(from, to)
+                    let edge = BoundaryEdgeKey(from, to)
                     if edgeCounts[edge] == nil { edgeOrder.append((from, to)) }
                     edgeCounts[edge, default: 0] += 1
                 }
             }
         }
-        let outerEdges = edgeOrder.filter { edgeCounts[Edge($0.from, $0.to)] == 1 }
-        var neighbors: [Point: [Point]] = [:]
+        let outerEdges = edgeOrder.filter { edgeCounts[BoundaryEdgeKey($0.from, $0.to)] == 1 }
+        var neighbors: [BoundaryVertexKey: [BoundaryVertexKey]] = [:]
         for edge in outerEdges {
             neighbors[edge.from, default: []].append(edge.to)
             neighbors[edge.to, default: []].append(edge.from)
         }
 
-        var used: Set<Edge> = []
+        var used: Set<BoundaryEdgeKey> = []
         var rings: [BoundaryPolygon] = []
-        for edge in outerEdges where !used.contains(Edge(edge.from, edge.to)) {
-            used.insert(Edge(edge.from, edge.to))
+        for edge in outerEdges where !used.contains(BoundaryEdgeKey(edge.from, edge.to)) {
+            used.insert(BoundaryEdgeKey(edge.from, edge.to))
             var points = [edge.from, edge.to]
             var current = edge.to
             while current != edge.from,
-                  let next = neighbors[current]?.first(where: { !used.contains(Edge(current, $0)) }) {
-                used.insert(Edge(current, next))
+                  let next = neighbors[current]?.first(where: { !used.contains(BoundaryEdgeKey(current, $0)) }) {
+                used.insert(BoundaryEdgeKey(current, next))
                 points.append(next)
                 current = next
             }
@@ -80,32 +80,5 @@ nonisolated enum DesignatedCityOutline {
             code: TokyoSpecialWards.key, name: TokyoSpecialWards.name, prefectureCode: first.prefectureCode,
             polygons: rings(of: wards.flatMap(\.polygons))
         )
-    }
-
-    /// 頂点を完全一致で比べるためのキー(`CLLocationCoordinate2D`はHashableでないため)。
-    private struct Point: Hashable {
-        let latitude: Double
-        let longitude: Double
-
-        init(_ coordinate: CLLocationCoordinate2D) {
-            latitude = coordinate.latitude
-            longitude = coordinate.longitude
-        }
-    }
-
-    /// 向きを無視した辺。
-    private struct Edge: Hashable {
-        let a: Point
-        let b: Point
-
-        init(_ first: Point, _ second: Point) {
-            if (first.latitude, first.longitude) < (second.latitude, second.longitude) {
-                a = first
-                b = second
-            } else {
-                a = second
-                b = first
-            }
-        }
     }
 }

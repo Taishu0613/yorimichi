@@ -6,38 +6,49 @@ import SwiftUI
 /// 形は`MunicipalityPuzzleStore`から、訪問済みかどうかはSwiftDataの記録から受け取り、
 /// ここで組み合わせて塗り分けるだけにする(状態は持たない)。
 ///
-/// 重なりの階層(`mapOverlayLevel`):
-/// - 下(`.aboveRoads`、地名ラベルより下): 未訪問の市区町村の網目(線)、訪問済みの市区町村のピースの塗りと細い線、
-///   訪れた政令指定都市の薄い塗り、または都道府県の制覇率の塗り。塗っても地名が読める。
-///   網目の線(`MapPolyline`)と県境・海岸線もこの階層に置く(線は上の階層に置くと描かれないため。`BoundaryStrokePiece`参照)。
-///   同じ階層の中では後に書いたものが上に重なる。網目は最初に書き、訪問済みの線や県境の下に来るようにしている。
-/// - 現在地の縁取り、訪れた政令指定都市・東京23区の外周も下の階層に置き、県境の線より先に書く(1.8.0 (24))。
-///   縁が重なったところでは大きな枠組みの線を上に見せるため。上から 県境 > 23区・政令指定都市の外周 > 現在地の縁取り >
-///   区・市区町村の線。県境は線をなぞるポリゴン(`BoundaryStrokePiece`)にして、ポリゴンどうし書いた順で重ねる。
-/// - 上(`.aboveLabels`): 都道府県の制覇率の表示での県の縁取りだけ。
+/// 線の優先(1.8.0 (27)): 県境・海岸線 > 東京23区の外周 > 政令指定都市の外周 > 区・市区町村の線(網目・訪れた区の線・現在地の縁取り)。
+/// 縁が重なる辺は、優先の高い線だけを1回描く。低い層の線は、高い層と重なる辺をストアで抜いてあり
+/// (`BoundaryFrameNetwork`)、ここでは高い層を描いているかどうかで、低い層の区間を描くかを決める。
+/// 以前(1.8.0 (24))は書く順で上下を決めていたが、MapKitが描き直しのたびに重ね順を変えることがあり、ちらついていた。
+/// 同じ辺に線が2本重ならないので、ここでの書く順は見た目に影響しない(同じ優先の中の網目と訪れた区の線だけは重なるが、
+/// 網目は線(`MapPolyline`)で、区の線(ポリゴンの縁取り)より必ず下に描かれる)。
+///
+/// 重なりの階層(`mapOverlayLevel`): 塗りも線もすべて地名ラベルより下(`.aboveRoads`)に置く。塗っても地名が読める。
+/// 線(`MapPolyline`)は上の階層に置くと描かれないため、途切れた線は往復するポリゴンの縁取りで描く(`BoundaryStrokePiece`)。
 ///
 /// 記録・脈打ちの演出(`emphasis`)は、該当する区域のスタイルを差し替えるだけで描く。ポリゴンを足したり
 /// 消したりしないのは、MapKitがポリゴン1枚ごとに描画を持ち、追加・削除のたびに作り直しが走って重くなるため。
 struct MunicipalityPuzzleLayer: MapContent {
     /// 今の表示範囲の市区町村のピース。描くのは訪問済み・現在地・演出中の区域だけ(`visibleMunicipalityPieces`)。
     let municipalityPieces: [BoundaryPiece]
+    /// 県境・海岸線か23区・政令指定都市の外周に面するピースの線の区間(`MunicipalityPuzzleStore.municipalityPieceStrokes`)。
+    /// ここにあるピースは縁取りを使わず、この区間で線を描く。
+    let municipalityPieceStrokes: [String: [BoundaryStrokePiece]]
     /// 未訪問の市区町村の網目(県内の市区町村どうしの境を一筆書きにした線)。網目を描かない縮尺では空。
+    /// 23区・政令指定都市の外周に乗る区間は抜いてあり、`frameLines`が引き受ける。
     ///
     /// 未訪問の区域はポリゴンを載せず、この線だけで示す。MapKitは1枚ごとに描画を持つため、
     /// 1区域1枚(穴のある区域は数枚)のポリゴンだと網目が出る縮尺で500〜600枚になり重かった。
     let municipalityMeshLines: [BoundaryLinePiece]
+    /// 網目を描く縮尺か(`MunicipalityPuzzleStore.showsUnvisitedMunicipalities`)。
+    /// 描かない枠の区間(`frameLines`)を、網目の代わりに網目と同じ見た目で描くかどうかに使う。
+    let showsMunicipalityMesh: Bool
+    /// 県境・海岸線。面する都道府県(`owners`)が変わるところで区切ってある。
     let prefectureBorders: [BoundaryStrokePiece]
     /// 都道府県の面。制覇率の塗り(`prefectureConquestLevels`)にだけ使う。
     let prefectureAreas: [BoundaryPiece]
     let visitedCodes: Set<String>
-    /// 政令指定都市の外周(`MunicipalityPuzzleStore.designatedCityOutlines`)。
+    /// 政令指定都市の外周の面。訪れた市の中を薄く塗るのに使う(線は`frameLines`)。
     let designatedCityOutlines: [BoundaryPiece]
-    /// 政令指定都市の訪問状況。訪れた市は外周を縁取る。
+    /// 政令指定都市の訪問状況。訪れた市は外周を縁取り、全区を訪れた市は金色にする。
     let designatedCities: DesignatedCityMapState
-    /// 東京23区をまとめた外周(`MunicipalityPuzzleStore.tokyoSpecialWardsOutlines`、1.8.0 (22))。
-    /// 区を1つでも訪れたら外周を紫で縁取る(`TokyoSpecialWardsStyle`)。中の塗りは、まだ訪れていない区だけを
+    /// 東京23区(1.8.0 (22))と政令指定都市の外周の線の区間(`MunicipalityPuzzleStore.frameLines`)。
+    /// 23区は区を1つでも訪れたら紫で縁取る(`TokyoSpecialWardsStyle`)。中の塗りは、まだ訪れていない区だけを
     /// 区ごとに薄い紫で塗る(1.8.0 (23)。`tokyoSpecialWardPurplePieces`参照)。
-    let tokyoSpecialWardsOutlines: [BoundaryPiece]
+    let frameLines: [BoundaryFrameLine]
+    /// 全ての市区町村を訪れた都道府県のコード。県境を金色にする(1.8.0 (27))。都道府県の制覇率の表示では
+    /// `prefectureConquestLevels`の`.complete`から決めるので使わない。
+    let completedPrefectureCodes: Set<String>
     /// 現在地の市区町村。「次にはめるピース」として縁取りで目立たせる。
     let currentCode: String?
     /// 都道府県コードごとの塗りの段階。nilでなければ都道府県の制覇率で塗る表示になり、市区町村のピースは描かない。
@@ -50,7 +61,6 @@ struct MunicipalityPuzzleLayer: MapContent {
 
     var body: some MapContent {
         if let prefectureConquestLevels {
-            // 塗りは地名より下の階層に置き、線は下の県境のForEachに任せる(塗りと線で階層を分ける理由は型のコメント参照)。
             ForEach(prefectureAreas) { area in
                 let level = prefectureConquestLevels[area.code] ?? .unvisited
                 let emphasizedFill = prefectureLook(for: area.code)?.fill
@@ -59,19 +69,16 @@ struct MunicipalityPuzzleLayer: MapContent {
                     .mapOverlayLevel(level: .aboveRoads)
             }
         }
-        // 23区のまだ訪れていない区の薄い紫(1.8.0 (23))。網目より先(下)に置き、隣どうしの区の継ぎ目を網目の線で覆う。
-        // 線は描かない。区の境は網目の線がそのまま示すので、未訪問の区の見た目(網目の線)は変わらない。
+        // 23区のまだ訪れていない区の薄い紫(1.8.0 (23))。線は描かない。区の境は網目の線がそのまま示す。
         ForEach(tokyoSpecialWardPurplePieces) { piece in
             MapPolygon(piece.polygon)
                 .foregroundStyle(TokyoSpecialWardsStyle.fill)
                 .mapOverlayLevel(level: .aboveRoads)
         }
-        // 網目は訪問済みのピースより先(下)に置く。訪問済みのtealの線と県境が網目の上に見えるようにするため。
-        // 線には`mapOverlayLevel`を付けない(`.aboveLabels`を付けると描かれない。`BoundaryStrokePiece`参照)。
+        // 網目。線には`mapOverlayLevel`を付けない(`.aboveLabels`を付けると描かれない。`BoundaryStrokePiece`参照)。
         // 見た目は未訪問のピースの線(`MunicipalityPieceStyle`)と同じにする。
         // 一筆書きのため同じ区間を往復する部分があるが、1本の線の中の重なりは濃く見えない(iOS 26.5シミュレータで確認)。
         if prefectureConquestLevels == nil {
-            let meshStyle = MunicipalityPieceStyle(isVisited: false, lineWidths: lineWidths)
             ForEach(municipalityMeshLines) { line in
                 MapPolyline(line.polyline)
                     .stroke(meshStyle.stroke, style: meshStyle.strokeStyle)
@@ -83,74 +90,79 @@ struct MunicipalityPuzzleLayer: MapContent {
                 lineWidths: lineWidths,
                 emphasis: municipalityLook(for: piece.code)
             )
+            // 縁取りで目立たせる区域(現在地)の線は縁取り(下の`currentPieces`)だけが描く。細い線と重ねないため。
+            let drawsOwnLine = piece.code != outlinedCode
+            let strokes = municipalityPieceStrokes[piece.id]
             BoundaryPieceContent(
-                piece: piece, fill: style.fill, stroke: style.stroke, strokeStyle: style.strokeStyle, level: .aboveRoads
+                piece: piece,
+                fill: style.fill,
+                stroke: drawsOwnLine && strokes == nil ? style.stroke : nil,
+                strokeStyle: style.strokeStyle,
+                level: .aboveRoads
             )
+            if drawsOwnLine, let strokes {
+                ForEach(drawnLowerStrokes(strokes)) { stroke in
+                    MapPolygon(stroke.polygon)
+                        .foregroundStyle(.clear)
+                        .stroke(style.stroke, style: BoundaryStrokePiece.tracingStyle(style.strokeStyle))
+                        .mapOverlayLevel(level: .aboveRoads)
+                }
+            }
         }
-        // 訪れた政令指定都市の中を薄く塗り、区の集まりが1つの市であることを面でも示す。
-        // 区のピースより後(上)に置き、地名が隠れないよう塗りは下の階層にする(外周の線は下で別に描く)。
+        // 訪れた政令指定都市の中を薄く塗り、区の集まりが1つの市であることを面でも示す(線は下の`frameLines`)。
         ForEach(visitedDesignatedCityOutlines) { outline in
             MapPolygon(outline.polygon)
                 .foregroundStyle(DesignatedCityStyle.fill)
                 .mapOverlayLevel(level: .aboveRoads)
         }
-        // 東京23区は外周の塗りを置かない(1.8.0 (23))。政令指定都市のように外周全体を塗ると、訪れた区のtealに紫が重なって
-        // くすんだ色になるため。代わりにまだ訪れていない区だけを紫で塗る(網目の前の`tokyoSpecialWardPurplePieces`)。
+        // 東京23区は外周の塗りを置かない(1.8.0 (23))。訪れた区のtealに紫が重なってくすむため。
 
-        // ここから県境までは、縁が重なったときに大きな枠組みの線が上に見える順に書く(1.8.0 (24)。型のコメント参照)。
-        // 現在地の縁取りは一時的な目印なので見えるようにはするが、市や23区の外周・県境と重なる辺ではそちらの色を優先する。
+        // 現在地の縁取り。一時的な目印なので、県境・23区・政令指定都市の外周と重なる辺は省く(そちらの線が描く)。
         ForEach(currentPieces) { piece in
             let emphasizedOutline = municipalityLook(for: piece.code)?.outline
-            BoundaryPieceContent(
-                piece: piece,
-                fill: nil,
-                stroke: emphasizedOutline?.paint.color ?? CurrentMunicipalityOutlineStyle.stroke,
-                strokeStyle: emphasizedOutline?.strokeStyle(scaledBy: lineWidths.outlineScale)
-                    ?? CurrentMunicipalityOutlineStyle.strokeStyle(lineWidths),
-                level: .aboveRoads
-            )
+            let stroke = emphasizedOutline?.paint.color ?? CurrentMunicipalityOutlineStyle.stroke
+            let strokeStyle = emphasizedOutline?.strokeStyle(scaledBy: lineWidths.outlineScale)
+                ?? CurrentMunicipalityOutlineStyle.strokeStyle(lineWidths)
+            if let strokes = municipalityPieceStrokes[piece.id] {
+                ForEach(drawnLowerStrokes(strokes)) { line in
+                    MapPolygon(line.polygon)
+                        .foregroundStyle(.clear)
+                        .stroke(stroke, style: BoundaryStrokePiece.tracingStyle(strokeStyle))
+                        .mapOverlayLevel(level: .aboveRoads)
+                }
+            } else {
+                BoundaryPieceContent(piece: piece, fill: nil, stroke: stroke, strokeStyle: strokeStyle, level: .aboveRoads)
+            }
         }
-        // 区の線より太い別の色で市(23区)の外周を囲み、区の集まりが1つの市であることを示す。
-        ForEach(visitedDesignatedCityOutlines) { outline in
-            BoundaryPieceContent(
-                piece: outline,
-                fill: nil,
-                stroke: DesignatedCityStyle.outlineStroke,
-                strokeStyle: DesignatedCityStyle.outlineStrokeStyle(lineWidths),
-                level: .aboveRoads
-            )
+        // 23区・政令指定都市の外周。訪れた枠は枠の色(全区を訪れたら金色)で、訪れていない枠は網目と同じ見た目で描く
+        // (網目からはこの区間を抜いてあるため)。網目を描かない縮尺で訪れていない枠は描かない。
+        if prefectureConquestLevels == nil {
+            ForEach(frameLines) { line in
+                if let frameStroke = frameStroke(for: line.owners) {
+                    MapPolygon(line.stroke.polygon)
+                        .foregroundStyle(.clear)
+                        .stroke(frameStroke, style: BoundaryStrokePiece.tracingStyle(DesignatedCityStyle.outlineStrokeStyle(lineWidths)))
+                        .mapOverlayLevel(level: .aboveRoads)
+                } else if showsMunicipalityMesh {
+                    MapPolyline(line.polyline)
+                        .stroke(meshStyle.stroke, style: meshStyle.strokeStyle)
+                }
+            }
         }
-        ForEach(visitedTokyoSpecialWardsOutlines) { outline in
-            BoundaryPieceContent(
-                piece: outline,
-                fill: nil,
-                stroke: TokyoSpecialWardsStyle.outlineStroke,
-                strokeStyle: DesignatedCityStyle.outlineStrokeStyle(lineWidths),
-                level: .aboveRoads
-            )
-        }
-        // 県境は線をなぞるポリゴンの縁取りで描き(`BoundaryStrokePiece`)、市・23区の外周と現在地の縁取りより後に書いて、
-        // 重なった辺では県境の色が上に来るようにする(1.8.0 (24))。地名より下の階層のままにする。
+        // 県境・海岸線。線をなぞるポリゴンの縁取りで描く(`BoundaryStrokePiece`)。完全制覇した県に面する区間は金色、
+        // 都道府県の制覇率の表示では訪れた県に面する区間を塗りと同じtealにする(以前は県の面の縁取りを上の階層に重ねていたが、
+        // 灰色の県境と同じ辺に2本の線が重なるため、県境の区間そのものの色を変えるようにした。1.8.0 (27))。
         ForEach(prefectureBorders) { border in
+            let look = prefectureBorderLook(for: border.owners)
             MapPolygon(border.polygon)
                 .foregroundStyle(.clear)
-                .stroke(PrefectureBorderStyle.stroke, style: PrefectureBorderStyle.tracingStrokeStyle(lineWidths))
+                .stroke(look.stroke, style: BoundaryStrokePiece.tracingStyle(look.strokeStyle))
                 .mapOverlayLevel(level: .aboveRoads)
         }
-        // 塗られた(訪問済みの)都道府県の縁取り。灰色の県境の上に重ねて、縁も塗りと同じ色にする。
-        // 県境の線は隣県と共有の1本なので、そちらの色を変えずに面の縁取りを上の階層に足している。
-        // 縁取りだけのポリゴンは`.aboveLabels`でも描ける(現在地の縁取りと同じ方法)。
-        ForEach(visitedPrefectureAreas) { area in
-            let emphasizedOutline = prefectureLook(for: area.code)?.outline
-            BoundaryPieceContent(
-                piece: area,
-                fill: nil,
-                stroke: emphasizedOutline?.paint.color ?? PrefectureConquestStyle.outlineStroke,
-                strokeStyle: emphasizedOutline?.strokeStyle(scaledBy: lineWidths.outlineScale)
-                    ?? PrefectureConquestStyle.outlineStrokeStyle(lineWidths),
-                level: .aboveLabels
-            )
-        }
+    }
+
+    private var meshStyle: MunicipalityPieceStyle {
+        MunicipalityPieceStyle(isVisited: false, lineWidths: lineWidths)
     }
 
     /// 縁取りで目立たせる市区町村。誘いシートからの保存中は現在地(`currentCode`)が一旦nilになるため、
@@ -173,6 +185,66 @@ struct MunicipalityPuzzleLayer: MapContent {
         return emphasis.look
     }
 
+    // MARK: - 線の優先
+
+    /// 23区を1つでも訪れたか(23区の外周を描くか)。
+    private var isTokyoSpecialWardsVisited: Bool {
+        !visitedCodes.isDisjoint(with: TokyoSpecialWards.codes)
+    }
+
+    /// 枠(23区・政令指定都市)の外周を描いているか。
+    private func isFrameDrawn(_ key: String) -> Bool {
+        key == TokyoSpecialWards.key ? isTokyoSpecialWardsVisited : designatedCities.visitedKeys.contains(key)
+    }
+
+    /// 枠の全区を訪れたか。
+    private func isFrameCompleted(_ key: String) -> Bool {
+        key == TokyoSpecialWards.key
+            ? visitedCodes.isSuperset(of: TokyoSpecialWards.codes)
+            : designatedCities.completedKeys.contains(key)
+    }
+
+    /// 区・市区町村の線の区間のうち、描くもの。区間の乗る枠(`owners`)の外周を描いていれば、そちらに任せて省く。
+    private func drawnLowerStrokes(_ strokes: [BoundaryStrokePiece]) -> [BoundaryStrokePiece] {
+        strokes.filter { stroke in !stroke.owners.contains(where: isFrameDrawn) }
+    }
+
+    /// 枠の外周の区間の色。区間を持つ枠(隣り合う2つの市の境なら2つ)のどれかを全区訪れていれば金色、
+    /// 訪れていれば枠の色。どれも訪れていなければnil(枠としては描かない)。
+    /// 区が主役の縮尺では控えめな色にする(`BoundaryLineWidths.framesAreSubdued`)。
+    private func frameStroke(for owners: Set<String>) -> Color? {
+        let subdued = lineWidths.framesAreSubdued
+        if owners.contains(where: isFrameCompleted) {
+            return CompletedAreaStyle.frameStroke(subdued: subdued)
+        }
+        guard owners.contains(where: isFrameDrawn) else { return nil }
+        return owners.contains(TokyoSpecialWards.key)
+            ? TokyoSpecialWardsStyle.outlineStroke(subdued: subdued)
+            : DesignatedCityStyle.outlineStroke(subdued: subdued)
+    }
+
+    /// 県境・海岸線の区間の見た目。`owners`は区間に面する都道府県。
+    private func prefectureBorderLook(for owners: Set<String>) -> (stroke: Color, strokeStyle: StrokeStyle) {
+        let normalStyle = PrefectureBorderStyle.strokeStyle(lineWidths)
+        guard let prefectureConquestLevels else {
+            let isCompleted = !owners.isDisjoint(with: completedPrefectureCodes)
+            return (isCompleted ? CompletedAreaStyle.prefectureBorder : PrefectureBorderStyle.stroke, normalStyle)
+        }
+        if let emphasizedOutline = owners.lazy.compactMap({ prefectureLook(for: $0)?.outline }).first {
+            return (emphasizedOutline.paint.color, emphasizedOutline.strokeStyle(scaledBy: lineWidths.outlineScale))
+        }
+        let levels = owners.map { prefectureConquestLevels[$0] ?? .unvisited }
+        if levels.contains(.complete) {
+            return (CompletedAreaStyle.prefectureBorder, normalStyle)
+        }
+        if levels.contains(where: { $0 != .unvisited }) {
+            return (PrefectureConquestStyle.outlineStroke, PrefectureConquestStyle.outlineStrokeStyle(lineWidths))
+        }
+        return (PrefectureBorderStyle.stroke, normalStyle)
+    }
+
+    // MARK: - 描く区域
+
     /// ポリゴンで描くピース。縮尺によらず訪問済みと現在地(と演出中の区域)だけ。未訪問の区域は網目の線で示す。
     /// 現在地と演出中の区域は、未訪問でもスタイルの差し替え(演出)や縁取りの下地のためにポリゴンで描く。
     private var visibleMunicipalityPieces: [BoundaryPiece] {
@@ -183,31 +255,15 @@ struct MunicipalityPuzzleLayer: MapContent {
         }
     }
 
-    /// 制覇率の表示で塗られる(未訪問以外の)都道府県。
-    private var visitedPrefectureAreas: [BoundaryPiece] {
-        guard let prefectureConquestLevels else { return [] }
-        return prefectureAreas.filter { area in
-            let level = prefectureConquestLevels[area.code] ?? .unvisited
-            return level != .unvisited
-        }
-    }
-
     private var visitedDesignatedCityOutlines: [BoundaryPiece] {
         guard prefectureConquestLevels == nil else { return [] }
         return designatedCityOutlines.filter { designatedCities.visitedKeys.contains($0.code) }
     }
 
-    /// 23区を1つでも訪れていれば、23区の外周(表示範囲にあれば)。
-    private var visitedTokyoSpecialWardsOutlines: [BoundaryPiece] {
-        guard prefectureConquestLevels == nil, !tokyoSpecialWardsOutlines.isEmpty,
-              !visitedCodes.isDisjoint(with: TokyoSpecialWards.codes) else { return [] }
-        return tokyoSpecialWardsOutlines
-    }
-
-    /// 薄い紫で塗る23区の区のピース。外周を縁取るとき(`visitedTokyoSpecialWardsOutlines`と同じ条件)だけ。
+    /// 薄い紫で塗る23区の区のピース。23区を1つでも訪れたときだけ。
     /// 現在地と演出中の区域は、その見た目(`visibleMunicipalityPieces`で描く)を優先して紫を重ねない。
     private var tokyoSpecialWardPurplePieces: [BoundaryPiece] {
-        guard !visitedTokyoSpecialWardsOutlines.isEmpty else { return [] }
+        guard prefectureConquestLevels == nil, isTokyoSpecialWardsVisited else { return [] }
         let excludedCodes = Set([currentCode, municipalityEmphasis?.code].compactMap { $0 })
         let codes = TokyoSpecialWardsStyle.purpleFilledWardCodes(visitedCodes: visitedCodes, excluding: excludedCodes)
         return municipalityPieces.filter { codes.contains($0.code) }
@@ -219,13 +275,24 @@ struct MunicipalityPuzzleLayer: MapContent {
     }
 }
 
+extension BoundaryStrokePiece {
+    /// 線をなぞるポリゴンで描くときの線。MapKitは往復する(面積0の)ポリゴンの縁取りを、同じ太さの縁取り・線の
+    /// 約2倍の太さで描くため、半分にして見た目の太さを揃える(`PrefectureBorderStyle.tracingStrokeStyle`と同じ理由)。
+    static func tracingStyle(_ style: StrokeStyle) -> StrokeStyle {
+        var traced = style
+        traced.lineWidth = style.lineWidth * 0.5
+        return traced
+    }
+}
+
 /// ピース1枚の塗りと縁取り。穴のあるピースは、塗りと縁取りを別のポリゴンで描く。
 /// 穴のあるポリゴンの縁取りは指定より太く描かれるため(`BoundaryPiece.outlines`参照)。
 private struct BoundaryPieceContent: MapContent {
     let piece: BoundaryPiece
     /// nilなら塗らず、縁取りだけを描く。
     let fill: Color?
-    let stroke: Color
+    /// nilなら縁取りを描かない(線は別の区間で描くとき。`MunicipalityPuzzleStore.municipalityPieceStrokes`)。
+    let stroke: Color?
     let strokeStyle: StrokeStyle
     let level: MKOverlayLevel
 
@@ -236,16 +303,22 @@ private struct BoundaryPieceContent: MapContent {
             MapPolygon(piece.polygon)
                 .foregroundStyle(fill ?? .clear)
                 .mapOverlayLevel(level: level)
-            ForEach(outlines) { outline in
-                MapPolygon(outline.polygon)
-                    .foregroundStyle(.clear)
-                    .stroke(stroke, style: strokeStyle)
-                    .mapOverlayLevel(level: level)
+            if let stroke {
+                ForEach(outlines) { outline in
+                    MapPolygon(outline.polygon)
+                        .foregroundStyle(.clear)
+                        .stroke(stroke, style: strokeStyle)
+                        .mapOverlayLevel(level: level)
+                }
             }
-        } else {
+        } else if let stroke {
             MapPolygon(piece.polygon)
                 .foregroundStyle(fill ?? .clear)
                 .stroke(stroke, style: strokeStyle)
+                .mapOverlayLevel(level: level)
+        } else {
+            MapPolygon(piece.polygon)
+                .foregroundStyle(fill ?? .clear)
                 .mapOverlayLevel(level: level)
         }
     }
@@ -317,28 +390,37 @@ enum PrefectureConquestStyle {
 struct DesignatedCityMapState {
     /// 区を1つでも訪れた市の`DesignatedCity.key`。
     let visitedKeys: Set<String>
+    /// 全ての区を訪れた市の`DesignatedCity.key`(外周を金色にする。1.8.0 (27))。`visitedKeys`に含まれる。
+    let completedKeys: Set<String>
 
     static let empty = DesignatedCityMapState(visitedKeys: [])
 
-    init(visitedKeys: Set<String>) {
-        self.visitedKeys = visitedKeys
+    init(visitedKeys: Set<String>, completedKeys: Set<String> = []) {
+        self.visitedKeys = visitedKeys.union(completedKeys)
+        self.completedKeys = completedKeys
     }
 
     init(_ cities: [DesignatedCityExploration]) {
         visitedKeys = Set(cities.filter(\.isVisited).map(\.key))
+        completedKeys = Set(cities.filter(\.isComplete).map(\.key))
     }
 }
 
 /// 政令指定都市の見た目。市は外周を青(.blue)の線で縁取り、中を薄い青で塗る。
 /// 区の塗り(teal)と見分けやすいよう、水色ではなくはっきりした青にしている。
-/// 塗りは区の塗りや地図が透けて見える薄さに留める。外周も半透明にして、線が硬く目立ちすぎないようにする。
+/// 塗りは区の塗りや地図が透けて見える薄さに留める。
 enum DesignatedCityStyle {
     /// 地図の線と、図鑑・祝福シートなど市を表すUIの色。
     static let color = Color.blue
+    /// 外周の線。引いた縮尺ではっきり、区が主役の縮尺(`subdued`)では薄くする(1.8.0 (27))。
     /// ダークモードの地図では、青を同じ透明度で重ねると暗い背景に沈んで市の範囲が読めないため、少し濃くする。
-    static let outlineStroke = MapOverlayColor.adaptiveOpacity(.systemBlue, light: 0.55, dark: 0.75)
+    static func outlineStroke(subdued: Bool) -> Color {
+        subdued ? subduedOutlineStroke : clearOutlineStroke
+    }
+    private static let clearOutlineStroke = MapOverlayColor.adaptiveOpacity(.systemBlue, light: 0.8, dark: 0.92)
+    private static let subduedOutlineStroke = MapOverlayColor.adaptiveOpacity(.systemBlue, light: 0.42, dark: 0.58)
     static let fill = MapOverlayColor.adaptiveOpacity(.systemBlue, light: 0.15, dark: 0.22)
-    /// 区の線(`municipalityLine`)より太く、県境より細い(`BoundaryLineWidths.designatedCityOutline`)。
+    /// 23区の外周も同じ太さ(`BoundaryLineWidths.designatedCityOutline`。縮尺で主役を替える)。
     static func outlineStrokeStyle(_ lineWidths: BoundaryLineWidths) -> StrokeStyle {
         StrokeStyle(lineWidth: lineWidths.designatedCityOutline, lineCap: .round, lineJoin: .round)
     }
@@ -350,8 +432,13 @@ enum DesignatedCityStyle {
 /// 塗りは外周全体ではなく、まだ訪れていない区だけに置く(1.8.0 (23))。訪れた区のtealに紫を重ねると
 /// 色が混ざって灰色がかった濁った色に見えたため、tealと紫が同じ場所に重ならないようにしている。
 enum TokyoSpecialWardsStyle {
+    /// 外周の線。政令指定都市(`DesignatedCityStyle.outlineStroke`)と同じく、区が主役の縮尺では薄くする。
     /// ダークモードの地図では暗い背景に沈むため、政令指定都市と同じく少し濃くする。
-    static let outlineStroke = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.6, dark: 0.8)
+    static func outlineStroke(subdued: Bool) -> Color {
+        subdued ? subduedOutlineStroke : clearOutlineStroke
+    }
+    private static let clearOutlineStroke = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.85, dark: 0.95)
+    private static let subduedOutlineStroke = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.45, dark: 0.62)
     static let fill = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.15, dark: 0.24)
 
     /// 薄い紫で塗る区のコード。23区を1つも訪れていなければ空(外周の縁取りと同じく、強調そのものを出さない)。
@@ -360,6 +447,26 @@ enum TokyoSpecialWardsStyle {
         guard !visitedCodes.isDisjoint(with: TokyoSpecialWards.codes) else { return [] }
         return TokyoSpecialWards.codes.subtracting(visitedCodes).subtracting(excludedCodes)
     }
+}
+
+/// 制覇した区域の線の金色(1.8.0 (27))。全区を訪れた政令指定都市・東京23区の外周と、全ての市区町村を訪れた都道府県の県境を、
+/// 同じ金色にして「制覇」を地図の上で揃えて示す。色はバッジのゴールド(`BadgeRank.gold`)に寄せている。
+/// ライトの地図では明るい金が背景に溶けるので少し濃く、ダークでは明るくする。
+enum CompletedAreaStyle {
+    private static let gold = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.98, green: 0.78, blue: 0.26, alpha: 1)
+            : UIColor(red: 0.86, green: 0.61, blue: 0.04, alpha: 1)
+    }
+    /// 県境の金色。灰色の県境(`PrefectureBorderStyle.stroke`)と同じく不透明にする。
+    static let prefectureBorder = Color(uiColor: gold)
+
+    /// 政令指定都市・23区の外周の金色。区が主役の縮尺(`subdued`)では、青・紫と同じく薄くする。
+    static func frameStroke(subdued: Bool) -> Color {
+        subdued ? subduedFrameStroke : clearFrameStroke
+    }
+    private static let clearFrameStroke = MapOverlayColor.adaptiveOpacity(gold, light: 0.95, dark: 1)
+    private static let subduedFrameStroke = MapOverlayColor.adaptiveOpacity(gold, light: 0.55, dark: 0.7)
 }
 
 /// 現在地の市区町村の縁取り。訪問の有無にかかわらず示す。色は現在地カード・選択中ピンの.tealと揃える。

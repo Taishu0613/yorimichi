@@ -211,6 +211,11 @@ struct MapScreen: View {
         return Dictionary(uniqueKeysWithValues: summary.prefectures.map { ($0.code, PrefectureConquestLevel($0)) })
     }
 
+    /// 全ての市区町村を訪れた都道府県。市区町村のパズル表示で県境を金色にする(1.8.0 (27))。
+    private var completedPrefectureCodes: Set<String> {
+        Set(summary.prefectures.filter { PrefectureConquestLevel($0) == .complete }.map(\.code))
+    }
+
     /// ストアに読み込ませる境界。都道府県ページでは市区町村を描かないので、重い市区町村ファイルを読まない。
     private var loadingBoundaryMode: BoundaryDisplayMode {
         switch progressPage {
@@ -523,13 +528,16 @@ struct MapScreen: View {
                 // ピースは地面に敷くものなので、ピンや現在地より先(下)に置く。
                 MunicipalityPuzzleLayer(
                     municipalityPieces: puzzleStore.municipalityPieces,
+                    municipalityPieceStrokes: puzzleStore.municipalityPieceStrokes,
                     municipalityMeshLines: puzzleStore.municipalityMeshLines,
+                    showsMunicipalityMesh: puzzleStore.showsUnvisitedMunicipalities,
                     prefectureBorders: puzzleStore.prefectureBorders,
                     prefectureAreas: puzzleStore.prefectureAreas,
                     visitedCodes: visitedMunicipalityCodes,
                     designatedCityOutlines: puzzleStore.designatedCityOutlines,
                     designatedCities: designatedCityMapState,
-                    tokyoSpecialWardsOutlines: puzzleStore.tokyoSpecialWardsOutlines,
+                    frameLines: puzzleStore.frameLines,
+                    completedPrefectureCodes: completedPrefectureCodes,
                     currentCode: viewModel.currentVisit?.municipality.code,
                     prefectureConquestLevels: prefectureConquestLevels,
                     emphasis: areaEffect.emphasis,

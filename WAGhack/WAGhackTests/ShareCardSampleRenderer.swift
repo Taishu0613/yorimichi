@@ -99,13 +99,26 @@ struct ShareCardSampleRenderer {
         let scale = BoundaryMapScale(visibleRect: visibleRect, mapWidthPoints: windowSize.width)
         puzzleStore.showRegion(region, scale: scale)
         // 渋谷区・新宿区・千代田区と、横浜市西区・川崎市川崎区(政令指定都市の青と見比べるため)を訪れたことにする。
-        let visited: Set<String> = ["13113", "13104", "13101", "14103", "14131"]
+        var visited: Set<String> = ["13113", "13104", "13101", "14103", "14131"]
+        var completedCities: Set<String> = []
+        var completedPrefectures: Set<String> = []
+        // `SHARE_CARD_SAMPLE_MAP_COMPLETE=1`で、川崎市・23区・神奈川県を制覇したことにする(金色の見本、1.8.0 (27))。
+        // 区のコードはここでは要らない(23区だけ、金色の判定に全区のコードを使う)。
+        if environment["SHARE_CARD_SAMPLE_MAP_COMPLETE"] == "1" {
+            visited.formUnion(TokyoSpecialWards.codes)
+            completedCities = [DesignatedCity.key(prefectureCode: "14", cityName: "川崎市")]
+            completedPrefectures = ["14"]
+        }
         let view = TokyoSpecialWardsMapSample(
             store: puzzleStore, region: region, visitedCodes: visited,
-            designatedCities: DesignatedCityMapState(visitedKeys: [
-                DesignatedCity.key(prefectureCode: "14", cityName: "横浜市"), DesignatedCity.key(prefectureCode: "14", cityName: "川崎市"),
-            ]),
-            currentCode: environment["SHARE_CARD_SAMPLE_MAP_CURRENT"]
+            designatedCities: DesignatedCityMapState(
+                visitedKeys: [
+                    DesignatedCity.key(prefectureCode: "14", cityName: "横浜市"), DesignatedCity.key(prefectureCode: "14", cityName: "川崎市"),
+                ],
+                completedKeys: completedCities
+            ),
+            currentCode: environment["SHARE_CARD_SAMPLE_MAP_CURRENT"],
+            completedPrefectureCodes: completedPrefectures
         )
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -115,7 +128,7 @@ struct ShareCardSampleRenderer {
         window.overrideUserInterfaceStyle = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_MAP_STYLE"] == "dark" ? .dark : .light
         window.makeKeyAndVisible()
         try await Task.sleep(for: .seconds(wait))
-        #expect(!puzzleStore.tokyoSpecialWardsOutlines.isEmpty)
+        #expect(!puzzleStore.frameLines.isEmpty)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         let image = UIGraphicsImageRenderer(size: windowSize, format: format).image { _ in
@@ -224,18 +237,22 @@ private struct TokyoSpecialWardsMapSample: View {
     let visitedCodes: Set<String>
     let designatedCities: DesignatedCityMapState
     let currentCode: String?
+    let completedPrefectureCodes: Set<String>
 
     var body: some View {
         Map(initialPosition: .region(region)) {
             MunicipalityPuzzleLayer(
                 municipalityPieces: store.municipalityPieces,
+                municipalityPieceStrokes: store.municipalityPieceStrokes,
                 municipalityMeshLines: store.municipalityMeshLines,
+                showsMunicipalityMesh: store.showsUnvisitedMunicipalities,
                 prefectureBorders: store.prefectureBorders,
                 prefectureAreas: store.prefectureAreas,
                 visitedCodes: visitedCodes,
                 designatedCityOutlines: store.designatedCityOutlines,
                 designatedCities: designatedCities,
-                tokyoSpecialWardsOutlines: store.tokyoSpecialWardsOutlines,
+                frameLines: store.frameLines,
+                completedPrefectureCodes: completedPrefectureCodes,
                 currentCode: currentCode,
                 prefectureConquestLevels: nil,
                 emphasis: nil,
