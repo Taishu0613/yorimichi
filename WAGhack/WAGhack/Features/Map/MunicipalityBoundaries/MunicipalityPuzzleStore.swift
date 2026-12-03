@@ -88,6 +88,8 @@ struct BoundaryFrameLine: Identifiable {
 
     var id: String { stroke.id }
     var owners: Set<String> { stroke.owners }
+    /// 県境・海岸線にも乗る23区の外周の区間か(1.8.0 (30))。23区の外周を描くときだけ描き、描かないときは県境に任せる。
+    var isOnPrefectureLine: Bool { owners.contains(BoundaryFrameNetwork.prefectureLineLabel) }
 }
 
 /// 地図の表示範囲と表示モードに合わせて、描くべき市区町村のピースと県境を用意する。
@@ -100,6 +102,7 @@ final class MunicipalityPuzzleStore {
     private(set) var municipalityPieces: [BoundaryPiece] = []
     /// 今の表示範囲の県境と海岸線。1本の県境は1回だけ入っている。面する都道府県が変わるところで区切ってある
     /// (`owners`が面する都道府県。完全制覇した県の県境だけ色を変えるため、1.8.0 (27))。
+    /// 23区の外周に乗る区間は別に区切り、`owners`に`TokyoSpecialWards.key`も入れてある(1.8.0 (30))。
     private(set) var prefectureBorders: [BoundaryStrokePiece] = []
     /// 未訪問の市区町村の網目を描く線(県内の市区町村どうしの境)。網目を描く縮尺の市区町村モードのときだけ用意する(それ以外は空)。
     ///
@@ -116,6 +119,7 @@ final class MunicipalityPuzzleStore {
     /// 今の表示範囲の東京23区(1.8.0 (22))と政令指定都市の外周の線。県境・海岸線と重なる辺を抜いて区切ってある
     /// (`BoundaryFrameNetwork.frameChains`、1.8.0 (27))。`owners`は`TokyoSpecialWards.key`か`DesignatedCity.key`
     /// (隣り合う2つの市の境は両方)。市区町村の読み込みのときだけ用意する(それ以外は空)。
+    /// 23区だけは県境・海岸線に乗る区間も入っている(`BoundaryFrameLine.isOnPrefectureLine`、1.8.0 (30))。
     private(set) var frameLines: [BoundaryFrameLine] = []
     /// 県境・海岸線か23区・政令指定都市の外周に面する市区町村のピースの線(キーはピースのid)。
     /// 県境・海岸線と重なる辺を抜き、外周に乗る辺は`owners`で分けてある(1.8.0 (27))。
@@ -260,11 +264,19 @@ final class MunicipalityPuzzleStore {
         if TokyoSpecialWards.contains(code: ward.code) {
             return tokyoSpecialWards(from: tappableAreas).first
         }
-        guard let cityName = DesignatedCity.cityName(ofWard: ward.name) else { return nil }
-        let wards = tappableAreas.filter {
+        return designatedCities(from: wards(inSameCityAs: ward)).first
+    }
+
+    /// 政令指定都市の区(東京23区の区)と同じ市(23区)の、読み込み済みの区すべて。区でなければ空。
+    /// 市まるごとから区へ切り替える演出で、市の中の区の境を描くのに使う(1.8.0 (30))。
+    func wards(inSameCityAs ward: AdministrativeBoundary) -> [AdministrativeBoundary] {
+        if TokyoSpecialWards.contains(code: ward.code) {
+            return tappableAreas.filter { TokyoSpecialWards.contains(code: $0.code) }
+        }
+        guard let cityName = DesignatedCity.cityName(ofWard: ward.name) else { return [] }
+        return tappableAreas.filter {
             $0.prefectureCode == ward.prefectureCode && DesignatedCity.cityName(ofWard: $0.name) == cityName
         }
-        return designatedCities(from: wards).first
     }
 
     /// 市区町村へ地図を寄せる範囲(`BoundaryFocusRect`参照)。記録時と現在地ボタンで使う。
@@ -545,7 +557,7 @@ final class MunicipalityPuzzleStore {
         return pieces
     }
 
-    /// 23区・政令指定都市の外周を、県境・海岸線と重なる辺を抜いて区切った線にする。
+    /// 23区・政令指定都市の外周を、県境・海岸線と重なる辺を抜いて区切った線にする(23区は県境に乗る区間も含む)。
     /// 島ごとの絞り込みは外周の塗り(`makePieces`)と同じ規則にする。
     private func makeFrameLines(
         lod: Int,

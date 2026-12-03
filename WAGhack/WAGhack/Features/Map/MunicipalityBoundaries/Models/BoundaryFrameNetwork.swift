@@ -11,14 +11,26 @@ import CoreLocation
 /// まったく同じ頂点を持つ(`BoundaryData`のREADME。県境線と網目の線は辺を共有せず、2つで市区町村の全ての辺を覆う)。
 /// そのため辺は頂点の完全一致で突き合わせられる。
 ///
+/// 例外として、東京23区の外周を描いているあいだ(区を1つでも訪れ、市区町村の表示のとき)は、23区の外周が県境・海岸線よりも
+/// 上になる(1.8.0 (30)、ユーザーの指定)。多摩川(神奈川との県境)・埼玉との県境・東京湾の海岸線に乗る23区の外周の辺は、
+/// 23区の外周(`frameChains`)と県境(`prefectureChains`)の両方に、23区のキー(`TokyoSpecialWards.key`)付きで入れておく。
+/// 描く側は、23区の外周を描くなら県境からその区間を省き、描かないなら外周からその区間を省く(県境が切れずに残る)。
+/// どちらにするかは訪問状況だけで決まるので、表を作り直さずに切り替えられる。
+///
 /// 表は読み込んだファイルの組み合わせごとに1回作る(`MunicipalityPuzzleStore`)。訪問状況には依存しない
 /// (訪れたかどうかで変わるのは、どの線をどの色で描くかだけ。`MunicipalityPuzzleLayer`)。
 nonisolated struct BoundaryFrameNetwork: Sendable {
+    /// 県境・海岸線にも乗る23区の外周の区間のラベルに、23区のキーと一緒に入れる印(`frameChains`)。
+    /// 枠のキー・都道府県コードと重ならない文字列にしてある。
+    static let prefectureLineLabel = "@県境"
+
     /// 県境・海岸線の辺と、その辺に面する都道府県のコード(県境なら2つ、海岸線なら1つ)。
     private let prefectureEdgeOwners: [BoundaryEdgeKey: Set<String>]
     /// 23区・政令指定都市の外周のうち、県境・海岸線でない辺と、その辺を外周に持つ枠のキー
     /// (`TokyoSpecialWards.key`か`DesignatedCity.key`)。隣り合う2つの市の境なら2つ入る。
     private let frameEdgeOwners: [BoundaryEdgeKey: Set<String>]
+    /// 東京23区の外周のうち、県境・海岸線に乗る辺(1.8.0 (30))。
+    private let tokyoSpecialWardsPrefectureEdges: Set<BoundaryEdgeKey>
 
     /// - Parameters:
     ///   - prefectureLines: 読み込んだ県境・海岸線(描く・描かないの絞り込み前の全部)。
@@ -41,29 +53,43 @@ nonisolated struct BoundaryFrameNetwork: Sendable {
             }
         }
         var frameOwners: [BoundaryEdgeKey: Set<String>] = [:]
+        var tokyoPrefectureEdges: Set<BoundaryEdgeKey> = []
         for frame in frames {
             for polygon in frame.polygons {
                 for ring in [polygon.exterior] + polygon.holes {
-                    for edge in BoundaryEdgeKey.edges(of: ring) where prefectureOwners[edge] == nil {
-                        frameOwners[edge, default: []].insert(frame.code)
+                    for edge in BoundaryEdgeKey.edges(of: ring) {
+                        if prefectureOwners[edge] == nil {
+                            frameOwners[edge, default: []].insert(frame.code)
+                        } else if frame.code == TokyoSpecialWards.key {
+                            tokyoPrefectureEdges.insert(edge)
+                        }
                     }
                 }
             }
         }
         prefectureEdgeOwners = prefectureOwners
         frameEdgeOwners = frameOwners
+        tokyoSpecialWardsPrefectureEdges = tokyoPrefectureEdges
     }
 
     /// 県境・海岸線1本を、面する都道府県が変わるところで切り分ける。完全制覇した県の県境だけ色を変えるため
-    /// (面する県が分からない辺は空の集合)。
+    /// (面する県が分からない辺は空の集合)。23区の外周に乗る辺は、ラベルに`TokyoSpecialWards.key`も入れて別の区間にする
+    /// (23区の外周を描いているときに省くため)。
     func prefectureChains(of line: BoundaryLine) -> [BoundaryChain] {
-        BoundaryChain.split(line.coordinates) { edge in prefectureEdgeOwners[edge] ?? [] }
+        BoundaryChain.split(line.coordinates) { edge in
+            let owners = prefectureEdgeOwners[edge] ?? []
+            return tokyoSpecialWardsPrefectureEdges.contains(edge) ? owners.union([TokyoSpecialWards.key]) : owners
+        }
     }
 
     /// 23区・政令指定都市の外周を、県境・海岸線と重なる辺を除いて切り分ける。ラベルは辺を外周に持つ枠のキー。
     /// 隣り合う2つの市の境は、キーの小さい方の市だけが返す(同じ辺を2回描かないため。どちらの色で描くかは描く側で決める)。
+    /// 23区だけは県境・海岸線に乗る辺も除かず、ラベルに`prefectureLineLabel`を足した区間として返す(1.8.0 (30))。
     func frameChains(of frame: AdministrativeBoundary) -> [BoundaryRingChain] {
         ringChains(of: frame.polygons) { edge in
+            if frame.code == TokyoSpecialWards.key, tokyoSpecialWardsPrefectureEdges.contains(edge) {
+                return [frame.code, Self.prefectureLineLabel]
+            }
             guard let owners = frameEdgeOwners[edge], owners.min() == frame.code else { return nil }
             return owners
         }

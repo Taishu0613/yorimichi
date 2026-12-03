@@ -89,6 +89,41 @@ struct BoundaryFrameNetworkTests {
         #expect(chains.first?.label == ["14"])
     }
 
+    /// 区A・区Bを東京23区とみなした表(1.8.0 (30))。左端の県境(経度0)の上半分が23区の外周に乗る。
+    private var tokyoNetwork: (network: BoundaryFrameNetwork, wards: AdministrativeBoundary) {
+        let wards = AdministrativeBoundary(
+            code: TokyoSpecialWards.key, name: TokyoSpecialWards.name, prefectureCode: "13",
+            polygons: DesignatedCityOutline.rings(of: wardA.polygons + wardB.polygons)
+        )
+        return (BoundaryFrameNetwork(prefectureLines: [prefectureBorder], areas: [wardA, wardB, townC], frames: [wards]), wards)
+    }
+
+    @Test func 二十三区の外周は県境に乗る辺も印つきの区間で返す() {
+        let (network, wards) = tokyoNetwork
+        let chains = network.frameChains(of: wards)
+        let onPrefectureLine = chains.filter { $0.chain.label.contains(BoundaryFrameNetwork.prefectureLineLabel) }
+
+        #expect(onPrefectureLine.count == 1)
+        #expect(onPrefectureLine.first?.chain.label == [TokyoSpecialWards.key, BoundaryFrameNetwork.prefectureLineLabel])
+        #expect(Set(onPrefectureLine.flatMap { BoundaryEdgeKey.edges(of: $0.chain.coordinates) })
+            == [BoundaryEdgeKey(BoundaryVertexKey(c(0, 1)), BoundaryVertexKey(c(0, 2)))])
+        // 残りの外周(町Cとの境・右端・上辺)は印なし。
+        #expect(chains.contains { $0.chain.label == [TokyoSpecialWards.key] })
+    }
+
+    @Test func 県境は二十三区の外周に乗る区間を二十三区のキーつきで分ける() {
+        let chains = tokyoNetwork.network.prefectureChains(of: prefectureBorder)
+
+        // 下半分(町Cの縁)は県だけ、上半分(区Aの縁)は23区のキーも持つ。
+        #expect(chains.map(\.label) == [["14"], ["14", TokyoSpecialWards.key]])
+    }
+
+    @Test func 政令市の外周は県境に乗る辺を今までどおり抜く() {
+        let chains = network.frameChains(of: city)
+
+        #expect(chains.allSatisfy { !$0.chain.label.contains(BoundaryFrameNetwork.prefectureLineLabel) })
+    }
+
     @Test func 輪の継ぎ目をまたぐ同じ持ち主の区間は1つにつなぐ() {
         let ring = [c(0, 0), c(1, 0), c(1, 1), c(0, 1), c(0, 0)]
         // 辺1(1,0)-(1,1)だけ持ち主が違う。辺0と辺2・3は継ぎ目をまたいで1つの区間になる。

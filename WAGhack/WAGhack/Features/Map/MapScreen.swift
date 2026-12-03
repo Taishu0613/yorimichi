@@ -743,16 +743,25 @@ struct MapScreen: View {
         _ boundary: AdministrativeBoundary, as kind: LiftedArea.Kind,
         at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
     ) {
+        areaLift.lift(liftedArea(of: boundary, as: kind, at: coordinate, position: position, proxy: proxy))
+    }
+
+    private func liftedArea(
+        of boundary: AdministrativeBoundary, as kind: LiftedArea.Kind,
+        at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
+    ) -> LiftedArea {
         // 浮かせている間は地図を止めるので、形は浮かせた瞬間に一度だけ画面の座標へ写せばよい。
-        let outline = LiftedAreaOutline.path(for: boundary.polygons) { proxy.convert($0, to: .local) }
-        areaLift.lift(LiftedArea(
+        // 東京都は遠い島を除いた本土だけにする(`LiftedAreaIslands`)。
+        let polygons = LiftedAreaIslands.polygonsToLift(of: boundary, as: kind, pressedAt: coordinate)
+        let outline = LiftedAreaOutline.path(for: polygons) { proxy.convert($0, to: .local) }
+        return LiftedArea(
             area: PressedAreaName(code: boundary.code, name: boundary.name, coordinate: coordinate),
             kind: kind,
             isVisited: isAreaVisited(boundary.code),
             outline: outline,
             pressLocation: position,
             visibleArea: unobscuredMapArea(proxy: proxy)
-        ))
+        )
     }
 
     /// ヘッダーやシート・フッターに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
@@ -773,7 +782,8 @@ struct MapScreen: View {
     }
 
     /// 政令指定都市まるごとを浮かせたあと、指を動かさずに押し続けたら、指の下の区に切り替える。
-    /// 引いたままでも区を選べるようにするため。切り替わると浮かせる動きと触覚がもう一度起きる。
+    /// 引いたままでも区を選べるようにするため。切り替わると触覚がもう一度起き、市の形が区へ向かって大きくなりながら
+    /// 区の境が浮かび、区だけが残る(`LiftedAreaNarrowing`、1.8.0 (30))。動きを減らす設定では区をそのまま浮かせる。
     private func narrowToWardAfterHolding(
         _ ward: AdministrativeBoundary, at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
     ) {
@@ -781,7 +791,14 @@ struct MapScreen: View {
             try? await Task.sleep(for: DesignatedCityPressPolicy.narrowingDelay)
             guard !Task.isCancelled, areaLift.liftedArea?.kind == .designatedCity,
                   DesignatedCityPressPolicy.isHoldingStill(areaLift.translation) else { return }
-            lift(ward, as: .municipality, at: coordinate, position: position, proxy: proxy)
+            let wardArea = liftedArea(of: ward, as: .municipality, at: coordinate, position: position, proxy: proxy)
+            if reduceMotion {
+                areaLift.lift(wardArea)
+            } else {
+                let wards = puzzleStore.wards(inSameCityAs: ward)
+                let wardLines = LiftedAreaOutline.path(for: wards.flatMap(\.polygons)) { proxy.convert($0, to: .local) }
+                areaLift.narrow(to: wardArea, wardLines: wardLines)
+            }
         }
     }
 

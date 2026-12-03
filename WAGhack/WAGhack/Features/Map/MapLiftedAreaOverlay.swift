@@ -18,13 +18,37 @@ final class MapAreaLiftController {
     private(set) var translation: CGSize = .zero
     /// 下ろして元の場所へ戻している最中の区域。戻りきるまでの間だけ、重ねて描くビューが読む。
     private(set) var returningArea: LiftedArea?
+    /// 市(23区)まるごとから区へ切り替えている最中の、元の市の形(1.8.0 (30))。切り替えの演出の間だけある。
+    private(set) var narrowing: LiftedAreaNarrowing?
     private var returnTask: Task<Void, Never>?
+    private var narrowingTask: Task<Void, Never>?
 
     func lift(_ area: LiftedArea) {
         returnTask?.cancel()
+        narrowingTask?.cancel()
+        narrowing = nil
         returningArea = nil
         translation = .zero
         liftedArea = area
+    }
+
+    /// 浮かせている市(23区)まるごとを、その中の区`ward`に切り替える。市の形が区へ向かって大きくなりながら
+    /// 区の境が浮かび、区だけが残る(`MapLiftedAreaOverlay`)。市を浮かせていなければ、区をそのまま浮かせる。
+    /// - Parameter wardLines: 市の中の区の境(地図のビューの座標)。
+    func narrow(to ward: LiftedArea, wardLines: Path) {
+        guard let city = liftedArea else {
+            lift(ward)
+            return
+        }
+        lift(ward)
+        narrowing = LiftedAreaNarrowing(city: city, wardLines: wardLines)
+        narrowingTask = Task { [weak self] in
+            try? await Task.sleep(for: LiftedAreaNarrowing.zoomDuration)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: LiftedAreaNarrowing.fadeOutSeconds)) {
+                self?.narrowing = nil
+            }
+        }
     }
 
     func move(by translation: CGSize) {
@@ -41,6 +65,9 @@ final class MapAreaLiftController {
         liftedArea = nil
         translation = .zero
         returnTask?.cancel()
+        // 切り替えの途中で離したら、市の形はすぐ消し、区をいつもどおり元の場所へ戻す。
+        narrowingTask?.cancel()
+        narrowing = nil
         returningArea = returnsToPlace ? area : nil
         if returnsToPlace, area != nil {
             returnTask = Task { [weak self] in
@@ -66,13 +93,119 @@ struct MapLiftedAreaOverlay: View {
     let controller: MapAreaLiftController
 
     var body: some View {
+        ZStack {
+            content
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        // 区へ切り替えている間は、元の市の形を区の下に描く。
+        if let narrowing = controller.narrowing, let ward = controller.liftedArea {
+            LiftedAreaNarrowingPiece(narrowing: narrowing, ward: ward)
+                .id("narrowing/\(narrowing.city.area.code)/\(ward.area.code)")
+                .transition(.opacity)
+        }
         // 浮かせている区域と戻している区域は、同じ1つのビューで描く(分けると、離した瞬間に別のビューに替わって戻る動きが出ない)。
         if let area = controller.liftedArea ?? controller.returningArea {
-            LiftedAreaPiece(liftedArea: area, translation: controller.translation, isLifted: controller.liftedArea != nil)
+            LiftedAreaPiece(
+                liftedArea: area, translation: controller.translation, isLifted: controller.liftedArea != nil,
+                isNarrowedFromCity: controller.narrowing != nil
+            )
                 // 区域が変わったら(続けて別の場所を長押ししたら)、浮かせる動きを最初からやり直す。
                 .id(area.area.code)
                 .transition(.opacity)
         }
+    }
+}
+
+/// 市(23区)まるごとから区へ切り替える演出(1.8.0 (30)、ユーザーの指定)。
+///
+/// 1. 浮かせていた市の形を、中の区が浮かせる位置の中央で一回り大きく(`diveZoom`倍)なるまで大きくしながら、
+///    区の境を浮かび上がらせる(市の中へ潜っていく見た目。`zoomSeconds`)。
+/// 2. 区の形がその大きさで現れ、市の形は消える。区はいつもの浮かせた大きさへ落ち着く(`settleSeconds`)。
+/// 市と区の形は同じ地図のビューの座標で持っているので、市の形に区の置き方をそのまま当てれば、区の所が区の位置に重なる。
+struct LiftedAreaNarrowing {
+    /// 市の形が大きくなるまでの時間。区の形はこの後半で現れる。
+    static let zoomDuration: Duration = .milliseconds(250)
+    static let zoomSeconds = 0.25
+    /// 大きくなった市の形が消えるまでの時間。
+    static let fadeOutSeconds = 0.15
+    /// 現れた区が、いつもの浮かせた大きさへ落ち着くまでの時間。
+    static let settleSeconds = 0.25
+    /// 潜り込むときの、区のいつもの浮かせた大きさに対する倍率(見える範囲に収まる大きさまで)。
+    static let diveZoom: CGFloat = 2
+
+    /// 区を潜り込んだ大きさで置く置き方。市の形はここまで大きくし、区の形はここから落ち着かせる。
+    static func divePlacement(of ward: LiftedArea) -> LiftedAreaPlacement {
+        LiftedAreaPlacement.centered(
+            outlineBounds: ward.outline.boundingRect, in: ward.visibleArea, raisedScale: LiftedAreaPiece.raisedScale * diveZoom
+        )
+    }
+
+    /// 切り替える前に浮かせていた市(23区)まるごと。
+    let city: LiftedArea
+    /// 市の中の区の境(地図のビューの座標)。
+    let wardLines: Path
+}
+
+private struct LiftedAreaNarrowingPiece: View {
+    let narrowing: LiftedAreaNarrowing
+    let ward: LiftedArea
+
+    /// 出した直後はfalseにしておき、onAppearでtrueにして、市の置き方から区へ潜り込んだ置き方へ大きくする。
+    @State private var isZoomed = false
+
+    var body: some View {
+        let cityPlacement = LiftedAreaPlacement.centered(
+            outlineBounds: narrowing.city.outline.boundingRect, in: narrowing.city.visibleArea,
+            raisedScale: LiftedAreaPiece.raisedScale
+        )
+        let placement = isZoomed ? LiftedAreaNarrowing.divePlacement(of: ward) : cityPlacement
+        // `scaleEffect`で大きくすると線まで太くなるので、形の方を動かす(`PlacedOutlineShape`)。
+        // 市の外周の太さは、切り替える前の市の形(`LiftedAreaPiece`、線ごと拡大している)の見た目に合わせる。
+        let outlineWidth = 3 * cityPlacement.scale
+        ZStack {
+            PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
+                .fill(Color.teal.opacity(0.45), style: FillStyle(eoFill: true))
+            PlacedOutlineShape(path: narrowing.wardLines, placement: placement)
+                .stroke(.white.opacity(isZoomed ? 0.9 : 0), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
+                .stroke(.white, style: StrokeStyle(lineWidth: outlineWidth, lineCap: .round, lineJoin: .round))
+        }
+        .shadow(color: .black.opacity(0.3), radius: 12, y: 8)
+        .allowsHitTesting(false)
+        .onAppear {
+            withAnimation(.easeInOut(duration: LiftedAreaNarrowing.zoomSeconds)) {
+                isZoomed = true
+            }
+        }
+    }
+}
+
+/// 地図のビューの座標で作った`Path`を、置き方(`LiftedAreaPlacement`)で動かして描く図形。
+/// 拡大率とずれを形の方で動かすので、線の太さは変わらない。置き方の変化はアニメーションで補間される。
+private struct PlacedOutlineShape: Shape {
+    let path: Path
+    var scale: CGFloat
+    var offset: CGSize
+
+    init(path: Path, placement: LiftedAreaPlacement) {
+        self.path = path
+        scale = placement.scale
+        offset = placement.offset
+    }
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(scale, AnimatablePair(offset.width, offset.height)) }
+        set {
+            scale = newValue.first
+            offset = CGSize(width: newValue.second.first, height: newValue.second.second)
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        path.applying(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: offset.width, ty: offset.height))
     }
 }
 
@@ -81,15 +214,24 @@ private struct LiftedAreaPiece: View {
     let translation: CGSize
     /// falseになったら(指を離したら)、元の場所へ戻す。
     let isLifted: Bool
+    /// 市(23区)まるごとから切り替えて浮かせた区か。元の場所から持ち上げず、市の形が潜り込んだ大きさで現れて
+    /// いつもの浮かせた大きさへ落ち着く(`LiftedAreaNarrowing`)。
+    let isNarrowedFromCity: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 出した直後はfalseにしておき、onAppearでtrueにして「持ち上がって中央へ運ばれる」動きを見せる。
     @State private var isRaised = false
+    /// 市から切り替えた区を、潜り込んだ大きさで薄く現れさせるための不透明度と、その大きさで置いているか。
+    @State private var appearance: Double = 1
+    @State private var isDiving = false
 
     /// 浮かせたときの拡大率。1.04では浮いたと気づきにくかったため、ひと回り大きくした(2026-12)。
-    private static let raisedScale: CGFloat = 1.08
+    static let raisedScale: CGFloat = 1.08
 
     private var placement: LiftedAreaPlacement {
+        if isDiving {
+            return LiftedAreaNarrowing.divePlacement(of: liftedArea)
+        }
         guard isRaised else { return .identity }
         // 動きを減らす設定でも、指に隠れないよう中央へは運ぶ(拡大だけやめる)。
         return LiftedAreaPlacement.centered(
@@ -138,18 +280,34 @@ private struct LiftedAreaPiece: View {
                 .opacity(isLifted ? 1 : 0)
             }
             .offset(y: reduceMotion ? 0 : MapAreaLiftSwipe.liftOffset(for: translation))
+            .opacity(appearance)
             .animation(.snappy(duration: 0.2), value: isReadyToOpen)
             // 指を離せば開く所まで来たことを、指でも分かるようにする。
             .sensoryFeedback(.selection, trigger: isReadyToOpen) { _, isReady in isReady }
             // 眺めるだけのもの。指を離した後の地図の操作を妨げない。
             .allowsHitTesting(false)
             .onAppear {
+                if isNarrowedFromCity, isLifted, !reduceMotion {
+                    // 市の形が潜り込んだ大きさまで大きくなる終わりごろに、同じ大きさで現れ、いつもの大きさへ落ち着く。
+                    let zoom = LiftedAreaNarrowing.zoomSeconds
+                    isRaised = true
+                    isDiving = true
+                    appearance = 0
+                    withAnimation(.easeIn(duration: zoom * 0.4).delay(zoom * 0.6)) {
+                        appearance = 1
+                    }
+                    withAnimation(.spring(duration: LiftedAreaNarrowing.settleSeconds, bounce: 0.15).delay(zoom)) {
+                        isDiving = false
+                    }
+                    return
+                }
                 withAnimation(raiseAnimation) {
                     isRaised = isLifted
                 }
             }
             .onChange(of: isLifted) { _, isLifted in
                 withAnimation(isLifted ? raiseAnimation : returnAnimation) {
+                    isDiving = false
                     isRaised = isLifted
                 }
             }

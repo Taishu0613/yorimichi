@@ -7,6 +7,7 @@ import SwiftUI
 /// ここで組み合わせて塗り分けるだけにする(状態は持たない)。
 ///
 /// 線の優先(1.8.0 (27)): 県境・海岸線 > 東京23区の外周 > 政令指定都市の外周 > 区・市区町村の線(網目・訪れた区の線・現在地の縁取り)。
+/// ただし23区の外周(紫・制覇で金色)を描いているあいだは、23区の外周がいちばん上になる(1.8.0 (30))。
 /// 縁が重なる辺は、優先の高い線だけを1回描く。低い層の線は、高い層と重なる辺をストアで抜いてあり
 /// (`BoundaryFrameNetwork`)、ここでは高い層を描いているかどうかで、低い層の区間を描くかを決める。
 /// 以前(1.8.0 (24))は書く順で上下を決めていたが、MapKitが描き直しのたびに重ね順を変えることがあり、ちらついていた。
@@ -136,8 +137,9 @@ struct MunicipalityPuzzleLayer: MapContent {
         }
         // 23区・政令指定都市の外周。訪れた枠は枠の色(全区を訪れたら金色)で、訪れていない枠は網目と同じ見た目で描く
         // (網目からはこの区間を抜いてあるため)。網目を描かない縮尺で訪れていない枠は描かない。
+        // 県境・海岸線に乗る23区の外周の区間は、23区の外周を描くときだけ描く(描かないときは県境が描く)。
         if prefectureConquestLevels == nil {
-            ForEach(frameLines) { line in
+            ForEach(drawnFrameLines) { line in
                 if let frameStroke = frameStroke(for: line.owners) {
                     MapPolygon(line.stroke.polygon)
                         .foregroundStyle(.clear)
@@ -152,7 +154,8 @@ struct MunicipalityPuzzleLayer: MapContent {
         // 県境・海岸線。線をなぞるポリゴンの縁取りで描く(`BoundaryStrokePiece`)。完全制覇した県に面する区間は金色、
         // 都道府県の制覇率の表示では訪れた県に面する区間を塗りと同じtealにする(以前は県の面の縁取りを上の階層に重ねていたが、
         // 灰色の県境と同じ辺に2本の線が重なるため、県境の区間そのものの色を変えるようにした。1.8.0 (27))。
-        ForEach(prefectureBorders) { border in
+        // 23区の外周を描いているあいだは、23区の外周に乗る区間を省く(紫・金の外周だけを描く。1.8.0 (30))。
+        ForEach(drawnPrefectureBorders) { border in
             let look = prefectureBorderLook(for: border.owners)
             MapPolygon(border.polygon)
                 .foregroundStyle(.clear)
@@ -204,6 +207,24 @@ struct MunicipalityPuzzleLayer: MapContent {
             : designatedCities.completedKeys.contains(key)
     }
 
+    /// 23区の外周を描いているか。描いているあいだは、23区の外周が県境・海岸線より上になる(1.8.0 (30))。
+    /// 外周の線(`frameLines`)は都道府県の制覇率の表示では描かないので、そのときは県境をそのまま描く。
+    private var isTokyoSpecialWardsOutlineOnTop: Bool {
+        prefectureConquestLevels == nil && isTokyoSpecialWardsVisited
+    }
+
+    /// 県境・海岸線の区間のうち、描くもの。23区の外周を描いているときは、それに乗る区間を省く。
+    private var drawnPrefectureBorders: [BoundaryStrokePiece] {
+        guard isTokyoSpecialWardsOutlineOnTop else { return prefectureBorders }
+        return prefectureBorders.filter { !$0.owners.contains(TokyoSpecialWards.key) }
+    }
+
+    /// 23区・政令指定都市の外周の区間のうち、描くもの。県境・海岸線に乗る23区の外周の区間は、23区の外周を描くときだけ。
+    private var drawnFrameLines: [BoundaryFrameLine] {
+        guard !isTokyoSpecialWardsOutlineOnTop else { return frameLines }
+        return frameLines.filter { !$0.isOnPrefectureLine }
+    }
+
     /// 区・市区町村の線の区間のうち、描くもの。区間の乗る枠(`owners`)の外周を描いていれば、そちらに任せて省く。
     private func drawnLowerStrokes(_ strokes: [BoundaryStrokePiece]) -> [BoundaryStrokePiece] {
         strokes.filter { stroke in !stroke.owners.contains(where: isFrameDrawn) }
@@ -223,8 +244,9 @@ struct MunicipalityPuzzleLayer: MapContent {
             : DesignatedCityStyle.outlineStroke(subdued: subdued)
     }
 
-    /// 県境・海岸線の区間の見た目。`owners`は区間に面する都道府県。
-    private func prefectureBorderLook(for owners: Set<String>) -> (stroke: Color, strokeStyle: StrokeStyle) {
+    /// 県境・海岸線の区間の見た目。`borderOwners`は区間に面する都道府県(23区の外周に乗る区間なら23区のキーも入る)。
+    private func prefectureBorderLook(for borderOwners: Set<String>) -> (stroke: Color, strokeStyle: StrokeStyle) {
+        let owners = borderOwners.subtracting([TokyoSpecialWards.key])
         let normalStyle = PrefectureBorderStyle.strokeStyle(lineWidths)
         guard let prefectureConquestLevels else {
             let isCompleted = !owners.isDisjoint(with: completedPrefectureCodes)

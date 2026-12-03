@@ -132,3 +132,49 @@ struct DesignatedCityPressPolicyTests {
         #expect(abs(rect.maxX - southEast.x) < 1 && abs(rect.maxY - southEast.y) < 1)
     }
 }
+
+/// 東京都は本土だけ浮かせる(1.8.0 (30))。
+struct LiftedAreaIslandsTests {
+    private func island(_ minLongitude: Double, _ minLatitude: Double) -> BoundaryPolygon {
+        let ring = [
+            CLLocationCoordinate2D(latitude: minLatitude, longitude: minLongitude),
+            CLLocationCoordinate2D(latitude: minLatitude, longitude: minLongitude + 0.2),
+            CLLocationCoordinate2D(latitude: minLatitude + 0.2, longitude: minLongitude + 0.2),
+            CLLocationCoordinate2D(latitude: minLatitude + 0.2, longitude: minLongitude),
+            CLLocationCoordinate2D(latitude: minLatitude, longitude: minLongitude),
+        ]
+        return BoundaryPolygon(exterior: ring, holes: [], boundingBox: GeoBoundingBox(enclosing: ring)!)
+    }
+
+    /// 本土(緯度35.6)・大島(34.7)・父島(27.0)の3つの島を持つ区域。
+    private func islands(code: String) -> AdministrativeBoundary {
+        AdministrativeBoundary(
+            code: code, name: code, prefectureCode: code,
+            polygons: [island(139.3, 35.6), island(139.3, 34.7), island(142.1, 27.0)]
+        )
+    }
+
+    @Test func 東京都を浮かせるときは伊豆諸島と小笠原諸島を除く() {
+        let polygons = LiftedAreaIslands.polygonsToLift(
+            of: islands(code: "13"), as: .prefecture, pressedAt: CLLocationCoordinate2D(latitude: 35.7, longitude: 139.4)
+        )
+
+        #expect(polygons.map(\.boundingBox.minLatitude) == [35.6])
+    }
+
+    @Test func 東京都の離れた島を押したときは島も含めて浮かせる() {
+        let polygons = LiftedAreaIslands.polygonsToLift(
+            of: islands(code: "13"), as: .prefecture, pressedAt: CLLocationCoordinate2D(latitude: 34.8, longitude: 139.4)
+        )
+
+        #expect(polygons.count == 3)
+    }
+
+    @Test func 東京都以外の県は離れた島も浮かせる() {
+        let polygons = LiftedAreaIslands.polygonsToLift(
+            of: islands(code: "46"), as: .prefecture, pressedAt: CLLocationCoordinate2D(latitude: 35.7, longitude: 139.4)
+        )
+
+        #expect(polygons.count == 3)
+    }
+}

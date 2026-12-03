@@ -121,6 +121,29 @@ nonisolated enum LiftedAreaOutline {
     }
 }
 
+/// 浮かせる形から、遠く離れた島を除く(1.8.0 (30))。
+///
+/// 東京都をまるごと浮かせると、伊豆諸島・小笠原諸島まで入って形の範囲が南へ1,000km以上に伸び、画面に収めるために
+/// 本土が小さな点になって読めなかった。浮かせるのは形を見せるためなので、本土(23区・多摩地域と東京湾の埋め立て地)だけにする。
+/// 鹿児島県(奄美)・沖縄県(先島)・長崎県(対馬・五島)も離れた島を持つが、今回は変えていない(指定は東京都だけ)。
+nonisolated enum LiftedAreaIslands {
+    /// 東京都の本土とみなす島の北端の緯度の下限。伊豆諸島の北端の大島(約34.8度)より北、本土の南端(約35.5度)より南。
+    static let tokyoMainlandMinimumLatitude = 35.2
+
+    /// 浮かせる島。東京都(全国ページの都道府県)なら本土の島だけを返す。
+    /// 離れた島そのものを長押ししたときは、その島が消えないよう全部の島を返す。
+    static func polygonsToLift(
+        of boundary: AdministrativeBoundary, as kind: LiftedArea.Kind, pressedAt coordinate: CLLocationCoordinate2D
+    ) -> [BoundaryPolygon] {
+        guard kind == .prefecture, boundary.code == "13" else { return boundary.polygons }
+        let mainland = boundary.polygons.filter { $0.boundingBox.maxLatitude >= tokyoMainlandMinimumLatitude }
+        guard !mainland.isEmpty, mainland.contains(where: { AreaHitTest.contains(coordinate, in: $0) }) else {
+            return boundary.polygons
+        }
+        return mainland
+    }
+}
+
 /// 政令指定都市の区(と東京23区の区、1.8.0 (29))を長押ししたとき、市(23区)まるごとを浮かせるか、区を浮かせるか。
 ///
 /// 地図で見ている大きさの単位を選ぶ(Appleマップで、引くと市・寄ると区の名前が出るのと同じ考え)。
