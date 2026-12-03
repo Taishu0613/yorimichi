@@ -21,9 +21,9 @@ struct MapLongPressGesture: UIGestureRecognizerRepresentable {
         case cancelled
     }
 
-    /// 長押しと判定するまでの時間。UIKitの既定(0.5秒)から0.8秒に延ばした(1.8.0 (30)、ユーザーの指定)。
+    /// 長押しと判定するまでの時間。UIKitの既定(0.5秒)から延ばした。1.8.0 (30)で0.8秒にし、(34)で0.6秒に縮めた(どちらもユーザーの指定)。
     /// 政令市・23区を区に切り替える押し続けの時間(`DesignatedCityPressPolicy.narrowingDelay`、1.2秒)は、ここで長押しが成立してから数える。
-    private static let minimumPressDuration: TimeInterval = 0.8
+    private static let minimumPressDuration: TimeInterval = 0.6
 
     let action: (Event) -> Void
 
