@@ -159,6 +159,9 @@ final class MunicipalityPuzzleStore {
     /// 長押しした場所の区域名を調べるための、読み込み済みの区域の形(市区町村モードなら市区町村、県境のみなら都道府県)。
     /// 描画には使わないので観測しない(書き換えても地図の再評価が走らないように)。
     @ObservationIgnored private var tappableAreas: [AdministrativeBoundary] = []
+    /// 市区町村モードで引いているとき、長押しで都道府県から浮かせるための都道府県の形(`AreaPressLevels`、1.8.0 (31))。
+    /// 市区町村モードでは都道府県の面を読み込まないので、県から始める縮尺のときだけ別に読む(それ以外は空)。
+    @ObservationIgnored private var pressablePrefectures: [AdministrativeBoundary] = []
     @ObservationIgnored private let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "MunicipalityPuzzle")
 
     /// 画面の少し外側まで先に用意しておき、ドラッグ中に端が欠けて見えるのを減らす(上下左右それぞれ表示範囲の20%)。
@@ -279,6 +282,18 @@ final class MunicipalityPuzzleStore {
         }
     }
 
+    /// 長押しで浮かせる都道府県の形(1.8.0 (31))。市区町村モードで県から始める縮尺(`AreaPressLevels`)のときだけ読み込んである。
+    /// 読み込んでいなければnil(そのときは県を飛ばして、市・市区町村から浮かせる)。
+    func prefecture(code: String) -> AdministrativeBoundary? {
+        pressablePrefectures.first { $0.code == code }
+    }
+
+    /// 都道府県の、読み込み済みの市区町村すべて。県から一段降りる演出で、県の中の市区町村の境を描くのに使う(1.8.0 (31))。
+    func municipalities(inPrefecture code: String) -> [AdministrativeBoundary] {
+        guard displayMode == .municipalities else { return [] }
+        return tappableAreas.filter { $0.prefectureCode == code }
+    }
+
     /// 市区町村へ地図を寄せる範囲(`BoundaryFocusRect`参照)。記録時と現在地ボタンで使う。
     func focusRect(forMunicipality code: String, containing coordinate: CLLocationCoordinate2D) -> MKMapRect? {
         guard let bounds = municipalityFocusBounds[code] ?? boundingRect(forMunicipality: code) else { return nil }
@@ -344,6 +359,7 @@ final class MunicipalityPuzzleStore {
             frameLines = []
             municipalityPieceStrokes = [:]
             tappableAreas = []
+            pressablePrefectures = []
             updateLineWidths(for: scale)
             return
         }
@@ -384,6 +400,15 @@ final class MunicipalityPuzzleStore {
             case .prefecturesOnly:
                 prefectures = try await repository.boundaries(in: areaFiles, pieceFilter: loadFilter)
             }
+            // 県から浮かせる縮尺に近づいたら、浮かせる県の形も用意しておく(長押しの瞬間に待たずに浮かせるため)。
+            // 1県あたり数十KB程度で、リポジトリがファイルごとにキャッシュするので、行き来しても読み直さない。
+            var pressable: [AdministrativeBoundary] = []
+            if mode == .municipalities,
+               visibleWidth >= AreaPressLevels.prefectureFirstMinimumWidthMeters * Self.pressablePrefectureLoadRatio {
+                pressable = try await repository.boundaries(
+                    in: manifest.files(in: .prefectures, lod: lod, intersecting: searchBox), pieceFilter: loadFilter
+                )
+            }
             try Task.checkCancellation()
 
             if lod != currentLOD {
@@ -413,6 +438,7 @@ final class MunicipalityPuzzleStore {
             designatedCityOutlines = makePieces("designatedCity", lod: lod, from: cities, within: searchBox, filter: drawFilter)
             frameLines = makeFrameLines(lod: lod, from: frames, network: network, within: searchBox, filter: drawFilter)
             tappableAreas = mode == .municipalities ? municipalities : prefectures
+            pressablePrefectures = mode == .municipalities ? pressable : prefectures
             // 同じ値を書き戻しても観測している地図全体の再評価が走るため、変わったときだけ書き換える。
             if showsUnvisited != showsUnvisitedMunicipalities {
                 showsUnvisitedMunicipalities = showsUnvisited
@@ -427,6 +453,10 @@ final class MunicipalityPuzzleStore {
             updateLineWidths(for: scale)
         }
     }
+
+    /// 県から浮かせる縮尺(`AreaPressLevels.prefectureFirstMinimumWidthMeters`)の何割から県の形を読むか。
+    /// 地図の表示範囲(`MapFullFrameRect`)と長押しで比べる表示範囲は少し違うので、手前から用意しておく。
+    private static let pressablePrefectureLoadRatio = 0.8
 
     /// 何も省かないフィルタ。網目の線に使う(理由は`load`の読み込み箇所のコメント参照)。
     /// リポジトリはファイルごとに最初のフィルタの結果をキャッシュするので、網目の線には常にこれを渡す。

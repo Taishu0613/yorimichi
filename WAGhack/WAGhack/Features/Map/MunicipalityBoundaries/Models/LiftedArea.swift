@@ -8,13 +8,15 @@ import SwiftUI
 /// ピンを出していなくても、地図の区域から直接詳細へ行けるようにするための操作。
 struct LiftedArea {
     /// 浮かせた区域の単位。指を離すまでにページが変わっても、浮かせた区域の単位で詳細を開く。
-    enum Kind: Equatable {
+    nonisolated enum Kind: Equatable {
         /// 市区町村(政令指定都市の区を含む)。`area.code`は行政区域コード(5桁)。
         case municipality
         /// 政令指定都市まるごと。`area.code`は`DesignatedCity.key`(例: 「23/名古屋市」)。
-        /// 東京23区まるごとも同じ扱いにする(`TokyoSpecialWards.key`、1.8.0 (29))。
+        /// 東京23区まるごとも同じ扱いにする(`TokyoSpecialWards.key`、1.8.0 (29))。ただし上へ払うと、23区そのものの詳細は
+        /// 持たないので東京都のページの「東京23区」の分類を開く(1.8.0 (31))。
         case designatedCity
-        /// 都道府県(全国ページ)。`area.code`は都道府県コード(2桁)。
+        /// 都道府県(全国ページ、または市区町村ページで引いているとき(`AreaPressLevels`、1.8.0 (31)))。
+        /// `area.code`は都道府県コード(2桁)。
         case prefecture
     }
 
@@ -27,12 +29,20 @@ struct LiftedArea {
     let pressLocation: CGPoint
     /// 浮かせた瞬間の、ヘッダーやシートに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
     let visibleArea: CGRect
+    /// 浮かせた形の長い方の辺を、少なくともこの長さ(pt)まで大きくする(`LiftedAreaPlacement`)。0なら大きくしない。
+    /// 押し続けて上の段から降りてきた区域だけに使う(1.8.0 (31))。引いた地図で県から23区・区へ降りると、
+    /// 区が数ptしかなく名前の吹き出しに隠れて見えなかったため、潜り込んだ先を読める大きさで見せる。
+    var minimumSide: CGFloat = 0
+
+    /// 押し続けて上の段から降りてきた区域を読める大きさで見せるときの、長い方の辺の長さ(pt)。
+    static let steppedDownMinimumSide: CGFloat = 140
 }
 
 /// 浮かせた形を、隠れていない地図の範囲の中央へ運ぶ置き方(1.8.0 (29))。
 ///
 /// その場で浮かせるだけだと、形が押している指に隠れて見えなかった。地図の範囲の中央へ運び、
-/// 大きな区域はその範囲に収まるまで縮める。小さな区域は拡大せず、浮かせた拡大率のままにする。
+/// 大きな区域はその範囲に収まるまで縮める。小さな区域は拡大せず、浮かせた拡大率のままにする
+/// (押し続けて上の段から降りてきた区域だけは、`minimumSide`まで大きくする。1.8.0 (31))。
 nonisolated struct LiftedAreaPlacement: Equatable {
     /// 地図の範囲の縁から空ける余白(pt)。形が端に貼り付かないようにする。
     static let margin: CGFloat = 16
@@ -46,14 +56,18 @@ nonisolated struct LiftedAreaPlacement: Equatable {
     static let identity = LiftedAreaPlacement(scale: 1, offset: .zero)
 
     /// 形を囲む範囲`outlineBounds`を、`raisedScale`倍(収まらなければ収まるまで縮めて)で`visibleArea`の中央に置く。
+    /// `minimumSide`を渡すと、長い方の辺がその長さ(pt)に届くまで大きくする(見える範囲に収まる大きさまで)。
     /// 形や範囲が空(レイアウト前など)なら、その場で`raisedScale`倍にするだけにする。
-    static func centered(outlineBounds: CGRect, in visibleArea: CGRect, raisedScale: CGFloat) -> LiftedAreaPlacement {
+    static func centered(
+        outlineBounds: CGRect, in visibleArea: CGRect, raisedScale: CGFloat, minimumSide: CGFloat = 0
+    ) -> LiftedAreaPlacement {
         let available = visibleArea.insetBy(dx: margin, dy: margin)
         guard !outlineBounds.isEmpty, !available.isEmpty else {
             return around(CGPoint(x: outlineBounds.midX, y: outlineBounds.midY), scale: raisedScale, to: nil)
         }
         let fittingScale = min(available.width / outlineBounds.width, available.height / outlineBounds.height)
-        let scale = min(raisedScale, fittingScale)
+        let readableScale = minimumSide / max(outlineBounds.width, outlineBounds.height)
+        let scale = min(max(raisedScale, readableScale), fittingScale)
         return around(
             CGPoint(x: outlineBounds.midX, y: outlineBounds.midY),
             scale: scale,
@@ -135,7 +149,7 @@ nonisolated enum LiftedAreaIslands {
     static func polygonsToLift(
         of boundary: AdministrativeBoundary, as kind: LiftedArea.Kind, pressedAt coordinate: CLLocationCoordinate2D
     ) -> [BoundaryPolygon] {
-        guard kind == .prefecture, boundary.code == "13" else { return boundary.polygons }
+        guard kind == .prefecture, boundary.code == TokyoSpecialWards.prefectureCode else { return boundary.polygons }
         let mainland = boundary.polygons.filter { $0.boundingBox.maxLatitude >= tokyoMainlandMinimumLatitude }
         guard !mainland.isEmpty, mainland.contains(where: { AreaHitTest.contains(coordinate, in: $0) }) else {
             return boundary.polygons
@@ -144,12 +158,40 @@ nonisolated enum LiftedAreaIslands {
     }
 }
 
+/// 市区町村ページで長押ししたとき、どの段から浮かせ、押し続けてどの段まで降りていくか(1.8.0 (31))。
+///
+/// 地図で見ている大きさの単位から始める。いくつもの県が見えるほど引いていれば都道府県から、
+/// 市(23区)が画面に収まるくらいなら市(23区)まるごとから、寄っていれば市区町村から。
+/// 押し続けると`DesignatedCityPressPolicy.narrowingDelay`ごとに一段ずつ降りる:
+/// 都道府県 → 政令指定都市・東京23区(指がその中にあるときだけ) → 区・市区町村。
+nonisolated enum AreaPressLevels {
+    /// これより広い範囲(横幅)を見ていれば、都道府県から始める。横幅390ptの画面で、東京都の本土(東西約90km)が
+    /// 画面の半分ほどになり、神奈川・埼玉・千葉など隣の県もいくつか見える縮尺。23区(約30km)は60pt足らずで、
+    /// 23区から始めると県の中のどこを押したのか分かりにくい。
+    static let prefectureFirstMinimumWidthMeters: Double = 150_000
+
+    /// 浮かせる段を、押し始めに浮かせる順に並べる。最後は必ず市区町村(指の下の区域そのもの)。
+    /// - Parameters:
+    ///   - visibleWidthMeters: 今見ている範囲の横幅。分からなければ(レイアウト前など)nil。
+    ///   - isInCity: 指の下が政令指定都市の区か東京23区の区か。
+    ///   - cityFitsOnScreen: その市(23区)が今の表示範囲に収まっているか(`DesignatedCityPressPolicy.selectsWholeCity`)。
+    static func levels(visibleWidthMeters: Double?, isInCity: Bool, cityFitsOnScreen: Bool) -> [LiftedArea.Kind] {
+        if let visibleWidthMeters, visibleWidthMeters >= prefectureFirstMinimumWidthMeters {
+            return isInCity ? [.prefecture, .designatedCity, .municipality] : [.prefecture, .municipality]
+        }
+        if isInCity, cityFitsOnScreen {
+            return [.designatedCity, .municipality]
+        }
+        return [.municipality]
+    }
+}
+
 /// 政令指定都市の区(と東京23区の区、1.8.0 (29))を長押ししたとき、市(23区)まるごとを浮かせるか、区を浮かせるか。
 ///
 /// 地図で見ている大きさの単位を選ぶ(Appleマップで、引くと市・寄ると区の名前が出るのと同じ考え)。
 /// 市まるごとを浮かせても、押し続ければ指の下の区に切り替わるので、引いたままでも区を選べる。
 nonisolated enum DesignatedCityPressPolicy {
-    /// 市まるごとを浮かせてから、押し続けて区に切り替わるまでの時間。
+    /// 市まるごとを浮かせてから、押し続けて区に切り替わるまでの時間。都道府県から一段ずつ降りるときも同じ間隔(1.8.0 (31))。
     /// 0.6秒では市まるごとを見ている間に区へ切り替わってしまい短かったため、1.2秒にした(1.8.0 (29)、ユーザーの指摘)。
     static let narrowingDelay: Duration = .milliseconds(1_200)
     /// 押し続けているとみなす指のずれ(pt)。これより動かしたら上へ払う操作とみなし、区に切り替えない。

@@ -23,7 +23,7 @@ struct MapLiftSampleRenderer {
             name: "ward-shibuya",
             region: region(latitude: 35.705, longitude: 139.705, span: 0.09),
             press: CLLocationCoordinate2D(latitude: 35.648, longitude: 139.708),
-            liftsWholeCity: false
+            levels: [.municipality]
         )
     }
 
@@ -34,7 +34,7 @@ struct MapLiftSampleRenderer {
             name: "city-nagoya",
             region: region(latitude: 35.17, longitude: 136.92, span: 0.3),
             press: CLLocationCoordinate2D(latitude: 35.095, longitude: 136.93),
-            liftsWholeCity: true
+            levels: [.designatedCity]
         )
     }
 
@@ -45,7 +45,7 @@ struct MapLiftSampleRenderer {
             name: "tokyo23-whole",
             region: region(latitude: 35.72, longitude: 139.73, span: 0.36),
             press: CLLocationCoordinate2D(latitude: 35.66, longitude: 139.87),
-            liftsWholeCity: true
+            levels: [.designatedCity]
         )
     }
 
@@ -56,8 +56,7 @@ struct MapLiftSampleRenderer {
             name: "tokyo23-narrowing",
             region: region(latitude: 35.72, longitude: 139.73, span: 0.36),
             press: CLLocationCoordinate2D(latitude: 35.66, longitude: 139.87),
-            liftsWholeCity: true,
-            narrowsToWard: true
+            levels: [.designatedCity, .municipality]
         )
     }
 
@@ -68,14 +67,27 @@ struct MapLiftSampleRenderer {
             name: "prefecture-tokyo",
             region: region(latitude: 35.4, longitude: 139.5, span: 3.2),
             press: CLLocationCoordinate2D(latitude: 35.68, longitude: 139.45),
-            liftsWholeCity: false,
+            levels: [.prefecture],
             showsPrefectures: true
         )
     }
 
+    /// 1.8.0 (31)の見本。市区町村ページでいくつもの県が見えるほど引いて江戸川区を押し続けると、東京都(本土) → 23区 → 江戸川区と
+    /// 一段ずつ降りる。県を浮かせた後・23区へ切り替える途中と後・区へ切り替える途中と後を書き出す。
+    @Test(.enabled(if: outputDirectory != nil))
+    func 引いた地図で県から23区そして区へ降りる見本を書き出す() async throws {
+        try await render(
+            name: "zoomed-out-steps",
+            region: region(latitude: 35.62, longitude: 139.6, span: 1.9),
+            press: CLLocationCoordinate2D(latitude: 35.68, longitude: 139.87),
+            levels: [.prefecture, .designatedCity, .municipality]
+        )
+    }
+
+    /// - Parameter levels: 浮かせる段を浮かせる順に(`AreaPressLevels`)。2つ目以降は押し続けて一段ずつ降りる。
     private func render(
-        name: String, region: MKCoordinateRegion, press: CLLocationCoordinate2D, liftsWholeCity: Bool,
-        narrowsToWard: Bool = false, showsPrefectures: Bool = false
+        name: String, region: MKCoordinateRegion, press: CLLocationCoordinate2D, levels: [LiftedArea.Kind],
+        showsPrefectures: Bool = false
     ) async throws {
         let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -95,7 +107,7 @@ struct MapLiftSampleRenderer {
         let trigger = MapLiftSampleTrigger()
         let view = MapLiftSampleView(
             store: store, region: region, controller: controller, trigger: trigger,
-            press: press, liftsWholeCity: liftsWholeCity, showsPrefectures: showsPrefectures, size: Self.windowSize
+            press: press, levels: levels, showsPrefectures: showsPrefectures, size: Self.windowSize
         )
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -110,18 +122,18 @@ struct MapLiftSampleRenderer {
         try await Task.sleep(for: .seconds(2))
         #expect(controller.liftedArea != nil)
         try write(window, to: directory.appendingPathComponent("\(name)-2-lifted.png"))
-        if narrowsToWard {
-            // 押し続けて区に切り替わったところから、演出の途中(大きくなりかけ・区が現れかけ)と、落ち着いた後を撮る。
+        for step in 1..<max(levels.count, 1) {
+            // 押し続けて下の段に切り替わったところから、演出の途中(大きくなりかけ・下の段が現れかけ)と、落ち着いた後を撮る。
             trigger.narrow?()
             var elapsed = 0
             for (index, milliseconds) in [80, 170, 260, 360, 460].enumerated() {
                 try await Task.sleep(for: .milliseconds(milliseconds - elapsed))
                 elapsed = milliseconds
-                try write(window, to: directory.appendingPathComponent("\(name)-3-mid\(index + 1)-\(milliseconds)ms.png"))
+                try write(window, to: directory.appendingPathComponent("\(name)-\(step + 2)-mid\(index + 1)-\(milliseconds)ms.png"))
             }
             try await Task.sleep(for: .seconds(1))
             #expect(controller.narrowing == nil)
-            try write(window, to: directory.appendingPathComponent("\(name)-5-ward.png"))
+            try write(window, to: directory.appendingPathComponent("\(name)-\(step + 2)-settled-\(levels[step]).png"))
         }
         window.isHidden = true
     }
@@ -160,11 +172,13 @@ private struct MapLiftSampleView: View {
     let controller: MapAreaLiftController
     let trigger: MapLiftSampleTrigger
     let press: CLLocationCoordinate2D
-    let liftsWholeCity: Bool
+    let levels: [LiftedArea.Kind]
     let showsPrefectures: Bool
     let size: CGSize
 
     @State private var pressLocation: CGPoint?
+    /// 今浮かせている段(`levels`の位置)。
+    @State private var levelIndex = 0
 
     var body: some View {
         MapReader { proxy in
@@ -210,20 +224,41 @@ private struct MapLiftSampleView: View {
     }
 
     private func lift(proxy: MapProxy) {
-        guard let point = proxy.convert(press, to: .local), let ward = store.area(at: press) else { return }
-        let boundary = liftsWholeCity ? (store.designatedCity(ofWard: ward) ?? ward) : ward
-        let kind: LiftedArea.Kind = showsPrefectures ? .prefecture : (liftsWholeCity ? .designatedCity : .municipality)
+        guard let point = proxy.convert(press, to: .local), let first = levels.first,
+              let boundary = boundary(for: first) else { return }
         pressLocation = point
-        controller.lift(liftedArea(of: boundary, as: kind, at: point, proxy: proxy))
+        levelIndex = 0
+        controller.lift(liftedArea(of: boundary, as: first, at: point, proxy: proxy))
     }
 
-    /// アプリ(`MapScreen.narrowToWardAfterHolding`)と同じく、押している所の区へ切り替える。
+    /// アプリ(`MapScreen.stepDownWhileHolding`)と同じく、押している所の一段下の区域へ切り替える。
     private func narrow(proxy: MapProxy) {
-        guard let point = proxy.convert(press, to: .local), let ward = store.area(at: press) else { return }
-        let wardLines = LiftedAreaOutline.path(for: store.wards(inSameCityAs: ward).flatMap(\.polygons)) {
-            proxy.convert($0, to: .local)
+        guard let point = proxy.convert(press, to: .local), levelIndex + 1 < levels.count,
+              let upper = boundary(for: levels[levelIndex]), let lower = boundary(for: levels[levelIndex + 1]),
+              let ward = store.area(at: press) else { return }
+        let innerPolygons: [BoundaryPolygon] = switch levels[levelIndex] {
+        case .prefecture:
+            store.municipalities(inPrefecture: upper.code).flatMap(\.polygons).filter { polygon in
+                LiftedAreaIslands.polygonsToLift(of: upper, as: .prefecture, pressedAt: press)
+                    .contains { $0.boundingBox.intersects(polygon.boundingBox) }
+            }
+        case .designatedCity: store.wards(inSameCityAs: ward).flatMap(\.polygons)
+        case .municipality: []
         }
-        controller.narrow(to: liftedArea(of: ward, as: .municipality, at: point, proxy: proxy), wardLines: wardLines)
+        let innerLines = LiftedAreaOutline.path(for: innerPolygons) { proxy.convert($0, to: .local) }
+        levelIndex += 1
+        var lowerArea = liftedArea(of: lower, as: levels[levelIndex], at: point, proxy: proxy)
+        lowerArea.minimumSide = LiftedArea.steppedDownMinimumSide
+        controller.narrow(to: lowerArea, wardLines: innerLines)
+    }
+
+    private func boundary(for kind: LiftedArea.Kind) -> AdministrativeBoundary? {
+        guard let area = store.area(at: press) else { return nil }
+        switch kind {
+        case .prefecture: return showsPrefectures ? area : store.prefecture(code: area.prefectureCode)
+        case .designatedCity: return store.designatedCity(ofWard: area)
+        case .municipality: return area
+        }
     }
 
     private func liftedArea(

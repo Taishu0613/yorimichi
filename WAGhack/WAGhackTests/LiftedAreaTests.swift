@@ -75,6 +75,15 @@ struct LiftedAreaPlacementTests {
         #expect(abs(center.x - visibleArea.midX) < 0.001 && abs(center.y - visibleArea.midY) < 0.001)
     }
 
+    @Test func 上の段から降りてきた小さな区域は読める大きさまで大きくする() {
+        let bounds = CGRect(x: 300, y: 500, width: 10, height: 4)
+        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08, minimumSide: 140)
+        #expect(abs(placement.scale - 14) < 0.001)
+        // 見える範囲(余白を除いて368pt)より大きくはしない。
+        let capped = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08, minimumSide: 1_000)
+        #expect(abs(capped.scale - 36.8) < 0.001)
+    }
+
     @Test func 大きな区域は余白を残して見える範囲に収まるまで縮める() {
         let bounds = CGRect(x: -200, y: 0, width: 800, height: 400)
         let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08)
@@ -93,6 +102,27 @@ struct LiftedAreaPlacementTests {
         let center = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
         #expect(abs(center.x - bounds.midX) < 0.001 && abs(center.y - bounds.midY) < 0.001)
         #expect(placement.scale == 1.08)
+    }
+}
+
+struct AreaPressLevelsTests {
+    @Test func いくつもの県が見えるほど引いていれば県から市そして区へ降りる() {
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 200_000, isInCity: true, cityFitsOnScreen: true)
+            == [.prefecture, .designatedCity, .municipality])
+        // 政令市・23区の外なら、県から市区町村へ直接降りる。
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 200_000, isInCity: false, cityFitsOnScreen: false)
+            == [.prefecture, .municipality])
+    }
+
+    @Test func 中くらいの縮尺では市が収まれば市から始める() {
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 60_000, isInCity: true, cityFitsOnScreen: true)
+            == [.designatedCity, .municipality])
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 60_000, isInCity: false, cityFitsOnScreen: false) == [.municipality])
+    }
+
+    @Test func 寄っていれば区から始める() {
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 8_000, isInCity: true, cityFitsOnScreen: false) == [.municipality])
+        #expect(AreaPressLevels.levels(visibleWidthMeters: nil, isInCity: true, cityFitsOnScreen: false) == [.municipality])
     }
 }
 

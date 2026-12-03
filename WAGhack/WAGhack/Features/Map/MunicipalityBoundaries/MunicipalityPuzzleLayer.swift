@@ -462,6 +462,8 @@ enum TokyoSpecialWardsStyle {
     private static let clearOutlineStroke = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.85, dark: 0.95)
     private static let subduedOutlineStroke = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.45, dark: 0.62)
     static let fill = MapOverlayColor.adaptiveOpacity(.systemPurple, light: 0.15, dark: 0.24)
+    /// 都道府県のページの「東京23区」の分類など、23区を表すUIの色(1.8.0 (31))。
+    static let listColor = Color.purple
 
     /// 薄い紫で塗る区のコード。23区を1つも訪れていなければ空(外周の縁取りと同じく、強調そのものを出さない)。
     /// 訪れた区はtealだけで塗るので含めない。`excludedCodes`(現在地・演出中の区域)は、その見た目を優先して含めない。

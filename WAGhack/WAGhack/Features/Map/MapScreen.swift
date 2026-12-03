@@ -688,7 +688,8 @@ struct MapScreen: View {
 
     /// 地図の長押しの各段階を受け取る。
     /// - 長押しが成立したら、その場所の区域(市区町村ページなら市区町村、全国ページなら都道府県)を名前と一緒に浮かせる。
-    ///   政令指定都市の区は、市が画面に収まるくらい引いていれば市まるごとを浮かせ、押し続ければ指の下の区に切り替える。
+    ///   市区町村ページでは見ている縮尺の単位から始め(`AreaPressLevels`)、押し続ければ一段ずつ指の下の区域へ降りる
+    ///   (都道府県 → 政令指定都市・東京23区 → 区・市区町村、1.8.0 (31))。
     ///   区域の外(海など)を長押ししたら、出ている吹き出しを消すだけにする。
     /// - 浮かせたまま上へスワイプして指を離したら、その区域の詳細を開く。ピンを出していなくても区域から詳細へ行けるようにするため。
     /// - 上へ払わずに離したら、これまでどおり名前の吹き出しを少しの間だけ残す。
@@ -698,7 +699,7 @@ struct MapScreen: View {
             liftArea(at: position, proxy: proxy)
         case .moved(let translation):
             areaLift.move(by: translation)
-            // 動かし始めたら上へ払う操作とみなし、区への切り替えはやめる(払っている最中に形が変わらないように)。
+            // 動かし始めたら上へ払う操作とみなし、下の段への切り替えはやめる(払っている最中に形が変わらないように)。
             if !DesignatedCityPressPolicy.isHoldingStill(translation) {
                 areaNarrowingTask?.cancel()
             }
@@ -728,14 +729,35 @@ struct MapScreen: View {
             lift(boundary, as: .prefecture, at: coordinate, position: position, proxy: proxy)
             return
         }
-        if let city = puzzleStore.designatedCity(ofWard: boundary), let visibleMapRect,
-           DesignatedCityPressPolicy.selectsWholeCity(
-               cityRect: DesignatedCityPressPolicy.mapRect(of: city.polygons), visibleRect: visibleMapRect
-           ) {
-            lift(city, as: .designatedCity, at: coordinate, position: position, proxy: proxy)
-            narrowToWardAfterHolding(boundary, at: coordinate, position: position, proxy: proxy)
-        } else {
-            lift(boundary, as: .municipality, at: coordinate, position: position, proxy: proxy)
+        let levels = pressedAreaLevels(of: boundary)
+        guard let first = levels.first else { return }
+        lift(first.boundary, as: first.kind, at: coordinate, position: position, proxy: proxy)
+        stepDownWhileHolding(through: levels, at: coordinate, position: position, proxy: proxy)
+    }
+
+    /// 市区町村ページで長押しした区域`boundary`から、浮かせる段を浮かせる順に並べる(`AreaPressLevels`、1.8.0 (31))。
+    /// 県の形を読み込んでいない(県から始める縮尺の手前で地図が止まった)ときは県を飛ばす。最後は必ず`boundary`そのもの。
+    private func pressedAreaLevels(of boundary: AdministrativeBoundary) -> [(boundary: AdministrativeBoundary, kind: LiftedArea.Kind)] {
+        let city = puzzleStore.designatedCity(ofWard: boundary)
+        let cityFitsOnScreen = city.flatMap { city in
+            visibleMapRect.map { visibleRect in
+                DesignatedCityPressPolicy.selectsWholeCity(
+                    cityRect: DesignatedCityPressPolicy.mapRect(of: city.polygons), visibleRect: visibleRect
+                )
+            }
+        } ?? false
+        let visibleWidthMeters = visibleMapRect.flatMap {
+            BoundaryMapScale(visibleRect: $0, mapWidthPoints: mapWidth)?.visibleWidthMeters
+        }
+        let kinds = AreaPressLevels.levels(
+            visibleWidthMeters: visibleWidthMeters, isInCity: city != nil, cityFitsOnScreen: cityFitsOnScreen
+        )
+        return kinds.compactMap { kind in
+            switch kind {
+            case .prefecture: puzzleStore.prefecture(code: boundary.prefectureCode).map { ($0, kind) }
+            case .designatedCity: city.map { ($0, kind) }
+            case .municipality: (boundary, kind)
+            }
         }
     }
 
@@ -781,24 +803,53 @@ struct MapScreen: View {
         return CGRect(x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
     }
 
-    /// 政令指定都市まるごとを浮かせたあと、指を動かさずに押し続けたら、指の下の区に切り替える。
-    /// 引いたままでも区を選べるようにするため。切り替わると触覚がもう一度起き、市の形が区へ向かって大きくなりながら
-    /// 区の境が浮かび、区だけが残る(`LiftedAreaNarrowing`、1.8.0 (30))。動きを減らす設定では区をそのまま浮かせる。
-    private func narrowToWardAfterHolding(
-        _ ward: AdministrativeBoundary, at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
+    /// 浮かせたあと、指を動かさずに押し続けたら、`DesignatedCityPressPolicy.narrowingDelay`ごとに一段ずつ下の段
+    /// (`levels`の次)へ切り替える。引いたままでも区・市区町村を選べるようにするため。切り替わるたびに触覚が起き、
+    /// 上の段の形が下の段へ向かって大きくなりながら中の境が浮かび、下の段だけが残る(`LiftedAreaNarrowing`、1.8.0 (30))。
+    /// 動きを減らす設定では下の段をそのまま浮かせる。
+    private func stepDownWhileHolding(
+        through levels: [(boundary: AdministrativeBoundary, kind: LiftedArea.Kind)],
+        at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
     ) {
+        guard levels.count > 1 else { return }
         areaNarrowingTask = Task {
-            try? await Task.sleep(for: DesignatedCityPressPolicy.narrowingDelay)
-            guard !Task.isCancelled, areaLift.liftedArea?.kind == .designatedCity,
-                  DesignatedCityPressPolicy.isHoldingStill(areaLift.translation) else { return }
-            let wardArea = liftedArea(of: ward, as: .municipality, at: coordinate, position: position, proxy: proxy)
-            if reduceMotion {
-                areaLift.lift(wardArea)
-            } else {
-                let wards = puzzleStore.wards(inSameCityAs: ward)
-                let wardLines = LiftedAreaOutline.path(for: wards.flatMap(\.polygons)) { proxy.convert($0, to: .local) }
-                areaLift.narrow(to: wardArea, wardLines: wardLines)
+            for (upper, lower) in zip(levels, levels.dropFirst()) {
+                try? await Task.sleep(for: DesignatedCityPressPolicy.narrowingDelay)
+                // 離した・払い始めた・別の場所を押し直したら、そこで止める。
+                guard !Task.isCancelled, areaLift.liftedArea?.area.code == upper.boundary.code,
+                      DesignatedCityPressPolicy.isHoldingStill(areaLift.translation) else { return }
+                var lowerArea = liftedArea(of: lower.boundary, as: lower.kind, at: coordinate, position: position, proxy: proxy)
+                // 引いた地図では下の段が数ptしかないことがあるので、潜り込んだ先を読める大きさで見せる。
+                lowerArea.minimumSide = LiftedArea.steppedDownMinimumSide
+                if reduceMotion {
+                    areaLift.lift(lowerArea)
+                } else {
+                    let innerLines = LiftedAreaOutline.path(for: innerPolygons(of: upper, at: coordinate)) {
+                        proxy.convert($0, to: .local)
+                    }
+                    areaLift.narrow(to: lowerArea, wardLines: innerLines)
+                }
             }
+        }
+    }
+
+    /// 上の段の区域の中の境(下の段へ切り替える演出で浮かび上がらせる線)。県なら県の中の市区町村、市(23区)なら区。
+    /// 浮かせた県が東京都の本土だけのときは、離れた島の町村の線は描かない(本土の形の外に線が浮かないように)。
+    private func innerPolygons(
+        of upper: (boundary: AdministrativeBoundary, kind: LiftedArea.Kind), at coordinate: CLLocationCoordinate2D
+    ) -> [BoundaryPolygon] {
+        switch upper.kind {
+        case .prefecture:
+            let liftedBoxes = LiftedAreaIslands.polygonsToLift(of: upper.boundary, as: .prefecture, pressedAt: coordinate)
+                .map(\.boundingBox)
+            return puzzleStore.municipalities(inPrefecture: upper.boundary.code)
+                .flatMap(\.polygons)
+                .filter { polygon in liftedBoxes.contains { $0.intersects(polygon.boundingBox) } }
+        case .designatedCity:
+            guard let ward = puzzleStore.area(at: coordinate) else { return [] }
+            return puzzleStore.wards(inSameCityAs: ward).flatMap(\.polygons)
+        case .municipality:
+            return []
         }
     }
 
@@ -822,8 +873,9 @@ struct MapScreen: View {
     }
 
     /// 浮かせた区域の詳細を、ピンを選んだときと同じ中段のシートで開き、ピンと同じくその区域全体へ地図を寄せる。
-    /// 市区町村なら市区町村の詳細、政令指定都市なら市の詳細(区の一覧)、都道府県(全国ページ)ならその県の市区町村の一覧を開く。
-    /// 政令指定都市の区の詳細は「戻る」で市の詳細へ行けるよう、県 → 市 → 区の順に積む。
+    /// 市区町村なら市区町村の詳細、政令指定都市なら市の詳細(区の一覧)、都道府県ならその県の市区町村の一覧を開く。
+    /// 東京23区まるごとは、23区そのものの詳細を持たないので、東京都の一覧を「東京23区」の分類の所で開く(1.8.0 (31))。
+    /// 政令指定都市の区の詳細は「戻る」で市の詳細へ行けるよう、県 → 市 → 区の順に積む。23区の区は県 → 区。
     private func openDetail(of liftedArea: LiftedArea) {
         let area = liftedArea.area
         // 寄せる処理は市区町村を受け取る。県へ寄せるときに使うのは都道府県コードだけなので、その県の行を渡す。
@@ -843,7 +895,11 @@ struct MapScreen: View {
         case .designatedCity:
             guard let city = designatedCity(key: area.code) else { return }
             let prefectureName = summary.prefectures.first { $0.code == city.prefectureCode }?.name ?? ""
-            routes = [.prefecture(code: city.prefectureCode, name: prefectureName), .designatedCityDetail(code: city.code)]
+            if city.code == TokyoSpecialWards.key {
+                routes = [.prefecture(code: city.prefectureCode, name: prefectureName, highlightedGroup: .tokyoSpecialWards)]
+            } else {
+                routes = [.prefecture(code: city.prefectureCode, name: prefectureName), .designatedCityDetail(code: city.code)]
+            }
             // 市まるごとは画面に収まるくらい引いているときだけ浮かぶので、地図は動かさない。
             focusMunicipality = nil
             focusPage = .municipalities
@@ -862,15 +918,14 @@ struct MapScreen: View {
         }
     }
 
-    /// 区が属する政令指定都市の訪問状況。政令指定都市の区でなければnil。
-    /// 東京23区の区なら23区まるごと(`ExplorationSummary.tokyoSpecialWards`)を返す(1.8.0 (29))。
+    /// 区が属する政令指定都市の訪問状況。政令指定都市の区でなければ(東京23区の区も)nil。
+    /// 23区は都道府県のページの分類で、23区そのものの詳細を持たないため(1.8.0 (31))。
     private func designatedCity(containingWard code: String) -> DesignatedCityExploration? {
-        if TokyoSpecialWards.contains(code: code) { return summary.tokyoSpecialWards }
-        return summary.prefectures.lazy.flatMap(\.designatedCities).first { city in city.wards.contains { $0.code == code } }
+        summary.prefectures.lazy.flatMap(\.designatedCities).first { city in city.wards.contains { $0.code == code } }
     }
 
     /// 地図の形のキー(`DesignatedCity.key`)から、政令指定都市の訪問状況を探す。
-    /// `TokyoSpecialWards.key`なら23区まるごとを返す(1.8.0 (29))。
+    /// `TokyoSpecialWards.key`なら23区まるごと(浮かせた23区が訪問済みか・東京都のページを開くのに使う)を返す。
     private func designatedCity(key: String) -> DesignatedCityExploration? {
         if key == TokyoSpecialWards.key { return summary.tokyoSpecialWards }
         return summary.prefectures.lazy.flatMap(\.designatedCities).first {
@@ -879,6 +934,7 @@ struct MapScreen: View {
     }
 
     /// 吹き出しの区域が記録済みか。全国ページでは都道府県の制覇率の段階で、市区町村ページでは記録の有無で判断する。
+    /// 市区町村ページで浮かせた都道府県(1.8.0 (31)。コードは2桁で、市区町村の5桁と見分けられる)は、県の訪問で判断する。
     private func isAreaVisited(_ code: String) -> Bool {
         // 政令指定都市まるごと(キーは「23/名古屋市」の形)は、区を1つでも訪れていれば訪問済み。
         if let city = designatedCity(key: code) {
@@ -886,6 +942,9 @@ struct MapScreen: View {
         }
         if let prefectureConquestLevels {
             return (prefectureConquestLevels[code] ?? .unvisited) != .unvisited
+        }
+        if code.count == 2, let prefecture = summary.prefectures.first(where: { $0.code == code }) {
+            return prefecture.isVisited
         }
         return visitedMunicipalityCodes.contains(code)
     }
@@ -1045,17 +1104,14 @@ struct MapScreen: View {
             SavedPlacesScreen(summary: summary)
                 .navigationDestination(for: MapSheetRoute.self) { route in
                     switch route {
-                    case .prefecture(let code, let name):
-                        PrefectureExplorationScreen(prefectureCode: code, name: name)
+                    case .prefecture(let code, let name, let highlightedGroup):
+                        PrefectureExplorationScreen(prefectureCode: code, name: name, highlightedGroup: highlightedGroup)
                     case .municipalityDetail(let place):
                         MunicipalityDetailScreen(municipality: place.municipality, fallbackName: place.address)
                     case .currentMunicipalityDetail(let municipality):
                         MunicipalityDetailScreen(municipality: municipality, fallbackName: municipality.municipalityName)
                     case .designatedCityDetail(let code):
-                        // 東京23区まるごと(`code`は`TokyoSpecialWards.key`)も同じ画面で開く(1.8.0 (29))。
-                        if let city = code == TokyoSpecialWards.key
-                            ? summary.tokyoSpecialWards
-                            : summary.prefectures.lazy.flatMap(\.designatedCities).first(where: { $0.code == code }) {
+                        if let city = summary.prefectures.lazy.flatMap(\.designatedCities).first(where: { $0.code == code }) {
                             MunicipalityDetailScreen(
                                 municipality: municipalities.first { $0.code == code },
                                 fallbackName: city.name,
@@ -1783,7 +1839,8 @@ private struct MapRerecordConfirmation {
 
 /// 展開シート内の遷移先。折りたたみ中の選択状態から、広げたときに積み直すための値。
 private enum MapSheetRoute: Hashable {
-    case prefecture(code: String, name: String)
+    /// 都道府県の市区町村の一覧。`highlightedGroup`を渡すと、その分類(東京23区)の所で開く(1.8.0 (31))。
+    case prefecture(code: String, name: String, highlightedGroup: PrefectureExplorationScreen.ListGroup? = nil)
     case municipalityDetail(SavedPlace)
     case currentMunicipalityDetail(Municipality)
     /// 政令指定都市まるごとの詳細(区の一覧)。`code`は市そのものの行政区域コード(例: 名古屋市 23100)。

@@ -149,6 +149,19 @@ struct ExplorationProgressTests {
         #expect(wards?.isVisited == true)
     }
 
+    @Test func 東京都のページでは訪れた23区の区を多摩の市と分ける() {
+        let summary = calculator.summarize(municipalities: [
+            entry("13101", "千代田区"), entry("13113", "渋谷区"), entry("13201", "八王子市"), entry("14100", "横浜市")
+        ], visitedCodes: ["13113", "13201", "14100"])
+        let tokyo = summary.prefectures.first { $0.code == "13" }
+        #expect(tokyo?.tokyoSpecialWards?.progress.visited == 1)
+        #expect(tokyo?.visitedMunicipalitiesOutsideTokyoSpecialWards.map(\.code) == ["13201"])
+        // 東京都以外には23区の分類が無く、訪れた市区町村はそのまま並ぶ。
+        let kanagawa = summary.prefectures.first { $0.code == "14" }
+        #expect(kanagawa?.tokyoSpecialWards == nil)
+        #expect(kanagawa?.visitedMunicipalitiesOutsideTokyoSpecialWards.map(\.code) == ["14100"])
+    }
+
     private func entry(_ code: String, _ name: String, isPrefecture: Bool = false) -> ExplorationMunicipality {
         ExplorationMunicipality(
             code: code, name: name, prefectureCode: String(code.prefix(2)),

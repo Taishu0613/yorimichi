@@ -34,6 +34,7 @@ final class MapAreaLiftController {
 
     /// 浮かせている市(23区)まるごとを、その中の区`ward`に切り替える。市の形が区へ向かって大きくなりながら
     /// 区の境が浮かび、区だけが残る(`MapLiftedAreaOverlay`)。市を浮かせていなければ、区をそのまま浮かせる。
+    /// 都道府県から市(23区)・市区町村へ一段降りるときも同じ演出を使う(1.8.0 (31)。`ward`が下の段、`wardLines`が県の中の境)。
     /// - Parameter wardLines: 市の中の区の境(地図のビューの座標)。
     func narrow(to ward: LiftedArea, wardLines: Path) {
         guard let city = liftedArea else {
@@ -139,7 +140,8 @@ struct LiftedAreaNarrowing {
     /// 区を潜り込んだ大きさで置く置き方。市の形はここまで大きくし、区の形はここから落ち着かせる。
     static func divePlacement(of ward: LiftedArea) -> LiftedAreaPlacement {
         LiftedAreaPlacement.centered(
-            outlineBounds: ward.outline.boundingRect, in: ward.visibleArea, raisedScale: LiftedAreaPiece.raisedScale * diveZoom
+            outlineBounds: ward.outline.boundingRect, in: ward.visibleArea, raisedScale: LiftedAreaPiece.raisedScale * diveZoom,
+            minimumSide: ward.minimumSide * diveZoom
         )
     }
 
@@ -159,12 +161,12 @@ private struct LiftedAreaNarrowingPiece: View {
     var body: some View {
         let cityPlacement = LiftedAreaPlacement.centered(
             outlineBounds: narrowing.city.outline.boundingRect, in: narrowing.city.visibleArea,
-            raisedScale: LiftedAreaPiece.raisedScale
+            raisedScale: LiftedAreaPiece.raisedScale, minimumSide: narrowing.city.minimumSide
         )
         let placement = isZoomed ? LiftedAreaNarrowing.divePlacement(of: ward) : cityPlacement
         // `scaleEffect`で大きくすると線まで太くなるので、形の方を動かす(`PlacedOutlineShape`)。
-        // 市の外周の太さは、切り替える前の市の形(`LiftedAreaPiece`、線ごと拡大している)の見た目に合わせる。
-        let outlineWidth = 3 * cityPlacement.scale
+        // 市の外周の太さは、切り替える前の市の形(`LiftedAreaPiece`)と同じにする。
+        let outlineWidth = LiftedAreaPiece.outlineWidth
         ZStack {
             PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
                 .fill(Color.teal.opacity(0.45), style: FillStyle(eoFill: true))
@@ -227,6 +229,8 @@ private struct LiftedAreaPiece: View {
 
     /// 浮かせたときの拡大率。1.04では浮いたと気づきにくかったため、ひと回り大きくした(2026-12)。
     static let raisedScale: CGFloat = 1.08
+    /// 浮かせた形の外周の太さ(pt)。拡大率によらず同じ太さにする(以前は線ごと1.08倍していたので、その見た目に合わせる)。
+    static let outlineWidth: CGFloat = 3.2
 
     private var placement: LiftedAreaPlacement {
         if isDiving {
@@ -237,7 +241,8 @@ private struct LiftedAreaPiece: View {
         return LiftedAreaPlacement.centered(
             outlineBounds: liftedArea.outline.boundingRect,
             in: liftedArea.visibleArea,
-            raisedScale: reduceMotion ? 1 : Self.raisedScale
+            raisedScale: reduceMotion ? 1 : Self.raisedScale,
+            minimumSide: liftedArea.minimumSide
         )
     }
 
@@ -254,17 +259,17 @@ private struct LiftedAreaPiece: View {
     var body: some View {
         let placement = placement
         let calloutLocation = calloutLocation
-        OutlineShape(path: liftedArea.outline)
+        // 形は地図全体の座標で持っているので、左上を基準に拡大してから中央へずらす(`LiftedAreaPlacement`)。
+        // `scaleEffect`で大きくすると線まで太くなる(上の段から降りてきた小さな区は十数倍にするので、線が太い帯になった)ため、
+        // 形の方を動かす(`PlacedOutlineShape`、1.8.0 (31))。
+        PlacedOutlineShape(path: liftedArea.outline, placement: placement)
             // 飛び地(穴)は塗らない。
             .fill(Color.teal.opacity(isRaised ? 0.45 : 0.2), style: FillStyle(eoFill: true))
             .overlay {
-                OutlineShape(path: liftedArea.outline)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                PlacedOutlineShape(path: liftedArea.outline, placement: placement)
+                    .stroke(.white, style: StrokeStyle(lineWidth: Self.outlineWidth, lineCap: .round, lineJoin: .round))
             }
             .shadow(color: .black.opacity(isRaised ? 0.3 : 0), radius: 12, y: 8)
-            // 形は地図全体の座標で持っているので、左上を基準に拡大してから中央へずらす(`LiftedAreaPlacement`)。
-            .scaleEffect(placement.scale, anchor: .topLeading)
-            .offset(placement.offset)
             // 吹き出しは下端の点が運んだ形の中心に来るように置く。図形の大きさを変えないようoverlayで重ねる。
             .overlay(alignment: .topLeading) {
                 MapAreaNameCallout(
@@ -321,14 +326,5 @@ private struct LiftedAreaPiece: View {
     /// 元の場所へ戻す動き。`MapAreaLiftController.returnDuration`のうちに戻りきる長さにする。
     private var returnAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.22)
-    }
-}
-
-/// 地図のビューの座標で作った`Path`をそのまま描く図形。
-private struct OutlineShape: Shape {
-    let path: Path
-
-    func path(in rect: CGRect) -> Path {
-        path
     }
 }
