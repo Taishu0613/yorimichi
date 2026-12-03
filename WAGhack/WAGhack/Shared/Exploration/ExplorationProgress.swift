@@ -71,8 +71,8 @@ struct PrefectureExploration: Identifiable {
     /// この都道府県にある政令指定都市。区の記録から市の訪問を求めたもので、踏破率(`progress`)には影響しない。
     var designatedCities: [DesignatedCityExploration] = []
 
-    /// 東京23区の分類(東京都のときだけ。1.8.0 (31))。都道府県のページで、23区を多摩・島しょの市町村と分けて
-    /// 「東京23区」の見出しと進み具合(○/23区)の下にまとめるのに使う。23区は政令指定都市と違い、
+    /// 東京23区の分類(東京都のときだけ。1.8.0 (31))。都道府県のページで、23区をそれ以外の市町村と分けて
+    /// 「東京23区」の1行(○/23区)と、23区の制覇率のページ(`TokyoSpecialWardsExplorationScreen`、1.8.0 (32))に使う。23区は政令指定都市と違い、
     /// 23区そのものの詳細(みどころ・都市伝説)は持たない(ユーザーの指定)。
     /// 23区はマスタに市そのものの行が無いので組み立てる。`code`は`TokyoSpecialWards.key`。
     /// 進み具合の数え方(23区は1区ずつ、都の踏破率にもそのまま入る)は変えない。東京都以外や23区が無ければnil。
@@ -86,7 +86,7 @@ struct PrefectureExploration: Identifiable {
         )
     }
 
-    /// 訪れた市区町村のうち、東京23区の分類に入らないもの(東京都なら多摩・島しょの市町村、他の県は全部)。
+    /// 訪れた市区町村のうち、東京23区の分類に入らないもの(東京都なら23区以外の市町村、他の県は全部)。
     var visitedMunicipalitiesOutsideTokyoSpecialWards: [ExplorationMunicipality] {
         visitedMunicipalities.filter { !TokyoSpecialWards.contains(code: $0.code) }
     }

@@ -25,6 +25,8 @@ struct LiftedArea {
     let isVisited: Bool
     /// 区域の形を、浮かせた瞬間の地図のビューの座標(pt)に写したもの。浮かせている間は地図を動かさないので、作り直さない。
     let outline: Path
+    /// 地図の上での塗り分け。浮かせた形も地図と同じ色で描く(`LiftedAreaLook`、1.8.0 (32))。
+    let tone: LiftedAreaTone
     /// 長押しが成立した位置(地図のビューの座標)。
     let pressLocation: CGPoint
     /// 浮かせた瞬間の、ヘッダーやシートに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
@@ -38,16 +40,61 @@ struct LiftedArea {
     static let steppedDownMinimumSide: CGFloat = 140
 }
 
-/// 浮かせた形を、隠れていない地図の範囲の中央へ運ぶ置き方(1.8.0 (29))。
+/// 浮かせた区域が地図の上でどう塗り分けられているか(1.8.0 (32))。
 ///
-/// その場で浮かせるだけだと、形が押している指に隠れて見えなかった。地図の範囲の中央へ運び、
+/// 浮かせた形は以前、どの区域も同じtealで描いていたが、地図の色(未訪問・訪問済み・23区の紫・政令指定都市の青・
+/// 制覇の金色・都道府県の制覇率)のまま浮かせてほしいという指定があった。色そのもの(`LiftedAreaLook`)はSwiftUIの
+/// 色なので地図の描き分け(`MunicipalityPuzzleLayer`)のスタイルから作り、ここでは区域の状態だけを持つ。
+enum LiftedAreaTone: Equatable {
+    /// 区・市区町村で、地図で下に敷いてある色(未訪問の区の下の薄い色)。
+    enum Tint: Equatable {
+        case none
+        /// 訪れたことのある23区の中の、まだ訪れていない区(`TokyoSpecialWardsStyle.purpleFilledWardCodes`)。
+        case tokyoSpecialWards
+        /// 訪れたことのある政令指定都市の中の区(市の外周の中を薄い青で塗っている)。
+        case designatedCity
+    }
+
+    case municipality(isVisited: Bool, tint: Tint)
+    /// 政令指定都市まるごと・23区まるごと。`isCompleted`なら外周を金色にする。
+    case city(isTokyoSpecialWards: Bool, isCompleted: Bool)
+    case prefecture(PrefectureConquestLevel)
+
+    /// 区・市区町村の地図での色を決める。訪れた区は下の色より訪問済みのtealを優先する(地図でも紫・青を重ねない・
+    /// 重なっても訪問済みのtealが主に見えるため)。
+    static func municipality(
+        code: String, visitedCodes: Set<String>, visitedCityWardCodes: Set<String>
+    ) -> LiftedAreaTone {
+        let isVisited = visitedCodes.contains(code)
+        let tint: Tint = if isVisited {
+            .none
+        } else if TokyoSpecialWardsStyle.purpleFilledWardCodes(visitedCodes: visitedCodes).contains(code) {
+            .tokyoSpecialWards
+        } else if visitedCityWardCodes.contains(code) {
+            .designatedCity
+        } else {
+            .none
+        }
+        return .municipality(isVisited: isVisited, tint: tint)
+    }
+}
+
+/// 浮かせた形を、隠れていない地図の範囲の上半分へ運ぶ置き方(1.8.0 (29)、上半分は1.8.0 (32))。
+///
+/// その場で浮かせるだけだと、形が押している指に隠れて見えなかった。はじめは地図の範囲の中央へ運んでいたが、
+/// 中央も押している指と重なりやすかった(ユーザーの指摘)ため、範囲の上半分(`shapeArea`)の中央へ運ぶ。
+/// 上半分の一番上は名前の吹き出しのために空けておき、吹き出しは形のすぐ上に置く(`MapLiftedAreaOverlay`)。
 /// 大きな区域はその範囲に収まるまで縮める。小さな区域は拡大せず、浮かせた拡大率のままにする
 /// (押し続けて上の段から降りてきた区域だけは、`minimumSide`まで大きくする。1.8.0 (31))。
 nonisolated struct LiftedAreaPlacement: Equatable {
     /// 地図の範囲の縁から空ける余白(pt)。形が端に貼り付かないようにする。
     static let margin: CGFloat = 16
+    /// 形の上に空けておく、名前の吹き出し(名前・案内・下の点)の高さ(pt)。
+    static let calloutSpace: CGFloat = 64
+    /// 見える範囲のうち、形を置いてよい上側の割合。指と重ならないよう上半分にする。値を変えればここだけで調整できる。
+    static let upperFraction: CGFloat = 0.5
 
-    /// 形にかける拡大率。`scaleEffect(_:anchor: .topLeading)`で地図のビューの左上を基準にかける。
+    /// 形にかける拡大率。地図のビューの左上を基準にかける。
     let scale: CGFloat
     /// 拡大した後に形をずらす量(pt)。
     let offset: CGSize
@@ -55,14 +102,27 @@ nonisolated struct LiftedAreaPlacement: Equatable {
     /// 何も動かさない置き方(浮かせる前・下ろした後)。
     static let identity = LiftedAreaPlacement(scale: 1, offset: .zero)
 
-    /// 形を囲む範囲`outlineBounds`を、`raisedScale`倍(収まらなければ収まるまで縮めて)で`visibleArea`の中央に置く。
-    /// `minimumSide`を渡すと、長い方の辺がその長さ(pt)に届くまで大きくする(見える範囲に収まる大きさまで)。
+    /// 浮かせた形を収める範囲。見える範囲の上半分から、縁の余白と上の吹き出しの分を除いたもの。
+    static func shapeArea(in visibleArea: CGRect) -> CGRect {
+        let upperHalf = CGRect(
+            x: visibleArea.minX, y: visibleArea.minY,
+            width: visibleArea.width, height: visibleArea.height * upperFraction
+        )
+        var area = upperHalf.insetBy(dx: margin, dy: margin)
+        area.origin.y += calloutSpace
+        area.size.height -= calloutSpace
+        return area.standardized
+    }
+
+    /// 形を囲む範囲`outlineBounds`を、`raisedScale`倍(収まらなければ収まるまで縮めて)で`visibleArea`の上半分
+    /// (`shapeArea`)の中央に置く。
+    /// `minimumSide`を渡すと、長い方の辺がその長さ(pt)に届くまで大きくする(収める範囲に収まる大きさまで)。
     /// 形や範囲が空(レイアウト前など)なら、その場で`raisedScale`倍にするだけにする。
     static func centered(
         outlineBounds: CGRect, in visibleArea: CGRect, raisedScale: CGFloat, minimumSide: CGFloat = 0
     ) -> LiftedAreaPlacement {
-        let available = visibleArea.insetBy(dx: margin, dy: margin)
-        guard !outlineBounds.isEmpty, !available.isEmpty else {
+        let available = shapeArea(in: visibleArea)
+        guard !outlineBounds.isEmpty, !visibleArea.isEmpty, available.width > 0, available.height > 0 else {
             return around(CGPoint(x: outlineBounds.midX, y: outlineBounds.midY), scale: raisedScale, to: nil)
         }
         let fittingScale = min(available.width / outlineBounds.width, available.height / outlineBounds.height)
@@ -71,7 +131,7 @@ nonisolated struct LiftedAreaPlacement: Equatable {
         return around(
             CGPoint(x: outlineBounds.midX, y: outlineBounds.midY),
             scale: scale,
-            to: CGPoint(x: visibleArea.midX, y: visibleArea.midY)
+            to: CGPoint(x: available.midX, y: available.midY)
         )
     }
 

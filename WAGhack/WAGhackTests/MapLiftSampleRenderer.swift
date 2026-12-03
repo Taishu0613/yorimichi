@@ -6,81 +6,75 @@ import SwiftUI
 import UIKit
 @testable import WAGhack
 
-/// 1.8.0 (29)の見本。地図を長押しして浮かせた区域が、隠れていない地図の範囲の中央へ運ばれる様子を、
-/// 長押しする前・浮かせた後の2枚ずつ書き出す(区と、政令指定都市まるごと、東京23区まるごと)。ふだんのテストでは動かさない。
+/// 地図を長押しして浮かせた区域の見本。長押しする前・浮かせた後の2枚ずつ書き出す。ふだんのテストでは動かさない。
+/// 1.8.0 (32)から、浮かせた形は見える範囲の上半分へ運び(吹き出しは形の上)、地図と同じ色で描く。
 ///
 /// `TEST_RUNNER_MAP_LIFT_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/MapLiftSampleRenderer ...`
-/// 画面の上のヘッダーと下のフッターは、アプリと同じくらいの高さの白い帯で代わりに描く。灰色の丸は押している指の位置。
+/// 画面の上のヘッダーと下のフッターは、アプリと同じくらいの高さの白い帯で代わりに描く。灰色の丸は押している指の位置で、
+/// 画面の下の真ん中あたり(親指で押す所)に来るよう地図の範囲を決める。
+/// 訪問記録は架空のもの(千代田区・渋谷区・江戸川区と名古屋市中区)。東京都の制覇率の段階も見本のために決めている。
 @MainActor
 struct MapLiftSampleRenderer {
     private static let outputDirectory = ProcessInfo.processInfo.environment["MAP_LIFT_SAMPLE_DIR"]
     private static let windowSize = CGSize(width: 402, height: 874)
+    fileprivate static let visitedCodes: Set<String> = ["13101", "13113", "13123", "23106"]
+    fileprivate static let visitedCityKeys: Set<String> = [DesignatedCity.key(prefectureCode: "23", cityName: "名古屋市")]
+    fileprivate static let prefectureLevels: [String: PrefectureConquestLevel] = ["13": .quarter, "23": .started]
 
     @Test(.enabled(if: outputDirectory != nil))
-    func 渋谷区を浮かせて中央へ運ぶ見本を書き出す() async throws {
-        // 渋谷区の南(恵比寿のあたり)を、画面の下の方で押す。
-        try await render(
-            name: "ward-shibuya",
-            region: region(latitude: 35.705, longitude: 139.705, span: 0.09),
-            press: CLLocationCoordinate2D(latitude: 35.648, longitude: 139.708),
-            levels: [.municipality]
-        )
+    func 訪れていない区を浮かせる見本を書き出す() async throws {
+        // 川崎市中原区(川崎市は訪れていないので、地図では塗らずに灰色の線だけ)。
+        try await render(name: "ward-unvisited", press: CLLocationCoordinate2D(latitude: 35.575, longitude: 139.655), span: 0.09,
+                         levels: [.municipality])
     }
 
     @Test(.enabled(if: outputDirectory != nil))
-    func 名古屋市まるごとを浮かせて中央へ運ぶ見本を書き出す() async throws {
-        // 名古屋市南区を、画面の下の方で押す。市が画面に収まるくらい引いているので、市まるごとを浮かせる。
-        try await render(
-            name: "city-nagoya",
-            region: region(latitude: 35.17, longitude: 136.92, span: 0.3),
-            press: CLLocationCoordinate2D(latitude: 35.095, longitude: 136.93),
-            levels: [.designatedCity]
-        )
+    func 訪れていない23区の区を浮かせる見本を書き出す() async throws {
+        // 新宿区(23区を訪れているので、地図ではまだの区を薄い紫で塗っている)。
+        try await render(name: "ward-unvisited-tokyo23", press: CLLocationCoordinate2D(latitude: 35.694, longitude: 139.703), span: 0.09,
+                         levels: [.municipality])
     }
 
     @Test(.enabled(if: outputDirectory != nil))
-    func 東京23区まるごとを浮かせて中央へ運ぶ見本を書き出す() async throws {
-        // 江戸川区を、画面の下の方で押す。23区が画面に収まるくらい引いているので、23区まるごとを浮かせる。
-        try await render(
-            name: "tokyo23-whole",
-            region: region(latitude: 35.72, longitude: 139.73, span: 0.36),
-            press: CLLocationCoordinate2D(latitude: 35.66, longitude: 139.87),
-            levels: [.designatedCity]
-        )
+    func 訪れた区を浮かせる見本を書き出す() async throws {
+        try await render(name: "ward-visited", press: CLLocationCoordinate2D(latitude: 35.648, longitude: 139.708), span: 0.09,
+                         levels: [.municipality])
     }
 
-    /// 1.8.0 (30)の見本。23区まるごとを浮かせてから区(江戸川区)へ切り替える演出を、切り替える前・途中5枚(切り替えてからの時間)・後で書き出す。
     @Test(.enabled(if: outputDirectory != nil))
-    func 東京23区まるごとから区へ切り替える演出の見本を書き出す() async throws {
-        try await render(
-            name: "tokyo23-narrowing",
-            region: region(latitude: 35.72, longitude: 139.73, span: 0.36),
-            press: CLLocationCoordinate2D(latitude: 35.66, longitude: 139.87),
-            levels: [.designatedCity, .municipality]
-        )
+    func 東京23区まるごとを浮かせる見本を書き出す() async throws {
+        try await render(name: "tokyo23-whole", press: CLLocationCoordinate2D(latitude: 35.68, longitude: 139.8), span: 0.36,
+                         levels: [.designatedCity])
     }
 
-    /// 1.8.0 (30)の見本。全国ページで東京都を浮かせると、伊豆諸島・小笠原諸島を除いた本土だけが浮く。
     @Test(.enabled(if: outputDirectory != nil))
-    func 東京都を本土だけ浮かせる見本を書き出す() async throws {
-        try await render(
-            name: "prefecture-tokyo",
-            region: region(latitude: 35.4, longitude: 139.5, span: 3.2),
-            press: CLLocationCoordinate2D(latitude: 35.68, longitude: 139.45),
-            levels: [.prefecture],
-            showsPrefectures: true
-        )
+    func 名古屋市まるごとを浮かせる見本を書き出す() async throws {
+        try await render(name: "city-nagoya", press: CLLocationCoordinate2D(latitude: 35.12, longitude: 136.92), span: 0.3,
+                         levels: [.designatedCity])
     }
 
-    /// 1.8.0 (31)の見本。市区町村ページでいくつもの県が見えるほど引いて江戸川区を押し続けると、東京都(本土) → 23区 → 江戸川区と
-    /// 一段ずつ降りる。県を浮かせた後・23区へ切り替える途中と後・区へ切り替える途中と後を書き出す。
+    @Test(.enabled(if: outputDirectory != nil))
+    func 全国ページで東京都を浮かせる見本を書き出す() async throws {
+        try await render(name: "prefecture-tokyo", press: CLLocationCoordinate2D(latitude: 35.68, longitude: 139.45), span: 3.2,
+                         levels: [.prefecture], showsPrefectures: true)
+    }
+
+    /// 引いた地図で江戸川区を押し続け、東京都(本土) → 23区 → 江戸川区と一段ずつ降りる。色も上の段から下の段へ移る。
     @Test(.enabled(if: outputDirectory != nil))
     func 引いた地図で県から23区そして区へ降りる見本を書き出す() async throws {
+        try await render(name: "zoomed-out-steps", press: CLLocationCoordinate2D(latitude: 35.68, longitude: 139.87), span: 1.9,
+                         levels: [.prefecture, .designatedCity, .municipality])
+    }
+
+    /// 押す所`press`が画面の下の真ん中あたりに来る範囲。
+    private func render(
+        name: String, press: CLLocationCoordinate2D, span: Double, levels: [LiftedArea.Kind], showsPrefectures: Bool = false
+    ) async throws {
+        // 縦長の画面では表示される緯度の幅が指定の約2倍になるので、0.35倍北へずらすと押す所が下から3割ほどの所に来る。
         try await render(
-            name: "zoomed-out-steps",
-            region: region(latitude: 35.62, longitude: 139.6, span: 1.9),
-            press: CLLocationCoordinate2D(latitude: 35.68, longitude: 139.87),
-            levels: [.prefecture, .designatedCity, .municipality]
+            name: name,
+            region: region(latitude: press.latitude + span * 0.35, longitude: press.longitude, span: span),
+            press: press, levels: levels, showsPrefectures: showsPrefectures
         )
     }
 
@@ -190,13 +184,13 @@ private struct MapLiftSampleView: View {
                     showsMunicipalityMesh: store.showsUnvisitedMunicipalities,
                     prefectureBorders: store.prefectureBorders,
                     prefectureAreas: store.prefectureAreas,
-                    visitedCodes: [],
+                    visitedCodes: MapLiftSampleRenderer.visitedCodes,
                     designatedCityOutlines: store.designatedCityOutlines,
-                    designatedCities: DesignatedCityMapState(visitedKeys: [], completedKeys: []),
+                    designatedCities: DesignatedCityMapState(visitedKeys: MapLiftSampleRenderer.visitedCityKeys),
                     frameLines: store.frameLines,
                     completedPrefectureCodes: [],
                     currentCode: nil,
-                    prefectureConquestLevels: showsPrefectures ? [:] : nil,
+                    prefectureConquestLevels: showsPrefectures ? MapLiftSampleRenderer.prefectureLevels : nil,
                     emphasis: nil,
                     lineWidths: store.lineWidths
                 )
@@ -261,6 +255,19 @@ private struct MapLiftSampleView: View {
         }
     }
 
+    /// アプリ(`MapScreen.liftedAreaTone`)と同じ決め方。名古屋市の区はみな「訪れた市の区」とみなす。
+    private func tone(of code: String, as kind: LiftedArea.Kind) -> LiftedAreaTone {
+        switch kind {
+        case .prefecture: .prefecture(MapLiftSampleRenderer.prefectureLevels[code] ?? .unvisited)
+        case .designatedCity: .city(isTokyoSpecialWards: code == TokyoSpecialWards.key, isCompleted: false)
+        case .municipality:
+            LiftedAreaTone.municipality(
+                code: code, visitedCodes: MapLiftSampleRenderer.visitedCodes,
+                visitedCityWardCodes: Set((101...116).map { "23\($0)" })
+            )
+        }
+    }
+
     private func liftedArea(
         of boundary: AdministrativeBoundary, as kind: LiftedArea.Kind, at point: CGPoint, proxy: MapProxy
     ) -> LiftedArea {
@@ -268,8 +275,9 @@ private struct MapLiftSampleView: View {
         return LiftedArea(
             area: PressedAreaName(code: boundary.code, name: boundary.name, coordinate: press),
             kind: kind,
-            isVisited: false,
+            isVisited: tone(of: boundary.code, as: kind) == .municipality(isVisited: true, tint: .none),
             outline: LiftedAreaOutline.path(for: polygons) { proxy.convert($0, to: .local) },
+            tone: tone(of: boundary.code, as: kind),
             pressLocation: point,
             visibleArea: CGRect(
                 x: 0, y: Self.headerHeight, width: size.width, height: size.height - Self.headerHeight - Self.footerHeight

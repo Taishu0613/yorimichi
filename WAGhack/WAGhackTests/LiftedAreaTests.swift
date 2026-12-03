@@ -66,33 +66,41 @@ struct LiftedAreaOutlineTests {
 struct LiftedAreaPlacementTests {
     private let visibleArea = CGRect(x: 0, y: 100, width: 400, height: 500)
 
-    @Test func 小さな区域は浮かせた拡大率のまま見える範囲の中央へ運ぶ() {
+    @Test func 浮かせた形は見える範囲の上半分に吹き出しの分を空けて置く() {
+        let shapeArea = LiftedAreaPlacement.shapeArea(in: visibleArea)
+        // 上半分(100〜350)から余白16ptと、上の吹き出しの64ptを除いた所。指が来やすい下半分には置かない。
+        #expect(shapeArea == CGRect(x: 16, y: 180, width: 368, height: 154))
+        #expect(shapeArea.maxY <= visibleArea.midY)
+    }
+
+    @Test func 小さな区域は浮かせた拡大率のまま上半分の中央へ運ぶ() {
         let bounds = CGRect(x: 300, y: 500, width: 40, height: 20)
         let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08)
 
         #expect(placement.scale == 1.08)
+        let shapeArea = LiftedAreaPlacement.shapeArea(in: visibleArea)
         let center = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
-        #expect(abs(center.x - visibleArea.midX) < 0.001 && abs(center.y - visibleArea.midY) < 0.001)
+        #expect(abs(center.x - shapeArea.midX) < 0.001 && abs(center.y - shapeArea.midY) < 0.001)
     }
 
     @Test func 上の段から降りてきた小さな区域は読める大きさまで大きくする() {
         let bounds = CGRect(x: 300, y: 500, width: 10, height: 4)
         let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08, minimumSide: 140)
         #expect(abs(placement.scale - 14) < 0.001)
-        // 見える範囲(余白を除いて368pt)より大きくはしない。
+        // 収める範囲(上半分から余白と吹き出しを除いて368×154pt)より大きくはしない。
         let capped = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08, minimumSide: 1_000)
         #expect(abs(capped.scale - 36.8) < 0.001)
     }
 
-    @Test func 大きな区域は余白を残して見える範囲に収まるまで縮める() {
+    @Test func 大きな区域は余白を残して上半分に収まるまで縮める() {
         let bounds = CGRect(x: -200, y: 0, width: 800, height: 400)
         let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08)
 
         let topLeft = placement.apply(to: CGPoint(x: bounds.minX, y: bounds.minY))
         let bottomRight = placement.apply(to: CGPoint(x: bounds.maxX, y: bounds.maxY))
-        let available = visibleArea.insetBy(dx: LiftedAreaPlacement.margin, dy: LiftedAreaPlacement.margin)
-        #expect(abs(topLeft.x - available.minX) < 0.001 && abs(bottomRight.x - available.maxX) < 0.001)
-        #expect(topLeft.y >= available.minY && bottomRight.y <= available.maxY)
+        let available = LiftedAreaPlacement.shapeArea(in: visibleArea)
+        #expect(topLeft.y >= available.minY - 0.001 && bottomRight.y <= available.maxY + 0.001)
+        #expect(topLeft.x >= available.minX - 0.001 && bottomRight.x <= available.maxX + 0.001)
     }
 
     @Test func 見える範囲が分からなければその場で拡大するだけにする() {
@@ -102,6 +110,26 @@ struct LiftedAreaPlacementTests {
         let center = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
         #expect(abs(center.x - bounds.midX) < 0.001 && abs(center.y - bounds.midY) < 0.001)
         #expect(placement.scale == 1.08)
+    }
+}
+
+@MainActor
+struct LiftedAreaToneTests {
+    @Test func 区は地図と同じく訪問済み_23区の紫_政令市の青の順で色を決める() {
+        // 23区を1つ(千代田区)訪れているので、まだの23区の区は紫。訪れた区は紫より訪問済みを優先する。
+        let visited: Set<String> = ["13101"]
+        let cityWards: Set<String> = ["14131"]
+        #expect(LiftedAreaTone.municipality(code: "13101", visitedCodes: visited, visitedCityWardCodes: cityWards)
+            == .municipality(isVisited: true, tint: .none))
+        #expect(LiftedAreaTone.municipality(code: "13113", visitedCodes: visited, visitedCityWardCodes: cityWards)
+            == .municipality(isVisited: false, tint: .tokyoSpecialWards))
+        #expect(LiftedAreaTone.municipality(code: "14131", visitedCodes: visited, visitedCityWardCodes: cityWards)
+            == .municipality(isVisited: false, tint: .designatedCity))
+        #expect(LiftedAreaTone.municipality(code: "13201", visitedCodes: visited, visitedCityWardCodes: cityWards)
+            == .municipality(isVisited: false, tint: .none))
+        // 23区を1つも訪れていなければ、23区の区も紫にしない(地図でも紫を出さない)。
+        #expect(LiftedAreaTone.municipality(code: "13113", visitedCodes: [], visitedCityWardCodes: [])
+            == .municipality(isVisited: false, tint: .none))
     }
 }
 

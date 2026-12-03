@@ -87,7 +87,7 @@ final class MapAreaLiftController {
 
 /// 長押しで浮かせた区域を、地図の上に重ねて描く。地図と同じ大きさで重ねること(形は地図のビューの座標で持っている)。
 ///
-/// 区域の形を少し大きくして影を落とし、隠れていない地図の範囲の中央へ運んで(`LiftedAreaPlacement`)、
+/// 区域の形を地図と同じ色(`LiftedAreaLook`)で少し大きくして影を落とし、隠れていない地図の範囲の上半分へ運んで(`LiftedAreaPlacement`)、
 /// 名前の吹き出しと一緒に指の上下に付いていかせる。指を離すと元の場所へ戻る。
 /// 地図のポリゴン(`MapPolygon`)には影も拡大も付けられないため、SwiftUIの図形として地図の上に描く。
 struct MapLiftedAreaOverlay: View {
@@ -167,13 +167,17 @@ private struct LiftedAreaNarrowingPiece: View {
         // `scaleEffect`で大きくすると線まで太くなるので、形の方を動かす(`PlacedOutlineShape`)。
         // 市の外周の太さは、切り替える前の市の形(`LiftedAreaPiece`)と同じにする。
         let outlineWidth = LiftedAreaPiece.outlineWidth
+        // 上の段は地図での色のまま描く(`LiftedAreaLook`)。下の段がその上に現れ、上の段が消えていくので、色も上の段から下の段へ移る。
+        let look = LiftedAreaLook(narrowing.city.tone)
         ZStack {
             PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
-                .fill(Color.teal.opacity(0.45), style: FillStyle(eoFill: true))
+                .fill(LiftedAreaLook.backing, style: FillStyle(eoFill: true))
+            PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
+                .fill(look.fill, style: FillStyle(eoFill: true))
             PlacedOutlineShape(path: narrowing.wardLines, placement: placement)
                 .stroke(.white.opacity(isZoomed ? 0.9 : 0), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
-                .stroke(.white, style: StrokeStyle(lineWidth: outlineWidth, lineCap: .round, lineJoin: .round))
+                .stroke(look.stroke, style: StrokeStyle(lineWidth: outlineWidth, lineCap: .round, lineJoin: .round))
         }
         .shadow(color: .black.opacity(0.3), radius: 12, y: 8)
         .allowsHitTesting(false)
@@ -231,6 +235,8 @@ private struct LiftedAreaPiece: View {
     static let raisedScale: CGFloat = 1.08
     /// 浮かせた形の外周の太さ(pt)。拡大率によらず同じ太さにする(以前は線ごと1.08倍していたので、その見た目に合わせる)。
     static let outlineWidth: CGFloat = 3.2
+    /// 吹き出しの下端の点と、形の上端との間(pt)。
+    static let calloutGap: CGFloat = 4
 
     private var placement: LiftedAreaPlacement {
         if isDiving {
@@ -246,10 +252,13 @@ private struct LiftedAreaPiece: View {
         )
     }
 
-    /// 吹き出しの下端の点を置く位置。運んだ形の中心(隠れていない地図の範囲の中央)。
+    /// 吹き出しの下端の点を置く位置。運んだ形のすぐ上の真ん中(1.8.0 (32))。
+    /// 以前は形の中心に置いていたが、形を見えにくくしていたため、形の上に空けておいた所(`LiftedAreaPlacement.calloutSpace`)へ出す。
+    /// 形も吹き出しも見える範囲の上半分に収まり、押している指から離れる。
     private var calloutLocation: CGPoint {
         let bounds = liftedArea.outline.boundingRect
-        return placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
+        let top = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.minY))
+        return CGPoint(x: top.x, y: top.y - Self.calloutGap)
     }
 
     private var isReadyToOpen: Bool {
@@ -262,15 +271,22 @@ private struct LiftedAreaPiece: View {
         // 形は地図全体の座標で持っているので、左上を基準に拡大してから中央へずらす(`LiftedAreaPlacement`)。
         // `scaleEffect`で大きくすると線まで太くなる(上の段から降りてきた小さな区は十数倍にするので、線が太い帯になった)ため、
         // 形の方を動かす(`PlacedOutlineShape`、1.8.0 (31))。
+        let look = LiftedAreaLook(liftedArea.tone)
+        // 地図での色のまま浮かせる(1.8.0 (32)、ユーザーの指定)。運んだ先の地図が透けて紛らわしくならないよう、
+        // 下に白っぽい下地を敷く(浮かせている間だけ。元の場所では地図の同じ色の上に重なるので敷かない)。
         PlacedOutlineShape(path: liftedArea.outline, placement: placement)
             // 飛び地(穴)は塗らない。
-            .fill(Color.teal.opacity(isRaised ? 0.45 : 0.2), style: FillStyle(eoFill: true))
+            .fill(LiftedAreaLook.backing.opacity(isRaised ? 1 : 0), style: FillStyle(eoFill: true))
             .overlay {
                 PlacedOutlineShape(path: liftedArea.outline, placement: placement)
-                    .stroke(.white, style: StrokeStyle(lineWidth: Self.outlineWidth, lineCap: .round, lineJoin: .round))
+                    .fill(look.fill, style: FillStyle(eoFill: true))
+            }
+            .overlay {
+                PlacedOutlineShape(path: liftedArea.outline, placement: placement)
+                    .stroke(look.stroke, style: StrokeStyle(lineWidth: Self.outlineWidth, lineCap: .round, lineJoin: .round))
             }
             .shadow(color: .black.opacity(isRaised ? 0.3 : 0), radius: 12, y: 8)
-            // 吹き出しは下端の点が運んだ形の中心に来るように置く。図形の大きさを変えないようoverlayで重ねる。
+            // 吹き出しは下端の点が運んだ形の上端に来るように置く。図形の大きさを変えないようoverlayで重ねる。
             .overlay(alignment: .topLeading) {
                 MapAreaNameCallout(
                     name: liftedArea.area.name,
@@ -326,5 +342,52 @@ private struct LiftedAreaPiece: View {
     /// 元の場所へ戻す動き。`MapAreaLiftController.returnDuration`のうちに戻りきる長さにする。
     private var returnAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.22)
+    }
+}
+
+/// 浮かせた形の色。地図での塗り分け(`MunicipalityPuzzleLayer`)と同じ色にする(1.8.0 (32)、ユーザーの指定)。
+///
+/// 地図では塗らない区域(未訪問の市区町村・都道府県)も、浮かせると下地(`backing`)の上に描くので形が見える。
+/// 外周の線は地図より太く描く(`LiftedAreaPiece.outlineWidth`)ので、未訪問の薄い灰色は地図の線より少し濃くして読めるようにする。
+struct LiftedAreaLook {
+    let fill: Color
+    let stroke: Color
+
+    /// 浮かせた形の下に敷く下地。運んだ先の地図が透けて、浮かせた区域の色と混ざらないようにする。
+    static let backing = Color(uiColor: .systemBackground).opacity(0.7)
+    /// 未訪問の区域の外周。地図の線(`MunicipalityPieceStyle.unvisitedStroke`)と同じ灰色を、太い線でも沈まない濃さにする。
+    private static let unvisitedStroke = MapOverlayColor.adaptiveOpacity(.systemGray, light: 0.7, dark: 0.8)
+
+    init(_ tone: LiftedAreaTone) {
+        switch tone {
+        case .municipality(isVisited: true, _):
+            // 訪れた区域は地図のピース(`MunicipalityPieceStyle`)と同じtealにする。
+            fill = .teal.opacity(0.35)
+            stroke = .teal.opacity(0.9)
+        case .municipality(isVisited: false, let tint):
+            switch tint {
+            case .none: fill = .clear
+            case .tokyoSpecialWards: fill = TokyoSpecialWardsStyle.fill
+            case .designatedCity: fill = DesignatedCityStyle.fill
+            }
+            stroke = Self.unvisitedStroke
+        case .city(let isTokyoSpecialWards, let isCompleted):
+            // 市まるごとは、地図で外周を描いていない(区を1つも訪れていない)市でも青・紫で描き、市であることが分かるようにする。
+            fill = isTokyoSpecialWards ? TokyoSpecialWardsStyle.fill : DesignatedCityStyle.fill
+            if isCompleted {
+                stroke = CompletedAreaStyle.frameStroke(subdued: false)
+            } else {
+                stroke = isTokyoSpecialWards
+                    ? TokyoSpecialWardsStyle.outlineStroke(subdued: false)
+                    : DesignatedCityStyle.outlineStroke(subdued: false)
+            }
+        case .prefecture(let level):
+            fill = PrefectureConquestStyle.fill(for: level)
+            switch level {
+            case .complete: stroke = CompletedAreaStyle.prefectureBorder
+            case .unvisited: stroke = PrefectureBorderStyle.stroke
+            default: stroke = PrefectureConquestStyle.outlineStroke
+            }
+        }
     }
 }

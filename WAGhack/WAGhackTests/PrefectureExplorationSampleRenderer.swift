@@ -5,8 +5,8 @@ import Testing
 import UIKit
 @testable import WAGhack
 
-/// 1.8.0 (31)の見本。東京都のページで、23区が「東京23区」の分類(○/23区)にまとまり、多摩・島しょの市町村と分かれる様子を書き出す。
-/// 地図で23区まるごとを上へ払ったときと同じく、23区の分類を光らせて開く。ふだんのテストでは動かさない。
+/// 1.8.0 (32)の見本。東京都のページ(23区は「東京23区」の1行にまとまり、それ以外は「市町村」の見出しの下)と、
+/// その行から進む東京23区の制覇率のページを書き出す。ふだんのテストでは動かさない。
 ///
 /// `TEST_RUNNER_PREFECTURE_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/PrefectureExplorationSampleRenderer ...`
 /// 訪問記録は架空のもの(23区の3区と多摩の2市)をメモリ上のデータベースに入れる。
@@ -16,7 +16,7 @@ struct PrefectureExplorationSampleRenderer {
     private static let windowSize = CGSize(width: 402, height: 1_200)
 
     @Test(.enabled(if: outputDirectory != nil))
-    func 東京都のページで23区の分類を書き出す() async throws {
+    func 東京都のページと東京23区のページを書き出す() async throws {
         let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let container = try ModelContainer(
@@ -43,21 +43,25 @@ struct PrefectureExplorationSampleRenderer {
         }
         try context.save()
 
-        let screen = NavigationStack {
-            PrefectureExplorationScreen(prefectureCode: "13", name: "東京都", highlightedGroup: .tokyoSpecialWards)
-        }
-        .modelContainer(container)
+        try await render(
+            NavigationStack { PrefectureExplorationScreen(prefectureCode: "13", name: "東京都") }.modelContainer(container),
+            to: directory.appendingPathComponent("tokyo-page.png")
+        )
+        try await render(
+            NavigationStack { TokyoSpecialWardsExplorationScreen() }.modelContainer(container),
+            to: directory.appendingPathComponent("tokyo23-page.png")
+        )
+    }
+
+    private func render(_ screen: some View, to url: URL) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: Self.windowSize)
         window.rootViewController = UIHostingController(rootView: screen)
         window.overrideUserInterfaceStyle = .light
         window.makeKeyAndVisible()
-        // 開いてから光らせるまで(0.35秒)と、光らせている最中・消えた後を撮る。
-        try await Task.sleep(for: .seconds(0.9))
-        try write(window, to: directory.appendingPathComponent("tokyo-page-1-highlighted.png"))
-        try await Task.sleep(for: .seconds(2.5))
-        try write(window, to: directory.appendingPathComponent("tokyo-page-2-settled.png"))
+        try await Task.sleep(for: .seconds(1))
+        try write(window, to: url)
         window.isHidden = true
     }
 

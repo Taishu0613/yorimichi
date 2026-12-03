@@ -781,9 +781,33 @@ struct MapScreen: View {
             kind: kind,
             isVisited: isAreaVisited(boundary.code),
             outline: outline,
+            tone: liftedAreaTone(code: boundary.code, as: kind),
             pressLocation: position,
             visibleArea: unobscuredMapArea(proxy: proxy)
         )
+    }
+
+    /// 浮かせる区域の、地図での塗り分け(1.8.0 (32))。浮かせた形を地図と同じ色で描くのに使う(`LiftedAreaLook`)。
+    /// 都道府県はどちらのページで浮かせても制覇率の段階の色にする。
+    private func liftedAreaTone(code: String, as kind: LiftedArea.Kind) -> LiftedAreaTone {
+        switch kind {
+        case .prefecture:
+            let prefecture = summary.prefectures.first { $0.code == code }
+            return .prefecture(prefecture.map(PrefectureConquestLevel.init) ?? .unvisited)
+        case .designatedCity:
+            return .city(
+                isTokyoSpecialWards: code == TokyoSpecialWards.key,
+                isCompleted: designatedCity(key: code)?.isComplete ?? false
+            )
+        case .municipality:
+            // 地図で外周の中を薄い青で塗っている(区を1つでも訪れた)政令指定都市の区。
+            let visitedCityWardCodes = Set(
+                summary.designatedCities.filter(\.isVisited).flatMap { $0.wards.map(\.code) }
+            )
+            return LiftedAreaTone.municipality(
+                code: code, visitedCodes: visitedMunicipalityCodes, visitedCityWardCodes: visitedCityWardCodes
+            )
+        }
     }
 
     /// ヘッダーやシート・フッターに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
@@ -874,8 +898,8 @@ struct MapScreen: View {
 
     /// 浮かせた区域の詳細を、ピンを選んだときと同じ中段のシートで開き、ピンと同じくその区域全体へ地図を寄せる。
     /// 市区町村なら市区町村の詳細、政令指定都市なら市の詳細(区の一覧)、都道府県ならその県の市区町村の一覧を開く。
-    /// 東京23区まるごとは、23区そのものの詳細を持たないので、東京都の一覧を「東京23区」の分類の所で開く(1.8.0 (31))。
-    /// 政令指定都市の区の詳細は「戻る」で市の詳細へ行けるよう、県 → 市 → 区の順に積む。23区の区は県 → 区。
+    /// 東京23区まるごとは、23区の制覇率のページを開く(1.8.0 (32)。「戻る」で東京都の一覧へ行けるよう、県 → 東京23区と積む)。
+    /// 政令指定都市の区の詳細は「戻る」で市の詳細へ行けるよう、県 → 市 → 区の順に積む。23区の区も県 → 東京23区 → 区。
     private func openDetail(of liftedArea: LiftedArea) {
         let area = liftedArea.area
         // 寄せる処理は市区町村を受け取る。県へ寄せるときに使うのは都道府県コードだけなので、その県の行を渡す。
@@ -888,6 +912,8 @@ struct MapScreen: View {
             var municipalityRoutes = municipalityDetailRoutes(municipality)
             if let city = designatedCity(containingWard: municipality.code) {
                 municipalityRoutes.insert(.designatedCityDetail(code: city.code), at: 1)
+            } else if TokyoSpecialWards.contains(code: municipality.code) {
+                municipalityRoutes.insert(.tokyoSpecialWards, at: 1)
             }
             routes = municipalityRoutes
             focusMunicipality = municipality
@@ -896,7 +922,7 @@ struct MapScreen: View {
             guard let city = designatedCity(key: area.code) else { return }
             let prefectureName = summary.prefectures.first { $0.code == city.prefectureCode }?.name ?? ""
             if city.code == TokyoSpecialWards.key {
-                routes = [.prefecture(code: city.prefectureCode, name: prefectureName, highlightedGroup: .tokyoSpecialWards)]
+                routes = [.prefecture(code: city.prefectureCode, name: prefectureName), .tokyoSpecialWards]
             } else {
                 routes = [.prefecture(code: city.prefectureCode, name: prefectureName), .designatedCityDetail(code: city.code)]
             }
@@ -1104,8 +1130,10 @@ struct MapScreen: View {
             SavedPlacesScreen(summary: summary)
                 .navigationDestination(for: MapSheetRoute.self) { route in
                     switch route {
-                    case .prefecture(let code, let name, let highlightedGroup):
-                        PrefectureExplorationScreen(prefectureCode: code, name: name, highlightedGroup: highlightedGroup)
+                    case .prefecture(let code, let name):
+                        PrefectureExplorationScreen(prefectureCode: code, name: name)
+                    case .tokyoSpecialWards:
+                        TokyoSpecialWardsExplorationScreen()
                     case .municipalityDetail(let place):
                         MunicipalityDetailScreen(municipality: place.municipality, fallbackName: place.address)
                     case .currentMunicipalityDetail(let municipality):
@@ -1839,8 +1867,10 @@ private struct MapRerecordConfirmation {
 
 /// 展開シート内の遷移先。折りたたみ中の選択状態から、広げたときに積み直すための値。
 private enum MapSheetRoute: Hashable {
-    /// 都道府県の市区町村の一覧。`highlightedGroup`を渡すと、その分類(東京23区)の所で開く(1.8.0 (31))。
-    case prefecture(code: String, name: String, highlightedGroup: PrefectureExplorationScreen.ListGroup? = nil)
+    /// 都道府県の市区町村の一覧。
+    case prefecture(code: String, name: String)
+    /// 東京23区の制覇率のページ(1.8.0 (32))。東京都の一覧の上に積む。
+    case tokyoSpecialWards
     case municipalityDetail(SavedPlace)
     case currentMunicipalityDetail(Municipality)
     /// 政令指定都市まるごとの詳細(区の一覧)。`code`は市そのものの行政区域コード(例: 名古屋市 23100)。
