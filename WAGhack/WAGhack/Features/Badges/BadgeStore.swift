@@ -36,11 +36,21 @@ final class BadgeStore {
     /// - Parameters:
     ///   - visitPoints: 記録した場所。距離で判定するバッジと、記録した日の表示に使う。
     ///   - completedShareCount: シェアし終えた回数(`ShareCompletionCounter`)。
-    func update(summary: ExplorationSummary, visitPoints: [BadgeVisitPoint] = [], completedShareCount: Int = 0, now: Date = .now) {
+    ///   - longPressDetailOpenCount: 長押しで浮かせた区域から詳細を開いた回数(`LongPressDetailCounter`)。
+    func update(
+        summary: ExplorationSummary,
+        visitPoints: [BadgeVisitPoint] = [],
+        completedShareCount: Int = 0,
+        longPressDetailOpenCount: Int = 0,
+        now: Date = .now
+    ) {
         // マスタの読み込み前(対象の市区町村が0件)に評価すると、既存の記録があっても何も獲得していないように見え、
         // その時点で「はじめての評価」を済ませてしまう。マスタが揃うまでは評価しない。
         guard !summary.eligibleCodes.isEmpty else { return }
-        let progresses = BadgeRuleEvaluator().evaluate(summary, visitPoints: visitPoints, completedShareCount: completedShareCount)
+        let progresses = BadgeRuleEvaluator().evaluate(
+            summary, visitPoints: visitPoints,
+            completedShareCount: completedShareCount, longPressDetailOpenCount: longPressDetailOpenCount
+        )
         let reconciled = reconciler.reconcile(ledger, with: progresses, now: now)
         if reconciled != ledger {
             ledger = reconciled

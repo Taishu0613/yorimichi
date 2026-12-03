@@ -82,6 +82,8 @@ struct BadgeStatus: Identifiable {
                 return "\(names)の近くで、もう\(targetCount - cluster.count)つの街を記録しよう"
             }
             return "\(targetCount)つの街がぎゅっと集まる場所へ行こう"
+        case .longPressDetailOpenCount:
+            return "地図の街を長押しして、上へ払ってみよう"
         default:
             break
         }

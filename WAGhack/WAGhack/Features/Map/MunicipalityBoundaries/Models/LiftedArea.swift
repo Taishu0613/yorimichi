@@ -175,6 +175,16 @@ nonisolated enum MapAreaLiftSwipe {
     }
 }
 
+/// 長押しで浮かせた区域を上へ払って詳細を開いた回数(「かくし技、みっけ！」のバッジに使う、1.8.1)。
+/// 訪問記録とは別に、端末のUserDefaultsに数だけを持つ(`ShareCompletionCounter`と同じ持ち方)。
+///
+/// 獲得は1回目で決まるが、閾値を`BadgeCatalog`だけで変えられるよう、有無ではなく回数で持つ。
+/// 1.8.1で足したので、それまでに開いた分は数えていない(全員0から始まる)。
+nonisolated enum LongPressDetailCounter {
+    /// 値は`MapScreen`が`@AppStorage`で読み書きし、変わったらバッジを評価し直す。変えると今までの回数が読めなくなる。
+    static let storageKey = "map.longPressDetailOpenCount"
+}
+
 /// 区域の形を、地図のビューの座標の`Path`にする。
 nonisolated enum LiftedAreaOutline {
     /// 島ごとの外周と穴をそれぞれ閉じた線にする。穴(飛び地)を抜くため、塗るときは偶奇規則(`eoFill`)にすること。

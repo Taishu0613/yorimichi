@@ -15,6 +15,7 @@ nonisolated enum BadgeID: String, CaseIterable, Codable, Hashable {
     case quadrupleBoundary = "quadruple_boundary"
     case threeCapitals = "three_capitals"
     case tripSharer = "trip_sharer"
+    case hiddenGesture = "hidden_gesture"
 }
 
 /// 何を数えて判定するか。判定そのものは`BadgeRuleEvaluator`が行い、画面は判定を個別に実装しない。
@@ -40,6 +41,8 @@ enum BadgeCriterion {
     case nearbyMunicipalities(maxDistanceMeters: Double)
     /// シェアし終えた回数(共有シートで共有・保存を終えたときだけ数える。`ShareCompletionCounter`)。訪問記録とは別に端末に保存する。
     case completedShareCount
+    /// 地図の区域を長押しで浮かせ、上へ払って詳細を開いた回数(`LongPressDetailCounter`)。訪問記録とは別に端末に保存する。
+    case longPressDetailOpenCount
     /// 判定がまだ無い。一覧には絵柄と名前だけを見せ、獲得済みにはしない。
     case comingSoon
 }
@@ -104,7 +107,7 @@ enum BadgeCategory: CaseIterable, Identifiable {
     case placeNames
     /// 移動や訪問の積み重ね。
     case footprints
-    /// 街の個性・豆知識・観光テーマ。今はこのカテゴリのバッジが無いので、図鑑では絞り込みの候補に出さない。
+    /// 街の個性・豆知識・観光テーマと、アプリの使い方の発見(かくし技、みっけ！、1.8.1)。
     case knowledge
     /// 旅をカードにしてシェアした積み重ね(1.8.0 (6))。
     case sharing

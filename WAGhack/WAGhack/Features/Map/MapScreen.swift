@@ -101,6 +101,8 @@ struct MapScreen: View {
     @State private var badgeStore = BadgeStore()
     /// シェアし終えた回数。シェア画面が`ShareCompletionCounter`で増やし、ここではバッジの評価にだけ使う。
     @AppStorage(ShareCompletionCounter.storageKey) private var completedShareCount = 0
+    /// 長押しで浮かせた区域から詳細を開いた回数。`openDetail(of:)`で増やし、バッジの評価にだけ使う。
+    @AppStorage(LongPressDetailCounter.storageKey) private var longPressDetailOpenCount = 0
     /// 地図の上に出しているバッジ獲得の知らせ。nilなら出していない。
     @State private var badgeAnnouncement: BadgeAnnouncement?
     /// 知らせの「シェアする」から開いたバッジのシェア画面。知らせは数秒で消えるので、シェア画面はここで持つ。
@@ -420,6 +422,8 @@ struct MapScreen: View {
             .onChange(of: summaryInputCounts, initial: true) { _, _ in refreshSummary() }
             // シェア画面(シートの上)でシェアし終えると増える。旅のおすそわけの知らせは、シートを閉じて落ち着いてから出る。
             .onChange(of: completedShareCount) { _, _ in refreshBadges() }
+            // 長押しから詳細を開くと増える。かくし技、みっけ！の知らせは、詳細のシートを閉じて落ち着いてから出る。
+            .onChange(of: longPressDetailOpenCount) { _, _ in refreshBadges() }
             .onChange(of: viewModel.currentVisit?.municipality.prefectureCode) { _, _ in
                 handlePrefectureVisitChange()
             }
@@ -938,6 +942,7 @@ struct MapScreen: View {
         selectedPlaceID = nil
         sheetPath = routes
         presentSheet(at: .medium)
+        longPressDetailOpenCount += 1
         // ピンを選んだときと同じく、その区域全体へ寄せる。
         if let focusMunicipality {
             requestAreaFocus(on: focusMunicipality, at: area.coordinate, zoomingTo: focusPage)
@@ -1282,7 +1287,7 @@ struct MapScreen: View {
         refreshBadges()
     }
 
-    /// バッジを評価し直す。訪問記録の集計が変わったときと、シェアし終えた回数が変わったときに呼ぶ。
+    /// バッジを評価し直す。訪問記録の集計が変わったときと、シェアし終えた回数・長押しから詳細を開いた回数が変わったときに呼ぶ。
     private func refreshBadges() {
         badgeStore.update(
             summary: summary,
@@ -1291,7 +1296,8 @@ struct MapScreen: View {
                     BadgeVisitPoint(code: $0.code, latitude: place.latitude, longitude: place.longitude, recordedAt: place.savedAt)
                 }
             },
-            completedShareCount: completedShareCount
+            completedShareCount: completedShareCount,
+            longPressDetailOpenCount: longPressDetailOpenCount
         )
     }
 

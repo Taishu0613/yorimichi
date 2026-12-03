@@ -181,6 +181,21 @@ enum BadgeCatalog {
             conditionText: { "旅のカードを\($0)回シェアする" },
             hint: "図鑑の右上のカードのボタンや、旅の記録の「地図をシェア」から画像を作れます。共有を終えたとき(画像を保存したときも)に1回と数えます。"
         ),
+        BadgeDefinition(
+            id: .hiddenGesture,
+            name: "かくし技、みっけ！",
+            summary: "地図にひそむ、ひみつの操作を見つけよう",
+            category: .knowledge,
+            criterion: .longPressDetailOpenCount,
+            tiers: [1],
+            unit: "回",
+            artwork: BadgeArtwork(
+                symbolName: "hand.point.up.left.fill", secondarySymbolName: "sparkles",
+                primary: Color(red: 0.12, green: 0.52, blue: 0.44), accent: Pop.yellow
+            ),
+            conditionText: { _ in "地図で街を長押しして浮かせ、上へ払って詳しく見る" },
+            hint: "地図の市区町村や都道府県を長押しすると、形がふわっと浮かびます。そのまま指を上へ払うと、ピンが無くてもその街のページが開きます。"
+        ),
     ]
 
     static func definition(for id: BadgeID) -> BadgeDefinition? {
