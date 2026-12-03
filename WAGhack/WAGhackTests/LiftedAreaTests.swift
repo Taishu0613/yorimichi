@@ -140,6 +140,10 @@ struct AreaPressLevelsTests {
         // 政令市・23区の外なら、県から市区町村へ直接降りる。
         #expect(AreaPressLevels.levels(visibleWidthMeters: 200_000, isInCity: false, cityFitsOnScreen: false)
             == [.prefecture, .municipality])
+        // 横幅120kmちょうどから県で始める。
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 120_000, isInCity: false, cityFitsOnScreen: false)
+            == [.prefecture, .municipality])
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 119_000, isInCity: false, cityFitsOnScreen: false) == [.municipality])
     }
 
     @Test func 中くらいの縮尺では市が収まれば市から始める() {

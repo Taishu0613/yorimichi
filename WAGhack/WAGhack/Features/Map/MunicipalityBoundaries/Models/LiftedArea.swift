@@ -226,9 +226,10 @@ nonisolated enum LiftedAreaIslands {
 /// 都道府県 → 政令指定都市・東京23区(指がその中にあるときだけ) → 区・市区町村。
 nonisolated enum AreaPressLevels {
     /// これより広い範囲(横幅)を見ていれば、都道府県から始める。横幅390ptの画面で、東京都の本土(東西約90km)が
-    /// 画面の半分ほどになり、神奈川・埼玉・千葉など隣の県もいくつか見える縮尺。23区(約30km)は60pt足らずで、
+    /// 画面の4分の3ほどになり、隣の県の端も見える縮尺。23区(約30km)は100pt足らずで、
     /// 23区から始めると県の中のどこを押したのか分かりにくい。
-    static let prefectureFirstMinimumWidthMeters: Double = 150_000
+    /// 1.8.0 (31)〜(32)は150kmだったが、もう少し寄った縮尺から県で浮かせたいとの要望で120kmにした(1.8.0 (33))。
+    static let prefectureFirstMinimumWidthMeters: Double = 120_000
 
     /// 浮かせる段を、押し始めに浮かせる順に並べる。最後は必ず市区町村(指の下の区域そのもの)。
     /// - Parameters:
