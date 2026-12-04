@@ -42,7 +42,7 @@ struct BadgeStatus: Identifiable {
 
     /// 「7 / 10区」のような進み具合。
     var progressText: String? {
-        guard let nextThreshold else { return nil }
+        guard definition.showsProgressCount, let nextThreshold else { return nil }
         return "\(currentValue) / \(nextThreshold)\(definition.unit)"
     }
 
@@ -51,7 +51,7 @@ struct BadgeStatus: Identifiable {
         guard isAvailable else { return "準備中" }
         if isComplete { return definition.isTiered ? "コンプリート" : "獲得済み" }
         if let rank { return rank.name }
-        return progressText ?? ""
+        return progressText ?? "未獲得"
     }
 
     /// 詳細画面の、今どうなっていて次に何をすればよいかを1文で伝える見出し。
@@ -82,8 +82,12 @@ struct BadgeStatus: Identifiable {
                 return "\(names)の近くで、もう\(targetCount - cluster.count)つの街を記録しよう"
             }
             return "\(targetCount)つの街がぎゅっと集まる場所へ行こう"
-        case .longPressDetailOpenCount:
-            return "地図の街を長押しして、上へ払ってみよう"
+        case .hiddenGestureLevel:
+            switch earnedTierCount {
+            case 0: return "地図の街を長押しして、浮かせてみよう"
+            case 1: return "県を浮かせたまま、市区町村まで降りてみよう"
+            default: return "県から政令指定都市を通って、区まで降りてみよう"
+            }
         default:
             break
         }
@@ -129,9 +133,19 @@ struct BadgeStatus: Identifiable {
         progress.groups.first { !$0.isSatisfied && $0.visitedCount > 0 }
     }
 
+    /// 「次のよりみち」で、あと少し(1〜2)で次の目標に届くとみなすか。
+    /// - 操作の段で判定するバッジ(かくし技、みっけ！)は「あと1段」に意味が無いので含めない(一言も出せないため)。
+    /// - 1つの地域にまとまったバッジ(山手線の区、制覇など)は、まだ1つも訪れていなければ含めない。最初の段が1区だと、
+    ///   遠くに住む人にもずっと「あと1区」と出てしまうため。今いる都道府県なら、次の順位(今いる都道府県)で選ばれる。
+    var isNearNextGoal: Bool {
+        guard definition.showsProgressCount, let remaining, remaining <= 2 else { return false }
+        if definition.mapArea != nil, currentValue == 0 { return false }
+        return true
+    }
+
     /// 旅の記録の入口カードに出す、もうすぐ届く目標の一言(「あと1種類で『数字の旅人』がブロンズ！」)。
     var nearGoalText: String? {
-        guard let remaining else { return nil }
+        guard definition.showsProgressCount, let remaining else { return nil }
         var goal = "を獲得"
         if definition.isTiered, let nextRank = BadgeRank(earnedTierCount: earnedTierCount + 1) {
             goal = "が\(nextRank.name)"
@@ -188,7 +202,7 @@ extension [BadgeStatus] {
     func recommendations(currentPrefectureCode: String?, limit: Int = 3) -> [BadgeStatus] {
         let candidates = filter { $0.nextThreshold != nil }
         func priority(_ status: BadgeStatus) -> Int {
-            if let remaining = status.remaining, remaining <= 2 { return 0 }
+            if status.isNearNextGoal { return 0 }
             if let currentPrefectureCode, status.unvisitedTargetPrefectureCodes.contains(currentPrefectureCode) { return 1 }
             switch status.id {
             case .twinTowns, .numberTraveler, .tripleBoundary, .quadrupleBoundary: return 2

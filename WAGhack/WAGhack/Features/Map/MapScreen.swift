@@ -101,8 +101,12 @@ struct MapScreen: View {
     @State private var badgeStore = BadgeStore()
     /// シェアし終えた回数。シェア画面が`ShareCompletionCounter`で増やし、ここではバッジの評価にだけ使う。
     @AppStorage(ShareCompletionCounter.storageKey) private var completedShareCount = 0
-    /// 長押しで浮かせた区域から詳細を開いた回数。`openDetail(of:)`で増やし、バッジの評価にだけ使う。
-    @AppStorage(LongPressDetailCounter.storageKey) private var longPressDetailOpenCount = 0
+    /// 長押しの操作をどこまで見つけたか(`HiddenGestureProgress`、0〜3)。長押しを終えるたびに上げ、バッジの評価にだけ使う。
+    @AppStorage(HiddenGestureProgress.storageKey) private var hiddenGestureLevel = 0
+    /// 1.8.1 (1)で長押しから詳細を開いた回数。もう増やさず、ブロンズの引き継ぎにだけ読む。
+    @AppStorage(HiddenGestureProgress.legacyDetailOpenCountKey) private var legacyLongPressDetailOpenCount = 0
+    /// 今の長押しで浮かせた段(浮かせた順)。指を離したら`hiddenGestureLevel`に反映する。
+    @State private var currentPressLiftedKinds: [LiftedArea.Kind] = []
     /// 地図の上に出しているバッジ獲得の知らせ。nilなら出していない。
     @State private var badgeAnnouncement: BadgeAnnouncement?
     /// 知らせの「シェアする」から開いたバッジのシェア画面。知らせは数秒で消えるので、シェア画面はここで持つ。
@@ -422,8 +426,8 @@ struct MapScreen: View {
             .onChange(of: summaryInputCounts, initial: true) { _, _ in refreshSummary() }
             // シェア画面(シートの上)でシェアし終えると増える。旅のおすそわけの知らせは、シートを閉じて落ち着いてから出る。
             .onChange(of: completedShareCount) { _, _ in refreshBadges() }
-            // 長押しから詳細を開くと増える。かくし技、みっけ！の知らせは、詳細のシートを閉じて落ち着いてから出る。
-            .onChange(of: longPressDetailOpenCount) { _, _ in refreshBadges() }
+            // 長押しを終えると上がる。かくし技、みっけ！の知らせは、地図が落ち着いてから(詳細を開いたならシートを閉じてから)出る。
+            .onChange(of: hiddenGestureLevel) { _, _ in refreshBadges() }
             .onChange(of: viewModel.currentVisit?.municipality.prefectureCode) { _, _ in
                 handlePrefectureVisitChange()
             }
@@ -709,6 +713,7 @@ struct MapScreen: View {
             }
         case .ended(let translation):
             areaNarrowingTask?.cancel()
+            recordHiddenGesture()
             // 詳細を開くときは地図をその区域へ寄せるので、形は戻さずにその場で消す。
             let opensDetail = MapAreaLiftSwipe.opensDetail(after: translation)
             guard let liftedArea = dropLiftedArea(returnsToPlace: !opensDetail) else { return }
@@ -719,7 +724,18 @@ struct MapScreen: View {
             }
         case .cancelled:
             areaNarrowingTask?.cancel()
+            recordHiddenGesture()
             dropLiftedArea(returnsToPlace: true)
+        }
+    }
+
+    /// 今の長押しでどこまで降りたかを、かくし技、みっけ！の段に反映する。押している最中に知らせが出て
+    /// 邪魔をしないよう、指を離したときにまとめて反映する。段は下げない。
+    private func recordHiddenGesture() {
+        let level = HiddenGestureProgress.level(reaching: currentPressLiftedKinds)
+        currentPressLiftedKinds = []
+        if level > hiddenGestureLevel {
+            hiddenGestureLevel = level
         }
     }
 
@@ -727,6 +743,7 @@ struct MapScreen: View {
         pressedAreaNameHideTask?.cancel()
         areaNarrowingTask?.cancel()
         pressedAreaName = nil
+        currentPressLiftedKinds = []
         guard let coordinate = proxy.convert(position, from: .local),
               let boundary = puzzleStore.area(at: coordinate) else { return }
         guard progressPage == .municipalities else {
@@ -770,6 +787,7 @@ struct MapScreen: View {
         at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
     ) {
         areaLift.lift(liftedArea(of: boundary, as: kind, at: coordinate, position: position, proxy: proxy))
+        currentPressLiftedKinds.append(kind)
     }
 
     private func liftedArea(
@@ -857,6 +875,7 @@ struct MapScreen: View {
                     }
                     areaLift.narrow(to: lowerArea, wardLines: innerLines)
                 }
+                currentPressLiftedKinds.append(lower.kind)
             }
         }
     }
@@ -942,7 +961,6 @@ struct MapScreen: View {
         selectedPlaceID = nil
         sheetPath = routes
         presentSheet(at: .medium)
-        longPressDetailOpenCount += 1
         // ピンを選んだときと同じく、その区域全体へ寄せる。
         if let focusMunicipality {
             requestAreaFocus(on: focusMunicipality, at: area.coordinate, zoomingTo: focusPage)
@@ -1287,7 +1305,7 @@ struct MapScreen: View {
         refreshBadges()
     }
 
-    /// バッジを評価し直す。訪問記録の集計が変わったときと、シェアし終えた回数・長押しから詳細を開いた回数が変わったときに呼ぶ。
+    /// バッジを評価し直す。訪問記録の集計が変わったときと、シェアし終えた回数・長押しの操作の段が変わったときに呼ぶ。
     private func refreshBadges() {
         badgeStore.update(
             summary: summary,
@@ -1297,7 +1315,9 @@ struct MapScreen: View {
                 }
             },
             completedShareCount: completedShareCount,
-            longPressDetailOpenCount: longPressDetailOpenCount
+            hiddenGestureLevel: HiddenGestureProgress.effectiveLevel(
+                storedLevel: hiddenGestureLevel, legacyDetailOpenCount: legacyLongPressDetailOpenCount
+            )
         )
     }
 

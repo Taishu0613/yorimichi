@@ -9,6 +9,7 @@ nonisolated enum BadgeID: String, CaseIterable, Codable, Hashable {
     case localExplorer = "local_explorer"
     case helloMetropolis = "hello_metropolis"
     case tokyo23 = "tokyo_23"
+    case yamanoteWards = "yamanote_wards"
     case twinTowns = "twin_towns"
     case numberTraveler = "number_traveler"
     case tripleBoundary = "triple_boundary"
@@ -41,8 +42,9 @@ enum BadgeCriterion {
     case nearbyMunicipalities(maxDistanceMeters: Double)
     /// シェアし終えた回数(共有シートで共有・保存を終えたときだけ数える。`ShareCompletionCounter`)。訪問記録とは別に端末に保存する。
     case completedShareCount
-    /// 地図の区域を長押しで浮かせ、上へ払って詳細を開いた回数(`LongPressDetailCounter`)。訪問記録とは別に端末に保存する。
-    case longPressDetailOpenCount
+    /// 地図の長押しの操作をどこまで見つけたか(`HiddenGestureProgress`、0〜3)。訪問記録とは別に端末に保存する。
+    /// 値は数ではなく到達した段なので、画面では「1 / 2回」のような数を出さない(`showsProgressCount`)。
+    case hiddenGestureLevel
     /// 判定がまだ無い。一覧には絵柄と名前だけを見せ、獲得済みにはしない。
     case comingSoon
 }
@@ -107,10 +109,11 @@ enum BadgeCategory: CaseIterable, Identifiable {
     case placeNames
     /// 移動や訪問の積み重ね。
     case footprints
-    /// 街の個性・豆知識・観光テーマと、アプリの使い方の発見(かくし技、みっけ！、1.8.1)。
+    /// 街の個性・豆知識・観光テーマ。今はこのカテゴリのバッジが無いので、図鑑では絞り込みの候補に出さない。
     case knowledge
-    /// 旅をカードにしてシェアした積み重ね(1.8.0 (6))。
-    case sharing
+    /// アプリの遊び方で集めるバッジ(旅のおすそわけ・かくし技、みっけ！)。1.8.0 (6)〜1.8.1 (1)の「シェア」を
+    /// 1.8.1 (2)で改名し、かくし技、みっけ！もここへ入れた(ユーザーの指示)。
+    case funFeatures
 
     var id: Self { self }
 
@@ -120,7 +123,7 @@ enum BadgeCategory: CaseIterable, Identifiable {
         case .placeNames: "地名のひみつ"
         case .footprints: "旅の足あと"
         case .knowledge: "知識と発見"
-        case .sharing: "シェア"
+        case .funFeatures: "おもしろ機能"
         }
     }
 }
@@ -172,6 +175,12 @@ struct BadgeDefinition: Identifiable {
     var assetName: String { "badge_\(id.rawValue)" }
 
     var isTiered: Bool { tiers.count > 1 }
+
+    /// 進み具合を「7 / 10区」のような数で見せるか。操作の段で判定するバッジ(かくし技、みっけ！)は数に意味が無いので出さない。
+    var showsProgressCount: Bool {
+        if case .hiddenGestureLevel = criterion { return false }
+        return true
+    }
 
     var isAvailable: Bool {
         if case .comingSoon = criterion { return false }

@@ -758,12 +758,27 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
   - 直し方: 地図の高さを`MapScreen`のいちばん外側で測る（中の余白に左右されない）。1pt単位に丸め、端数だけの変化では描き直さない。`MapFullFrameRect`が前提とする「地図のビュー全体の高さ」もこの値になり、詳細表示中の表示範囲の換算も正しくなった。
   - `.ignoresSafeArea(.keyboard)`を付ける案は、シートの裏の高さがキーボードの出入りで何度も少しずつ変わり、かえって描き直しが増えたので採らなかった。
 
-## かくし技、みっけ！のバッジ（1.8.1、2026-12-03）
+## かくし技、みっけ！のバッジ（1.8.1、2026-12-03 → 1.8.1 (2)で段階式に）
 
-地図の長押し→上へ払って詳細を開く操作（`MapAreaLiftSwipe`）を、使って気づけるようにバッジにした。全13種。
+地図の長押しの操作（浮かせる・押し続けて一段ずつ降りる）を、使って気づけるようにバッジにした。
 
-- **かくし技、みっけ！**（`BadgeID.hiddenGesture`、`hidden_gesture`、カテゴリ「知識と発見」）: 入手条件は「地図で街を長押しして浮かせ、上へ払って詳しく見る」。1回で獲得（段階なし）。図鑑の絞り込みに「知識と発見」が出るようになった（バッジのあるカテゴリだけを出すため）。
-- 数え方: `MapScreen.openDetail(of:)`で区域の詳細を開けたら、`LongPressDetailCounter.storageKey`（`map.longPressDetailOpenCount`）の回数を1つ増やす。旅のおすそわけと同じく、訪問記録とは別にUserDefaultsに数だけを持ち、変わったら`refreshBadges()`で評価し直す。閾値を`BadgeCatalog`だけで変えられるよう、有無ではなく回数で持つ。1.8.1より前に開いた分は数えない。
-- 知らせ: 詳細のシートを開いている間は出さず（`canPresentBadgeAnnouncement`）、閉じて落ち着いてから地図の上に出る。旅のおすそわけと同じ。
-- 詳細の見出しは、まだなら「地図の街を長押しして、上へ払ってみよう」。
-- テスト: `LongPressDetailBadgeTests`（1回で獲得、条件文、カテゴリ）。
+- **かくし技、みっけ！**（`BadgeID.hiddenGesture`、`hidden_gesture`、カテゴリ「おもしろ機能」、`tiers: [1, 2, 3]`）
+  - ブロンズ「地図で街を長押しして、ふわっと浮かせる」
+  - シルバー「引いた地図で県を長押しで浮かせ、そのまま押し続けて市区町村まで降りる」
+  - ゴールド「県から押し続けて、政令指定都市(東京23区も)を通り、区まで降りる」（東京23区まるごとも政令指定都市と同じ段として扱う）
+- 判定: 1回の長押しで浮かせた段（`LiftedArea.Kind`）を`MapScreen.currentPressLiftedKinds`に浮かせた順にためて、指を離したとき（`.ended`・`.cancelled`）に`HiddenGestureProgress.level(reaching:)`で段（0〜3）にし、`HiddenGestureProgress.storageKey`（`map.hiddenGestureLevel`）の最高到達を上げる。押している最中に知らせが出て邪魔をしないよう、離したときにまとめて反映する。段は最高到達だけを持つので、いきなりゴールドに届けば下の段も同時に獲得する。
+- 1.8.1 (1)の数え方（長押し→上へ払って詳細を開いた回数、`map.longPressDetailOpenCount`）はやめた。1回以上あればブロンズとして引き継ぐ（`HiddenGestureProgress.effectiveLevel`。獲得の記録`badges.ledger`にも段1として残っている）。
+- 段の数は「1 / 2段」のような進み具合として見せない（`BadgeDefinition.showsProgressCount`）。詳細の見出しは段ごとに次の操作を案内する。
+- 知らせ: 詳細のシートを開いている間は出さず（`canPresentBadgeAnnouncement`）、地図が落ち着いてから出る。
+- テスト: `HiddenGestureBadgeTests`。見本は`HiddenGestureBadgeSampleRenderer`（`HIDDEN_GESTURE_SAMPLE_DIR`）。
+
+## カテゴリ「おもしろ機能」（1.8.1 (2)）
+
+旅のおすそわけと、かくし技、みっけ！を同じカテゴリ「おもしろ機能」（`BadgeCategory.funFeatures`）にまとめた。1.8.0 (6)からの「シェア」を改名したもので、ほかのバッジのカテゴリは変えていない。「知識と発見」はバッジが無くなったので、図鑑の絞り込みに出なくなった。
+
+## 山手線の区、制覇のバッジ（1.8.1 (2)）
+
+- **山手線の区、制覇**（`BadgeID.yamanoteWards`、`yamanote_wards`、カテゴリ「街と地理」（東京23区の旅と同じ）、`visitedTargets`）: JR山手線の駅がある9区（`BadgeCatalog.yamanoteWardCodes`）。ブロンズ1区・シルバー5区（9区の半分を切り上げ）・ゴールド9区。これで全14種。
+- 対象は30駅の所在地の区: 千代田区・港区・品川区・渋谷区・新宿区・豊島区・北区・荒川区・台東区。線路が通るだけで駅の無い区（中央区・文京区・目黒区など）は含めない。目黒駅は品川区、品川駅は港区、駒込駅は豊島区の住所。
+- 詳細の「地図で探す」は9区が収まる範囲（`BadgeCatalog.yamanoteWards`）。
+- 「次のよりみち」: 1つの地域にまとまったバッジは、まだ1つも訪れていなければ「あと少し」として選ばない（`BadgeStatus.isNearNextGoal`）。最初の段が1区なので、遠くに住む人にもずっと「あと1区」と出てしまうため。

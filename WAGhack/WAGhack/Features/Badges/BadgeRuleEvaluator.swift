@@ -97,19 +97,19 @@ struct BadgeRuleEvaluator {
     /// - Parameters:
     ///   - visitPoints: 記録した場所。距離で判定するバッジ(超・境目！)と、記録した日の表示にだけ使う。
     ///   - completedShareCount: シェアし終えた回数(旅のおすそわけ)。
-    ///   - longPressDetailOpenCount: 長押しで浮かせた区域から詳細を開いた回数(かくし技、みっけ！)。
+    ///   - hiddenGestureLevel: 長押しの操作をどこまで見つけたか(かくし技、みっけ！、0〜3)。
     func evaluate(
         _ summary: ExplorationSummary,
         visitPoints: [BadgeVisitPoint] = [],
         completedShareCount: Int = 0,
-        longPressDetailOpenCount: Int = 0,
+        hiddenGestureLevel: Int = 0,
         definitions: [BadgeDefinition] = BadgeCatalog.all
     ) -> [BadgeProgress] {
         let lookup = MunicipalityLookup(summary, visitPoints: visitPoints)
         return definitions.map {
             evaluate(
                 $0, summary: summary, lookup: lookup, visitPoints: visitPoints,
-                completedShareCount: completedShareCount, longPressDetailOpenCount: longPressDetailOpenCount
+                completedShareCount: completedShareCount, hiddenGestureLevel: hiddenGestureLevel
             )
         }
     }
@@ -120,13 +120,13 @@ struct BadgeRuleEvaluator {
         lookup: MunicipalityLookup,
         visitPoints: [BadgeVisitPoint],
         completedShareCount: Int,
-        longPressDetailOpenCount: Int
+        hiddenGestureLevel: Int
     ) -> BadgeProgress {
         switch definition.criterion {
         case .completedShareCount:
             return BadgeProgress(definition: definition, value: completedShareCount)
-        case .longPressDetailOpenCount:
-            return BadgeProgress(definition: definition, value: longPressDetailOpenCount)
+        case .hiddenGestureLevel:
+            return BadgeProgress(definition: definition, value: hiddenGestureLevel)
         case .visitedMunicipalityCount:
             return BadgeProgress(definition: definition, value: summary.progress.visited)
         case .visitedPrefectureCount:

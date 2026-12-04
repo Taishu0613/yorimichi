@@ -103,8 +103,9 @@ struct BadgeTests {
         let updated = reconciler.reconcile(ledger, with: progresses(visitedCodes: ["13104", "13113", "13116"]), now: .now)
         #expect(updated.achievement(for: .helloMetropolis)?.achievedAt == nil)
         // はじめの足あと(Phase 1で判定済み)は新しい訪問として日時が付くが、まとめの知らせが優先される。
+        // 山手線の区、制覇(1.8.1 (2))も3区でブロンズになり、まとめに入る。
         #expect(updated.achievement(for: .firstStep)?.achievedAt != nil)
-        #expect(reconciler.pendingAnnouncement(in: updated) == .initialSummary(earnedCount: 2))
+        #expect(reconciler.pendingAnnouncement(in: updated) == .initialSummary(earnedCount: 3))
     }
 
     @Test func 複数県の訪問で県またぎと地元の探検家を数える() {
@@ -115,6 +116,22 @@ struct BadgeTests {
         let local = status(.localExplorer, in: statuses)
         #expect(local.isEarned)
         #expect(local.progress.prefectureCounts.first?.code == "14")
+    }
+
+    @Test func 山手線の区は駅のある9区で数え一区でブロンズ半分でシルバー() {
+        #expect(BadgeCatalog.yamanoteWardCodes.count == 9)
+        let definition = BadgeCatalog.definition(for: .yamanoteWards)
+        #expect(definition?.tiers == [1, 5, 9])
+        #expect(definition?.category == .geography)
+        // 千代田区だけ。中央区(線路だけで駅が無い)は数えない。
+        let one = status(.yamanoteWards, in: statuses(visitedCodes: ["13101", "13102"]))
+        #expect(one.currentValue == 1)
+        #expect(one.rank == .bronze)
+        #expect(one.headline == "あと4区でシルバー")
+        #expect(one.progress.checklist.map(\.name) == ["千代田区", "港区", "新宿区", "台東区", "品川区", "渋谷区", "豊島区", "北区", "荒川区"])
+        let all = status(.yamanoteWards, in: statuses(visitedCodes: Set(BadgeCatalog.yamanoteWardCodes)))
+        #expect(all.rank == .gold)
+        #expect(all.isComplete)
     }
 
     @Test func 東京23区は特別区のコードで数え段階を保持する() {
@@ -139,16 +156,20 @@ struct BadgeTests {
         var ledger = BadgeLedger(hasCompletedInitialSync: true)
         let first = Array(BadgeCatalog.tokyoSpecialWardCodes.prefix(5))
         ledger = reconciler.reconcile(ledger, with: progresses(visitedCodes: Set(first)), now: .now)
-        ledger = reconciler.markAnnounced(try #require(reconciler.pendingAnnouncement(in: ledger)), in: ledger)
+        // 山手線の区、制覇(この記録では初めての評価)のまとめの知らせと、はじめの足あとの知らせの両方を見せ終える。
+        while let announcement = reconciler.pendingAnnouncement(in: ledger) {
+            ledger = reconciler.markAnnounced(announcement, in: ledger)
+        }
 
         let more = Array(BadgeCatalog.tokyoSpecialWardCodes.prefix(10))
         ledger = reconciler.reconcile(ledger, with: progresses(visitedCodes: Set(more)), now: .now)
         // 10区で東京23区の旅がシルバーに上がり、同時に足あとコレクター・地元の探検家(どちらも10か所)も獲得する。
-        // まとめて1回で知らせる。
+        // 山手線の区、制覇も駅のある区が5つになりシルバーに上がる。まとめて1回で知らせる。
         #expect(reconciler.pendingAnnouncement(in: ledger) == .newlyEarned([
             BadgeUnlock(id: .footprintCollector, tierCount: 1),
             BadgeUnlock(id: .localExplorer, tierCount: 1),
             BadgeUnlock(id: .tokyo23, tierCount: 2),
+            BadgeUnlock(id: .yamanoteWards, tierCount: 2),
         ]))
         #expect(ledger.achievement(for: .tokyo23)?.achievedAt != nil)
     }
@@ -156,10 +177,10 @@ struct BadgeTests {
     @Test func 既存の訪問履歴は初回にまとめて反映し日時不明にする() {
         let codes = Set(BadgeCatalog.tokyoSpecialWardCodes.prefix(5))
         let ledger = reconciler.reconcile(BadgeLedger(), with: progresses(visitedCodes: codes), now: .now)
-        // はじめの足あと・東京23区の旅(ブロンズ)
-        #expect(reconciler.pendingAnnouncement(in: ledger) == .initialSummary(earnedCount: 2))
+        // はじめの足あと・東京23区の旅(ブロンズ)・山手線の区、制覇(千代田区・港区・新宿区でブロンズ)
+        #expect(reconciler.pendingAnnouncement(in: ledger) == .initialSummary(earnedCount: 3))
         #expect(ledger.achievement(for: .firstStep)?.achievedAt == nil)
-        let afterSummary = reconciler.markAnnounced(.initialSummary(earnedCount: 2), in: ledger)
+        let afterSummary = reconciler.markAnnounced(.initialSummary(earnedCount: 3), in: ledger)
         #expect(reconciler.pendingAnnouncement(in: afterSummary) == nil)
     }
 

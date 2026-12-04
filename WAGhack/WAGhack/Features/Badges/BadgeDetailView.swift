@@ -179,7 +179,7 @@ struct BadgeDetailView: View {
 
     /// 大きく出す「今の数 / 目標の数」。コンプリート済みは最後の閾値どうしにする。
     private func progressNumbers(_ status: BadgeStatus) -> (current: Int, target: Int)? {
-        guard status.isAvailable, let last = status.definition.tiers.last else { return nil }
+        guard status.isAvailable, status.definition.showsProgressCount, let last = status.definition.tiers.last else { return nil }
         if let next = status.nextThreshold {
             return (status.currentValue, next)
         }

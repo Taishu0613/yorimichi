@@ -175,14 +175,32 @@ nonisolated enum MapAreaLiftSwipe {
     }
 }
 
-/// 長押しで浮かせた区域を上へ払って詳細を開いた回数(「かくし技、みっけ！」のバッジに使う、1.8.1)。
-/// 訪問記録とは別に、端末のUserDefaultsに数だけを持つ(`ShareCompletionCounter`と同じ持ち方)。
+/// 「かくし技、みっけ！」のバッジ(1.8.1 (2)で段階式に)で、長押しの操作をどこまで見つけたか。
+/// 訪問記録とは別に、端末のUserDefaultsに到達した段(0〜3)だけを持つ(`ShareCompletionCounter`と同じ持ち方)。
 ///
-/// 獲得は1回目で決まるが、閾値を`BadgeCatalog`だけで変えられるよう、有無ではなく回数で持つ。
-/// 1.8.1で足したので、それまでに開いた分は数えていない(全員0から始まる)。
-nonisolated enum LongPressDetailCounter {
-    /// 値は`MapScreen`が`@AppStorage`で読み書きし、変わったらバッジを評価し直す。変えると今までの回数が読めなくなる。
-    static let storageKey = "map.longPressDetailOpenCount"
+/// - 1(ブロンズ): 区域を長押しで浮かせた。
+/// - 2(シルバー): 1回の長押しで、都道府県から押し続けて市区町村まで降りた。
+/// - 3(ゴールド): 1回の長押しで、都道府県 → 政令指定都市(東京23区も同じ扱い) → 区と降りた。
+///
+/// 段は最高到達だけを保つので、いきなりゴールドに届いてもブロンズ・シルバーも同時に獲得する(順番は問わない)。
+nonisolated enum HiddenGestureProgress {
+    /// 値は`MapScreen`が`@AppStorage`で読み書きし、変わったらバッジを評価し直す。変えると今までの段が読めなくなる。
+    static let storageKey = "map.hiddenGestureLevel"
+    /// 1.8.1 (1)の数え方(長押し→上へ払って詳細を開いた回数)。1回以上あればブロンズとして引き継ぐ。
+    /// 獲得の記録(`badges.ledger`)にも段1として残っているが、マスタの読み込み前で評価できなかった場合に備えて読む。
+    static let legacyDetailOpenCountKey = "map.longPressDetailOpenCount"
+
+    /// 1回の長押しで浮かせた段の並び(浮かせた順)から、その長押しで届いた段を求める。何も浮かせていなければ0。
+    static func level(reaching liftedKinds: [LiftedArea.Kind]) -> Int {
+        guard !liftedKinds.isEmpty else { return 0 }
+        guard liftedKinds.first == .prefecture, liftedKinds.last == .municipality else { return 1 }
+        return liftedKinds.contains(.designatedCity) ? 3 : 2
+    }
+
+    /// バッジの評価に渡す段。保存した段と、1.8.1 (1)で詳細を開いた回数(あればブロンズ)の大きい方。
+    static func effectiveLevel(storedLevel: Int, legacyDetailOpenCount: Int) -> Int {
+        max(storedLevel, legacyDetailOpenCount > 0 ? 1 : 0)
+    }
 }
 
 /// 区域の形を、地図のビューの座標の`Path`にする。
