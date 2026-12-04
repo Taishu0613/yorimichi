@@ -37,9 +37,11 @@ enum ShareCardRenderer {
 
     /// 端末の外観・文字サイズによらず同じ画像になるよう固定する。ダークモードの人が作っても同じカードにし、
     /// 文字を大きくしている人の画像だけ枠からはみ出さないようにする。
+    /// 画像は1回で描き切るので、裏で用意してから出す形(外形だけの線画、`MergedOutlineLineArt`)もその場で描かせる。
     private static func fixedAppearance(_ view: some View) -> some View {
         view
             .environment(\.colorScheme, .light)
             .dynamicTypeSize(.large)
+            .environment(\.rendersSilhouetteSynchronously, true)
     }
 }

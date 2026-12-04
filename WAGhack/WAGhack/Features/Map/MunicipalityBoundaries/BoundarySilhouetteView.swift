@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 
 /// 踏破率ヘッダーに添える小さな地図。訪問済みの区画を踏破率のバーと同じ色で塗る。
 /// 日本地図(区画=都道府県)にも、都道府県の地図(区画=市区町村)にも使う。飾りなのでVoiceOverでは読み上げない。
@@ -90,18 +91,17 @@ struct SilhouetteMapView: View {
             case .outerLineArt(let line):
                 // 区画を1つの形にまとめてから外形だけを描く(`MergedSilhouetteShape`)。区画を重ねて塗ると、境の隙間が線のように透けるため。
                 // 外形はすべての区画、塗りは塗る区画だけ(すべてを塗る「都道府県だけ」では同じ形になる)。
+                // まとめる計算は重いので、プレビューでは裏で作ってから出す(`MergedOutlineLineArt`、1.8.1 (3))。
                 let seamWidth = max(outlineWidth * 5, 2.5)
-                let outline = MergedSilhouetteShape(rings: map.areas.flatMap(\.rings), aspectRatio: map.aspectRatio, seamWidth: seamWidth)
-                let filled = MergedSilhouetteShape(
-                    rings: map.areas.filter { visitedCodes.contains($0.code) }.flatMap(\.rings), aspectRatio: map.aspectRatio,
-                    seamWidth: seamWidth
+                MergedOutlineLineArt(
+                    outline: MergedSilhouetteShape(rings: map.areas.flatMap(\.rings), aspectRatio: map.aspectRatio, seamWidth: seamWidth),
+                    filled: MergedSilhouetteShape(
+                        rings: map.areas.filter { visitedCodes.contains($0.code) }.flatMap(\.rings), aspectRatio: map.aspectRatio,
+                        seamWidth: seamWidth
+                    ),
+                    line: line,
+                    lineWidth: max(outlineWidth * 1.5, 0.6) * 2
                 )
-                ZStack {
-                    filled.fill(Color.teal)
-                    outline.stroke(line, style: StrokeStyle(lineWidth: max(outlineWidth * 1.5, 0.6) * 2, lineJoin: .round))
-                }
-                .compositingGroup()
-                .shadow(color: .black.opacity(line == .white ? 0.3 : 0), radius: 1, y: 0.5)
             }
             if !emphasizedCodes.isEmpty {
                 let emphasized = SilhouetteShape(
@@ -181,15 +181,188 @@ private struct InsetFrameShape: Shape {
 ///
 /// 区画は別々に間引いて角を丸めているので、隣どうしの間に細い隙間がある。輪を`seamWidth`の太さでなぞった形を足してから
 /// 1つにまとめ(`CGPath.union`)、隙間を埋める。外へも`seamWidth`の半分だけ太るが、カードに描く大きさでは見分けがつかない。
-struct MergedSilhouetteShape: Shape {
+///
+/// まとめる計算(`CGPath.union`)は県1つで数百msかかる(1.8.1 (3)で測った。北海道の地図はMacのシミュレータでも約400ms)。
+/// 1.8.1 (2)までは描くたびに計算していたので、ポリゴンを指で動かすと1コマごとに走り、iPhone 13などで固まっていた。
+/// そこで、長い辺が`referenceLength`の大きさで1回だけまとめて`MergedSilhouetteCache`に置き、描くときは縦横を同じ倍率で
+/// 縮めて置くだけにする。隙間は輪を丸めたときにできるもので形の大きさに比例するので、なぞる太さも大きさに比例させてよい
+/// (ポリゴン「大きく」の大きさでは、これまでと同じ太さになる)。
+nonisolated struct MergedSilhouetteShape: Shape {
     let rings: [[CGPoint]]
     let aspectRatio: CGFloat
+    /// なぞる太さ(pt)。長い辺が`referenceLength`のときの太さで、ほかの大きさではそれに比例する。
     let seamWidth: CGFloat
 
+    /// まとめる計算をする大きさ(長い辺、pt)。ストーリーズのポリゴン「大きく」(高さ約295pt)に近い大きさにする。
+    static let referenceLength: CGFloat = 300
+
     func path(in rect: CGRect) -> Path {
+        let fitted = rect.fitted(aspectRatio: aspectRatio)
+        let reference = referenceRect
+        guard reference.width > 0, fitted.width > 0 else { return Path() }
+        let merged = MergedSilhouetteCache.shared.path(for: cacheKey) { Self.merge(rings: rings, aspectRatio: aspectRatio, in: reference, seamWidth: seamWidth) }
+        let scale = fitted.width / reference.width
+        let transform = CGAffineTransform(translationX: fitted.minX, y: fitted.minY).scaledBy(x: scale, y: scale)
+        return Path(merged).applying(transform)
+    }
+
+    /// まとめた形がもう用意できているか。できていなければ、描くと計算が走る。
+    var isPrepared: Bool { MergedSilhouetteCache.shared.contains(cacheKey) }
+
+    /// まとめた形をメインスレッドの外で用意する。
+    func prepare() async {
+        let rings = rings
+        let reference = referenceRect
+        let seamWidth = seamWidth
+        let aspectRatio = aspectRatio
+        let key = cacheKey
+        await Task.detached(priority: .userInitiated) {
+            _ = MergedSilhouetteCache.shared.path(for: key) { Self.merge(rings: rings, aspectRatio: aspectRatio, in: reference, seamWidth: seamWidth) }
+        }.value
+    }
+
+    /// 長い辺が`referenceLength`の、縦横比を保った枠(原点は左上)。
+    private var referenceRect: CGRect {
+        guard aspectRatio > 0 else { return .zero }
+        return aspectRatio >= 1
+            ? CGRect(x: 0, y: 0, width: Self.referenceLength, height: Self.referenceLength / aspectRatio)
+            : CGRect(x: 0, y: 0, width: Self.referenceLength * aspectRatio, height: Self.referenceLength)
+    }
+
+    private var cacheKey: MergedSilhouetteCache.Key {
+        MergedSilhouetteCache.Key(rings: rings, aspectRatio: aspectRatio, seamWidth: seamWidth)
+    }
+
+    private static func merge(rings: [[CGPoint]], aspectRatio: CGFloat, in rect: CGRect, seamWidth: CGFloat) -> CGPath {
         let areas = SilhouetteShape(rings: rings, aspectRatio: aspectRatio).path(in: rect).cgPath
         let seams = areas.copy(strokingWithWidth: seamWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)
-        return Path(areas.union(seams))
+        return areas.union(seams)
+    }
+}
+
+/// まとめた形(`MergedSilhouetteShape`)の置き場所。輪・縦横比・なぞる太さが同じなら、どの大きさで描いても同じものを使う。
+///
+/// シェア画面では同じ地図を何度も描く(指で動かす1コマごと・選択肢を変えるたび・書き出し・2つ目以降の写真のページ)。
+/// 最近使ったものを`capacity`個まで残す。プレビューの裏の計算(`prepare()`)と描画の両方から使うので、鍵を掛けて読み書きする。
+nonisolated final class MergedSilhouetteCache: Sendable {
+    static let shared = MergedSilhouetteCache()
+
+    struct Key: Hashable, Sendable {
+        let rings: [[CGPoint]]
+        let aspectRatio: CGFloat
+        let seamWidth: CGFloat
+
+        /// 輪の数と、各輪の点の数・始点だけで散らす(全部の点を混ぜると、大きな県では描くたびに数万点を読むため)。
+        /// 同じ鍵かどうかは`==`で全部の点を比べて確かめる(同じ地図から作った輪は中身を共有しているので、比べるのは速い)。
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(rings.count)
+            hasher.combine(aspectRatio)
+            hasher.combine(seamWidth)
+            for ring in rings {
+                hasher.combine(ring.count)
+                if let first = ring.first {
+                    hasher.combine(first.x)
+                    hasher.combine(first.y)
+                }
+            }
+        }
+    }
+
+    private struct Entry {
+        let path: CGPath
+        var lastUse: UInt64
+    }
+
+    private struct Storage {
+        var entries: [Key: Entry] = [:]
+        var clock: UInt64 = 0
+    }
+
+    /// 県の地図の外形と塗り(数個)と、2つ目以降の写真・ほかのレイアウトの分が入れば足りる。
+    private let capacity = 16
+    private let storage = Mutex(Storage())
+
+    func contains(_ key: Key) -> Bool {
+        storage.withLock { $0.entries[key] != nil }
+    }
+
+    /// `key`の形。無ければ`make`で作って置く。`make`は鍵の外で呼ぶ(重い計算の間、ほかのスレッドを待たせないため)。
+    func path(for key: Key, make: () -> CGPath) -> CGPath {
+        if let cached = storage.withLock({ storage -> CGPath? in
+            storage.clock += 1
+            guard var entry = storage.entries[key] else { return nil }
+            entry.lastUse = storage.clock
+            storage.entries[key] = entry
+            return entry.path
+        }) {
+            return cached
+        }
+        let path = make()
+        storage.withLock { storage in
+            storage.clock += 1
+            storage.entries[key] = Entry(path: path, lastUse: storage.clock)
+            if storage.entries.count > capacity, let oldest = storage.entries.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
+                storage.entries.removeValue(forKey: oldest)
+            }
+        }
+        return path
+    }
+}
+
+extension EnvironmentValues {
+    /// 書き出す画像のように、1回で描き切る必要があるか(`ShareCardRenderer`がtrueにする)。
+    /// trueなら重い形(`MergedOutlineLineArt`)もその場で計算して描く。falseなら裏で用意してから出す。
+    @Entry var rendersSilhouetteSynchronously = false
+}
+
+/// 外形だけの線画(`SilhouetteMapView.Style.outerLineArt`)。まとめた形(`MergedSilhouetteShape`)を描く。
+///
+/// まとめた形がまだ無いときは、画面のプレビューでは裏で作り(`prepare()`)、できたら薄く浮かび上がらせる。
+/// その間は何も描かない(区画の境が見える形を一瞬出すと、ちらついて見えるため)。書き出す画像(`rendersSilhouetteSynchronously`)は待てないので、その場で作る。
+struct MergedOutlineLineArt: View {
+    let outline: MergedSilhouetteShape
+    let filled: MergedSilhouetteShape
+    let line: Color
+    let lineWidth: CGFloat
+
+    @Environment(\.rendersSilhouetteSynchronously) private var rendersSynchronously
+    /// 裏で用意し終えた形の組。`outline`・`filled`が変わったら、もう一度確かめる。
+    @State private var preparedKey: PreparationKey?
+
+    private struct PreparationKey: Hashable {
+        let outline: MergedSilhouetteCache.Key
+        let filled: MergedSilhouetteCache.Key
+    }
+
+    private var key: PreparationKey {
+        PreparationKey(
+            outline: MergedSilhouetteCache.Key(rings: outline.rings, aspectRatio: outline.aspectRatio, seamWidth: outline.seamWidth),
+            filled: MergedSilhouetteCache.Key(rings: filled.rings, aspectRatio: filled.aspectRatio, seamWidth: filled.seamWidth)
+        )
+    }
+
+    var body: some View {
+        let isReady = rendersSynchronously || preparedKey == key || (outline.isPrepared && filled.isPrepared)
+        ZStack {
+            if isReady {
+                ZStack {
+                    filled.fill(Color.teal)
+                    outline.stroke(line, style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(line == .white ? 0.3 : 0), radius: 1, y: 0.5)
+                .transition(.opacity)
+            }
+        }
+        .task(id: rendersSynchronously ? nil : key) {
+            guard !rendersSynchronously else { return }
+            let key = key
+            guard preparedKey != key else { return }
+            await outline.prepare()
+            await filled.prepare()
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.15)) { preparedKey = key }
+        }
     }
 }
 
@@ -197,7 +370,7 @@ struct MergedSilhouetteShape: Shape {
 ///
 /// 頂点をそのまま直線で結ばず、隣り合う頂点の中点どうしを頂点を制御点とする曲線でつなぐ。
 /// 間引いてできた尖った角が丸くなり、粗い形でも柔らかく見える。
-struct SilhouetteShape: Shape {
+nonisolated struct SilhouetteShape: Shape {
     let rings: [[CGPoint]]
     let aspectRatio: CGFloat
 

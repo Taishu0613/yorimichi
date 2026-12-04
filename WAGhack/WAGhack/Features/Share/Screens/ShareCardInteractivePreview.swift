@@ -20,6 +20,9 @@ import SwiftUI
 /// ピンチはまとまり全体の大きさ(`ShareCardPosition.contentScale`)を変える。
 /// 左上の小さなボタンで再生・一時停止を切り替える(1.8.0 (19))。
 ///
+/// 指を動かしている間の位置はこの画面だけで持ち(`livePosition`)、離したときに`position`へ入れる(1.8.1 (3))。
+/// 1コマごとに`position`を書き換えると、シェア画面全体(選択肢・ほかのページ)が1コマごとに組み直され、iPhone 13などで重かったため。
+///
 /// 写真・動画を2つ以上敷いたとき(1.8.0 (25))は、めくるプレビュー(`ShareCardPagedPreview`)の1ページとして使う。
 /// そのときは形にも文字にも触れていない所のドラッグでは何も動かさず、横にはじいたらめくる(`onPageSwipe`)。
 struct ShareCardInteractivePreview: View {
@@ -51,11 +54,22 @@ struct ShareCardInteractivePreview: View {
     var showsHint = true
 
     /// 箱とポリゴンの枠(カードのpt、ずらした後)。触った方を決めるのと、離したときの吸い付きに使う。
-    @State private var textFrame: CGRect?
-    @State private var polygonFrame: CGRect?
+    /// 描くものには使わないので、変わっても描き直さないよう観測しない入れ物に置く(動かす1コマごとに変わるため)。
+    @State private var frames = MeasuredFrames()
+    /// 指を動かしている間の位置。離したら`position`に入れてnilに戻す。
+    @State private var livePosition: ShareCardPosition?
     @State private var dragStart: DragStart?
     @State private var magnifyStart: CGFloat?
     @State private var guides = ShareCardGuides()
+
+    @MainActor
+    private final class MeasuredFrames {
+        var text: CGRect?
+        var polygon: CGRect?
+    }
+
+    /// 今描く位置。指を動かしている間はこの画面で持つ位置。
+    private var displayedPosition: ShareCardPosition { livePosition ?? position }
 
     /// これより短い指の動きはタップとみなす(画面のpt)。
     private static let tapSlop: CGFloat = 6
@@ -102,7 +116,7 @@ struct ShareCardInteractivePreview: View {
 
     private func livePreview(_ model: ShareCardModel) -> some View {
         var live = model
-        live.position = position
+        live.position = displayedPosition
         let cardSize = model.size.pointSize
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let video = model.isVideoSticker ? video : nil
@@ -132,10 +146,10 @@ struct ShareCardInteractivePreview: View {
                     .environment(\.colorScheme, .light)
                     .dynamicTypeSize(.large)
                     .onPreferenceChange(ShareCardTextFrameKey.self) { frame in
-                        Task { @MainActor in textFrame = frame }
+                        Task { @MainActor in frames.text = frame }
                     }
                     .onPreferenceChange(ShareCardPolygonFrameKey.self) { frame in
-                        Task { @MainActor in polygonFrame = frame }
+                        Task { @MainActor in frames.polygon = frame }
                     }
                     .overlay { guideLines(cardSize: cardSize) }
                     .scaleEffect(scale, anchor: .topLeading)
@@ -235,7 +249,7 @@ struct ShareCardInteractivePreview: View {
             .onChanged { value in
                 var start = dragStart ?? makeDragStart(at: CGPoint(x: value.startLocation.x / scale, y: value.startLocation.y / scale))
                 // 何にも触れていなければ、めくる指(ページのスクロール)を止めない。
-                if start.target != .none {
+                if start.target != .none, !isInteracting {
                     isInteracting = true
                 }
                 if !start.hasMoved, hypot(value.translation.width, value.translation.height) < Self.tapSlop {
@@ -259,7 +273,10 @@ struct ShareCardInteractivePreview: View {
                 guard let start = dragStart, start.hasMoved else {
                     // タップ: タップした所に一番近い位置へまとまりを寄せる。
                     let point = CGPoint(x: value.location.x / scale / cardSize.width, y: value.location.y / scale / cardSize.height)
-                    withAnimation(.snappy) { position = position.placed(at: .nearest(toUnitPoint: point)) }
+                    withAnimation(.snappy) {
+                        livePosition = displayedPosition.placed(at: .nearest(toUnitPoint: point))
+                        commitIfFinished(stillMagnifying: magnifyStart != nil)
+                    }
                     return
                 }
                 guard start.target != .none else {
@@ -270,51 +287,63 @@ struct ShareCardInteractivePreview: View {
                     }
                     return
                 }
+                let current = displayedPosition
                 let moved = CGSize(
-                    width: (currentOffset(of: start.target).width - start.offset.width) * position.contentScale,
-                    height: (currentOffset(of: start.target).height - start.offset.height) * position.contentScale
+                    width: (currentOffset(of: start.target).width - start.offset.width) * current.contentScale,
+                    height: (currentOffset(of: start.target).height - start.offset.height) * current.contentScale
                 )
                 let frame = start.frame.offsetBy(dx: moved.width, dy: moved.height)
                 let snap = ShareCardPosition.snapDelta(for: frame, in: ShareCardInsets.photoContentArea(size), cardSize: cardSize)
                 withAnimation(.snappy) {
                     setOffset(for: start, visualDelta: CGSize(width: moved.width + snap.width, height: moved.height + snap.height))
+                    commitIfFinished(stillMagnifying: magnifyStart != nil)
                 }
             }
     }
 
     /// 指を置いた所で、動かすものを決める。箱を先に見る(重ねる並びでは箱がポリゴンの上にあるため)。
     private func makeDragStart(at point: CGPoint) -> DragStart {
-        if let textFrame, textFrame.contains(point) {
-            return DragStart(target: .text, offset: position.offset, frame: textFrame)
+        let current = displayedPosition
+        if let textFrame = frames.text, textFrame.contains(point) {
+            return DragStart(target: .text, offset: current.offset, frame: textFrame)
         }
-        if let polygonFrame, polygonFrame.contains(point) {
-            return DragStart(target: .polygon, offset: position.polygonOffset, frame: polygonFrame)
+        if let polygonFrame = frames.polygon, polygonFrame.contains(point) {
+            return DragStart(target: .polygon, offset: current.polygonOffset, frame: polygonFrame)
         }
         if allowsPageSwipe {
             return DragStart(target: .none, offset: .zero, frame: .zero)
         }
-        return DragStart(target: .text, offset: position.offset, frame: textFrame ?? .zero)
+        return DragStart(target: .text, offset: current.offset, frame: frames.text ?? .zero)
     }
 
     private func currentOffset(of target: DragTarget) -> CGSize {
         switch target {
-        case .text, .none: position.offset
-        case .polygon: position.polygonOffset
+        case .text, .none: displayedPosition.offset
+        case .polygon: displayedPosition.polygonOffset
         }
     }
 
-    /// 指を置いたときのずれに、画面での動き(カードのpt)を足す。
+    /// 指を置いたときのずれに、画面での動き(カードのpt)を足す。指を離すまでは`livePosition`だけを変える。
     private func setOffset(for start: DragStart, visualDelta: CGSize) {
-        let contentScale = max(position.contentScale, 0.01)
+        var current = displayedPosition
+        let contentScale = max(current.contentScale, 0.01)
         let offset = CGSize(
             width: start.offset.width + visualDelta.width / contentScale,
             height: start.offset.height + visualDelta.height / contentScale
         )
         switch start.target {
-        case .text: position.offset = offset
-        case .polygon: position.polygonOffset = offset
-        case .none: break
+        case .text: current.offset = offset
+        case .polygon: current.polygonOffset = offset
+        case .none: return
         }
+        livePosition = current
+    }
+
+    /// 指をすべて離したら、動かした位置をシェア画面(`position`)に入れる。ドラッグとピンチの片方がまだ続いていれば待つ。
+    private func commitIfFinished(stillMagnifying: Bool, stillDragging: Bool = false) {
+        guard !stillMagnifying, !stillDragging, let livePosition else { return }
+        position = livePosition
+        self.livePosition = nil
     }
 
     /// ピンチ。動画のステッカーはまとまり全体の大きさ、写真のカードはポリゴン「大きく」のときのポリゴンの大きさ。
@@ -324,15 +353,19 @@ struct ShareCardInteractivePreview: View {
         return MagnifyGesture()
             .onChanged { value in
                 guard isEnabled else { return }
-                isInteracting = true
-                let start = magnifyStart ?? (isSticker ? position.contentScale : position.polygonScale)
+                if !isInteracting {
+                    isInteracting = true
+                }
+                let current = displayedPosition
+                let start = magnifyStart ?? (isSticker ? current.contentScale : current.polygonScale)
                 magnifyStart = start
-                position = isSticker
-                    ? position.contentScaled(by: value.magnification, from: start)
-                    : position.scaled(by: value.magnification, from: start)
+                livePosition = isSticker
+                    ? current.contentScaled(by: value.magnification, from: start)
+                    : current.scaled(by: value.magnification, from: start)
             }
             .onEnded { _ in
                 magnifyStart = nil
+                commitIfFinished(stillMagnifying: false, stillDragging: dragStart != nil)
                 isInteracting = dragStart != nil
             }
     }
