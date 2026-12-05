@@ -29,8 +29,12 @@ nonisolated struct BoundaryLineWidths: Equatable, Sendable {
     let municipalityLine: CGFloat
     /// 現在地の市区町村の縁取り。県境の上に重なっても隠れないよう、常に県境より太くする。
     let currentOutline: CGFloat
-    /// 訪れた政令指定都市の外周。区の線より太く、県境より細くして、県境と取り違えないようにする。
+    /// 訪れた政令指定都市・東京23区の外周(1.8.0 (27)で縮尺により主役を替える)。
+    /// 引いた縮尺(`framesAreSubdued`がfalse)では区の線よりはっきり太く、県境よりわずかに細くして「市のまとまり」を主役にする。
+    /// 区が見分けられるほど寄った縮尺では区の線と同じ太さに落とし、色も薄くして(`DesignatedCityStyle`)区を主役にする。
     let designatedCityOutline: CGFloat
+    /// 区が主役の縮尺か。政令指定都市・23区の外周を控えめに描く(`designatedCityOutline`)。
+    let framesAreSubdued: Bool
 
     /// これより引いた縮尺(全国〜地方)では、最も細い太さにする。
     /// 全国表示では小さな県や市区町村が線で潰れないよう、県境も1pt未満にしている。
@@ -50,7 +54,11 @@ nonisolated struct BoundaryLineWidths: Equatable, Sendable {
     static let prefectureBorderRange: ClosedRange<CGFloat> = 0.8...3.2
     static let municipalityLineRange: ClosedRange<CGFloat> = 0.35...2.2
     static let currentOutlineRange: ClosedRange<CGFloat> = 1.8...3.8
-    static let designatedCityOutlineRange: ClosedRange<CGFloat> = 0.6...2.4
+    /// 政令指定都市・23区の外周を控えめにする段(この段以上)。横幅390ptの画面で約80km未満。
+    /// 横浜市(約30km)が画面の半分ほどになり、区(数km)が数十ptで見分けられる縮尺。
+    static let subduedFrameStep = 6
+    /// 引いた縮尺での政令指定都市・23区の外周の太さ(県境に対する倍率)。県境と取り違えないよう、わずかに細くする。
+    static let clearFrameRatio: CGFloat = 0.9
 
     /// 演出(`MapAreaEffectTimeline`)の線の太さを書いたときの基準。以前の固定値。
     private static let designedMunicipalityLine: CGFloat = 0.7
@@ -84,7 +92,8 @@ nonisolated struct BoundaryLineWidths: Equatable, Sendable {
         prefectureBorder = Self.interpolate(Self.prefectureBorderRange, closeness)
         municipalityLine = Self.interpolate(Self.municipalityLineRange, closeness)
         currentOutline = Self.interpolate(Self.currentOutlineRange, closeness)
-        designatedCityOutline = Self.interpolate(Self.designatedCityOutlineRange, closeness)
+        framesAreSubdued = step >= Self.subduedFrameStep
+        designatedCityOutline = framesAreSubdued ? municipalityLine : prefectureBorder * Self.clearFrameRatio
     }
 
     /// 演出の市区町村の線を、今の縮尺に合わせて太らせる倍率。

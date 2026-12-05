@@ -11,6 +11,16 @@ enum BadgeCatalog {
     static let tokyoSpecialWards = BadgeArea(
         name: "東京23区", codes: tokyoSpecialWardCodes, latitude: 35.685, longitude: 139.735, spanMeters: 36_000
     )
+    /// JR山手線の駅がある区(1.8.1 (2))。30駅の所在地(住所)の区で決める。線路が通るだけで駅の無い区
+    /// (中央区・文京区・目黒区など)は含めない。目黒駅は品川区、品川駅は港区、駒込駅は豊島区、新宿駅は新宿区の住所。
+    /// 千代田区(東京・有楽町・神田・秋葉原)・港区(新橋・浜松町・田町・高輪ゲートウェイ・品川)・
+    /// 品川区(大崎・五反田・目黒)・渋谷区(恵比寿・渋谷・原宿・代々木)・新宿区(新宿・新大久保・高田馬場)・
+    /// 豊島区(目白・池袋・大塚・巣鴨・駒込)・北区(田端)・荒川区(西日暮里・日暮里)・台東区(鶯谷・上野・御徒町)。
+    static let yamanoteWardCodes = ["13101", "13103", "13104", "13106", "13109", "13113", "13116", "13117", "13118"]
+    /// 山手線の駅がある9区。北区の北端(赤羽)から品川区の南端までが収まる範囲。
+    static let yamanoteWards = BadgeArea(
+        name: "山手線の区", codes: yamanoteWardCodes, latitude: 35.690, longitude: 139.740, spanMeters: 24_000
+    )
     /// 東京の三大副都心。池袋・新宿・渋谷は市区町村ではないので、暫定でそれぞれ豊島区・新宿区・渋谷区のどこかを記録すれば訪れたことにする。
     /// 駅の周りだけで判定するには、記録した場所の座標と範囲を持つ必要がある(未決定)。
     static let subcenterSpots = [
@@ -110,6 +120,29 @@ enum BadgeCatalog {
             hint: "区の境目は道1本のことも。となりの区まで歩いてみると、思ったより近く感じます。"
         ),
         BadgeDefinition(
+            id: .yamanoteWards,
+            name: "山手線の区、制覇",
+            summary: "山手線の駅がある9つの区を巡ろう",
+            category: .geography,
+            criterion: .visitedTargets(codes: yamanoteWardCodes),
+            // ブロンズは1区、シルバーは半分(9区の半分を切り上げて5区)、ゴールドはすべて(ユーザーの指示)。
+            tiers: [1, (yamanoteWardCodes.count + 1) / 2, yamanoteWardCodes.count],
+            unit: "区",
+            artwork: BadgeArtwork(
+                symbolName: "tram.fill", secondarySymbolName: "arrow.triangle.2.circlepath",
+                primary: Color(red: 0.42, green: 0.66, blue: 0.16), accent: Color(red: 0.98, green: 0.94, blue: 0.82)
+            ),
+            conditionText: {
+                switch $0 {
+                case 1: "山手線の駅がある区を、どこか1つ訪れる"
+                case yamanoteWardCodes.count: "山手線の駅がある\($0)つの区を、すべて訪れる"
+                default: "山手線の駅がある区のうち、\($0)区を訪れる"
+                }
+            },
+            mapArea: yamanoteWards,
+            hint: "駅がある区は、千代田・港・品川・渋谷・新宿・豊島・北・荒川・台東の9つ。目黒駅は目黒区ではなく品川区に、品川駅は港区にあります。"
+        ),
+        BadgeDefinition(
             id: .twinTowns,
             name: "ふたごのまち",
             summary: "離れた土地の同じ名前を探そう",
@@ -168,6 +201,40 @@ enum BadgeCatalog {
             artwork: BadgeArtwork(symbolName: "point.3.filled.connected.trianglepath.dotted", secondarySymbolName: "building.columns.fill", primary: Color(red: 0.50, green: 0.30, blue: 0.70), accent: BadgeRank.gold.ringColor),
             conditionText: { _ in "東京23区・京都市・大阪市の区を、それぞれ1つ以上訪れる" },
             hint: "東京・京都・大阪は新幹線でつながっています。旅の途中で区をひとつ記録するだけで達成できます。"
+        ),
+        BadgeDefinition(
+            id: .tripSharer,
+            name: "旅のおすそわけ",
+            summary: "旅のカードをみんなに届けよう",
+            category: .funFeatures,
+            criterion: .completedShareCount,
+            tiers: [1, 5, 20],
+            unit: "回",
+            artwork: BadgeArtwork(symbolName: "photo.on.rectangle.angled", secondarySymbolName: "heart.fill", primary: Color(red: 0.93, green: 0.42, blue: 0.52), accent: Pop.yellow),
+            conditionText: { "旅のカードを\($0)回シェアする" },
+            hint: "図鑑の右上のカードのボタンや、旅の記録の「地図をシェア」から画像を作れます。共有を終えたとき(画像を保存したときも)に1回と数えます。"
+        ),
+        BadgeDefinition(
+            id: .hiddenGesture,
+            name: "かくし技、みっけ！",
+            summary: "地図にひそむ、ひみつの操作を見つけよう",
+            category: .funFeatures,
+            criterion: .hiddenGestureLevel,
+            // 1: 浮かせた 2: 県から市区町村へ降りた 3: 県から政令指定都市(東京23区)を通って区へ降りた(`HiddenGestureProgress`)。
+            tiers: [1, 2, 3],
+            unit: "段",
+            artwork: BadgeArtwork(
+                symbolName: "hand.point.up.left.fill", secondarySymbolName: "sparkles",
+                primary: Color(red: 0.12, green: 0.52, blue: 0.44), accent: Pop.yellow
+            ),
+            conditionText: {
+                switch $0 {
+                case 1: "地図で街を長押しして、ふわっと浮かせる"
+                case 2: "引いた地図で県を長押しで浮かせ、そのまま押し続けて市区町村まで降りる"
+                default: "県から押し続けて、政令指定都市(東京23区も)を通り、区まで降りる"
+                }
+            },
+            hint: "地図を引いて県ごと浮かせ、指を離さずに待つと、一段ずつ市区町村へ降りていきます。政令指定都市や東京23区の中なら、市をはさんで区まで。浮かせたまま上へ払えば、その街のページも開けます。"
         ),
     ]
 

@@ -99,8 +99,24 @@ struct MapScreen: View {
     @State private var designatedCityMapState = DesignatedCityMapState.empty
     /// バッジの進み具合と獲得記録。summaryと同じ時だけ評価し直す。シート内の画面へはenvironmentで渡す。
     @State private var badgeStore = BadgeStore()
+    /// シェアし終えた回数。シェア画面が`ShareCompletionCounter`で増やし、ここではバッジの評価にだけ使う。
+    @AppStorage(ShareCompletionCounter.storageKey) private var completedShareCount = 0
+    /// 長押しの操作をどこまで見つけたか(`HiddenGestureProgress`、0〜3)。長押しを終えるたびに上げ、バッジの評価にだけ使う。
+    @AppStorage(HiddenGestureProgress.storageKey) private var hiddenGestureLevel = 0
+    /// 1.8.1 (1)で長押しから詳細を開いた回数。もう増やさず、ブロンズの引き継ぎにだけ読む。
+    @AppStorage(HiddenGestureProgress.legacyDetailOpenCountKey) private var legacyLongPressDetailOpenCount = 0
+    /// 今の長押しで浮かせた段(浮かせた順)。指を離したら`hiddenGestureLevel`に反映する。
+    @State private var currentPressLiftedKinds: [LiftedArea.Kind] = []
     /// 地図の上に出しているバッジ獲得の知らせ。nilなら出していない。
     @State private var badgeAnnouncement: BadgeAnnouncement?
+    /// 知らせの「シェアする」から開いたバッジのシェア画面。知らせは数秒で消えるので、シェア画面はここで持つ。
+    @State private var sharingBadge: BadgeShareRequest?
+    /// 都道府県・政令指定都市の節目(25/50/75/100%・全区制覇)の知らせ。summaryと同じ時だけ評価し直す。
+    @State private var shareMilestoneStore = ShareMilestoneStore()
+    /// 地図の上に出している節目の知らせ。nilなら出していない。
+    @State private var shareMilestone: ShareMilestone?
+    /// 節目の知らせの「シェアする」から開いたシェア画面の範囲。nilなら開いていない。
+    @State private var shareMilestoneScope: ShareScope?
 
     /// フッターと画面下端(セーフエリア)の間の余白。
     /// フッターは「旅の記録」の1行(MapRecordsSummaryRow)の高さで、現在地の取得中・取得失敗の行
@@ -199,6 +215,11 @@ struct MapScreen: View {
     private var prefectureConquestLevels: [String: PrefectureConquestLevel]? {
         guard progressPage == .prefectures else { return nil }
         return Dictionary(uniqueKeysWithValues: summary.prefectures.map { ($0.code, PrefectureConquestLevel($0)) })
+    }
+
+    /// 全ての市区町村を訪れた都道府県。市区町村のパズル表示で県境を金色にする(1.8.0 (27))。
+    private var completedPrefectureCodes: Set<String> {
+        Set(summary.prefectures.filter { PrefectureConquestLevel($0) == .complete }.map(\.code))
     }
 
     /// ストアに読み込ませる境界。都道府県ページでは市区町村を描かないので、重い市区町村ファイルを読まない。
@@ -300,11 +321,17 @@ struct MapScreen: View {
     /// バッジ獲得の知らせを出してよいか。記録の流れ(保存中・地図の演出・儀式や誘いのシート)と旅の記録・設定を
     /// 見ている間は待ち、地図だけが見えている落ち着いた時に出す。シートの下に重ねても見えないためでもある。
     private var canPresentBadgeAnnouncement: Bool {
-        isActive && hasRecordedJapan && badgeAnnouncement == nil
+        isActive && hasRecordedJapan && badgeAnnouncement == nil && sharingBadge == nil
+            && shareMilestone == nil && shareMilestoneScope == nil
             && !isSheetExpanded && !isSettingsPresented
             && !isMunicipalityInvitationPresented && !isMunicipalityCelebrationPresented
             && !isPrefectureIntroPresented && !isJapanIntroPresented
             && areaEffect.phase != .placing && !viewModel.isBusy
+    }
+
+    /// 節目の知らせを出してよいか。バッジの知らせと同じ落ち着いた時で、バッジの知らせが待っていればそちらを先に出す。
+    private var canPresentShareMilestone: Bool {
+        canPresentBadgeAnnouncement && badgeStore.pendingAnnouncement == nil
     }
 
     var body: some View {
@@ -354,7 +381,8 @@ struct MapScreen: View {
                         announcement: badgeAnnouncement,
                         statuses: badgeStore.statuses,
                         showBadges: showBadgesFromAnnouncement,
-                        dismiss: dismissBadgeAnnouncement
+                        dismiss: dismissBadgeAnnouncement,
+                        share: shareBadgeFromAnnouncement
                     )
                     .padding(.horizontal, 16)
                     .padding(.bottom, footerHeight + Self.footerBottomPadding + 12)
@@ -366,6 +394,19 @@ struct MapScreen: View {
             )) {
                 await presentBadgeAnnouncementWhenCalm()
             }
+            .sheet(item: $sharingBadge) { request in
+                if let status = badgeStore.status(for: request.id) {
+                    BadgeShareSheet(status: status)
+                }
+            }
+            .modifier(ShareMilestonePresentation(
+                store: shareMilestoneStore,
+                canPresent: canPresentShareMilestone,
+                bottomPadding: footerHeight + Self.footerBottomPadding + 12,
+                silhouetteStore: silhouetteStore,
+                milestone: $shareMilestone,
+                shareScope: $shareMilestoneScope
+            ))
             .sheet(isPresented: $isSheetExpanded) {
                 sheetContent()
             }
@@ -383,6 +424,10 @@ struct MapScreen: View {
             .onChange(of: selectedPlaceID) { _, _ in handleSelectionChange() }
             .onChange(of: isSheetExpanded) { _, isExpanded in handleExpansionChange(isExpanded) }
             .onChange(of: summaryInputCounts, initial: true) { _, _ in refreshSummary() }
+            // シェア画面(シートの上)でシェアし終えると増える。旅のおすそわけの知らせは、シートを閉じて落ち着いてから出る。
+            .onChange(of: completedShareCount) { _, _ in refreshBadges() }
+            // 長押しを終えると上がる。かくし技、みっけ！の知らせは、地図が落ち着いてから(詳細を開いたならシートを閉じてから)出る。
+            .onChange(of: hiddenGestureLevel) { _, _ in refreshBadges() }
             .onChange(of: viewModel.currentVisit?.municipality.prefectureCode) { _, _ in
                 handlePrefectureVisitChange()
             }
@@ -459,8 +504,22 @@ struct MapScreen: View {
                 actionTask?.cancel()
                 pressedAreaNameHideTask?.cancel()
                 areaNarrowingTask?.cancel()
-                areaLift.drop()
+                areaLift.drop(returnsToPlace: false)
                 areaEffect.settleImmediately()
+            }
+            // 地図の高さは、この画面のいちばん外側で測る(1.8.0 (21))。
+            // (20)までは地図そのもの(下の余白`safeAreaPadding`の内側)で測っていた。内側の枠は余白の分だけ縮むうえ、
+            // 詳細表示中は余白(`mapBottomInset`)がこの高さの半分なので、「高さが縮む→余白が減る→高さが伸びる→…」と
+            // 互いに書き換え合い、そのたびに地図(区域のポリゴン)ごと描き直していた。キーボードの出入りで高さが変わると、
+            // 小数の端数で2つの値を行き来したまま止まらず、シェア画面のスポットのカスタム入力で固まって落ちた(実機のログで確認)。
+            // いちばん外側の枠は親(画面)が決めるので、中の余白に左右されない。`MapFullFrameRect`の「地図のビュー全体の高さ」もこれ。
+            // 念のため1pt単位に丸め、小数の端数だけの変化では描き直さない。
+            // なお、ここに`.ignoresSafeArea(.keyboard)`を付けると、シートの裏のこの画面の高さがキーボードの出入りで
+            // 何度も少しずつ変わり(シミュレータで4回)、かえって描き直しが増えた。付けなければ出入りごとに1〜2回で決まる。
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height.rounded()
+            } action: { height in
+                mapHeight = height
             }
     }
 
@@ -477,12 +536,16 @@ struct MapScreen: View {
                 // ピースは地面に敷くものなので、ピンや現在地より先(下)に置く。
                 MunicipalityPuzzleLayer(
                     municipalityPieces: puzzleStore.municipalityPieces,
+                    municipalityPieceStrokes: puzzleStore.municipalityPieceStrokes,
                     municipalityMeshLines: puzzleStore.municipalityMeshLines,
+                    showsMunicipalityMesh: puzzleStore.showsUnvisitedMunicipalities,
                     prefectureBorders: puzzleStore.prefectureBorders,
                     prefectureAreas: puzzleStore.prefectureAreas,
                     visitedCodes: visitedMunicipalityCodes,
                     designatedCityOutlines: puzzleStore.designatedCityOutlines,
                     designatedCities: designatedCityMapState,
+                    frameLines: puzzleStore.frameLines,
+                    completedPrefectureCodes: completedPrefectureCodes,
                     currentCode: viewModel.currentVisit?.municipality.code,
                     prefectureConquestLevels: prefectureConquestLevels,
                     emphasis: areaEffect.emphasis,
@@ -566,11 +629,6 @@ struct MapScreen: View {
                 puzzleStore.setDisplayMode(mode)
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { height in
-                mapHeight = height
-            }
-            .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
                 mapWidth = width
@@ -638,7 +696,8 @@ struct MapScreen: View {
 
     /// 地図の長押しの各段階を受け取る。
     /// - 長押しが成立したら、その場所の区域(市区町村ページなら市区町村、全国ページなら都道府県)を名前と一緒に浮かせる。
-    ///   政令指定都市の区は、市が画面に収まるくらい引いていれば市まるごとを浮かせ、押し続ければ指の下の区に切り替える。
+    ///   市区町村ページでは見ている縮尺の単位から始め(`AreaPressLevels`)、押し続ければ一段ずつ指の下の区域へ降りる
+    ///   (都道府県 → 政令指定都市・東京23区 → 区・市区町村、1.8.0 (31))。
     ///   区域の外(海など)を長押ししたら、出ている吹き出しを消すだけにする。
     /// - 浮かせたまま上へスワイプして指を離したら、その区域の詳細を開く。ピンを出していなくても区域から詳細へ行けるようにするため。
     /// - 上へ払わずに離したら、これまでどおり名前の吹き出しを少しの間だけ残す。
@@ -648,21 +707,35 @@ struct MapScreen: View {
             liftArea(at: position, proxy: proxy)
         case .moved(let translation):
             areaLift.move(by: translation)
-            // 動かし始めたら上へ払う操作とみなし、区への切り替えはやめる(払っている最中に形が変わらないように)。
+            // 動かし始めたら上へ払う操作とみなし、下の段への切り替えはやめる(払っている最中に形が変わらないように)。
             if !DesignatedCityPressPolicy.isHoldingStill(translation) {
                 areaNarrowingTask?.cancel()
             }
         case .ended(let translation):
             areaNarrowingTask?.cancel()
-            guard let liftedArea = dropLiftedArea() else { return }
-            if MapAreaLiftSwipe.opensDetail(after: translation) {
+            recordHiddenGesture()
+            // 詳細を開くときは地図をその区域へ寄せるので、形は戻さずにその場で消す。
+            let opensDetail = MapAreaLiftSwipe.opensDetail(after: translation)
+            guard let liftedArea = dropLiftedArea(returnsToPlace: !opensDetail) else { return }
+            if opensDetail {
                 openDetail(of: liftedArea)
             } else {
                 showPressedAreaName(liftedArea.area)
             }
         case .cancelled:
             areaNarrowingTask?.cancel()
-            dropLiftedArea()
+            recordHiddenGesture()
+            dropLiftedArea(returnsToPlace: true)
+        }
+    }
+
+    /// 今の長押しでどこまで降りたかを、かくし技、みっけ！の段に反映する。押している最中に知らせが出て
+    /// 邪魔をしないよう、指を離したときにまとめて反映する。段は下げない。
+    private func recordHiddenGesture() {
+        let level = HiddenGestureProgress.level(reaching: currentPressLiftedKinds)
+        currentPressLiftedKinds = []
+        if level > hiddenGestureLevel {
+            hiddenGestureLevel = level
         }
     }
 
@@ -670,20 +743,42 @@ struct MapScreen: View {
         pressedAreaNameHideTask?.cancel()
         areaNarrowingTask?.cancel()
         pressedAreaName = nil
+        currentPressLiftedKinds = []
         guard let coordinate = proxy.convert(position, from: .local),
               let boundary = puzzleStore.area(at: coordinate) else { return }
         guard progressPage == .municipalities else {
             lift(boundary, as: .prefecture, at: coordinate, position: position, proxy: proxy)
             return
         }
-        if let city = puzzleStore.designatedCity(ofWard: boundary), let visibleMapRect,
-           DesignatedCityPressPolicy.selectsWholeCity(
-               cityRect: DesignatedCityPressPolicy.mapRect(of: city.polygons), visibleRect: visibleMapRect
-           ) {
-            lift(city, as: .designatedCity, at: coordinate, position: position, proxy: proxy)
-            narrowToWardAfterHolding(boundary, at: coordinate, position: position, proxy: proxy)
-        } else {
-            lift(boundary, as: .municipality, at: coordinate, position: position, proxy: proxy)
+        let levels = pressedAreaLevels(of: boundary)
+        guard let first = levels.first else { return }
+        lift(first.boundary, as: first.kind, at: coordinate, position: position, proxy: proxy)
+        stepDownWhileHolding(through: levels, at: coordinate, position: position, proxy: proxy)
+    }
+
+    /// 市区町村ページで長押しした区域`boundary`から、浮かせる段を浮かせる順に並べる(`AreaPressLevels`、1.8.0 (31))。
+    /// 県の形を読み込んでいない(県から始める縮尺の手前で地図が止まった)ときは県を飛ばす。最後は必ず`boundary`そのもの。
+    private func pressedAreaLevels(of boundary: AdministrativeBoundary) -> [(boundary: AdministrativeBoundary, kind: LiftedArea.Kind)] {
+        let city = puzzleStore.designatedCity(ofWard: boundary)
+        let cityFitsOnScreen = city.flatMap { city in
+            visibleMapRect.map { visibleRect in
+                DesignatedCityPressPolicy.selectsWholeCity(
+                    cityRect: DesignatedCityPressPolicy.mapRect(of: city.polygons), visibleRect: visibleRect
+                )
+            }
+        } ?? false
+        let visibleWidthMeters = visibleMapRect.flatMap {
+            BoundaryMapScale(visibleRect: $0, mapWidthPoints: mapWidth)?.visibleWidthMeters
+        }
+        let kinds = AreaPressLevels.levels(
+            visibleWidthMeters: visibleWidthMeters, isInCity: city != nil, cityFitsOnScreen: cityFitsOnScreen
+        )
+        return kinds.compactMap { kind in
+            switch kind {
+            case .prefecture: puzzleStore.prefecture(code: boundary.prefectureCode).map { ($0, kind) }
+            case .designatedCity: city.map { ($0, kind) }
+            case .municipality: (boundary, kind)
+            }
         }
     }
 
@@ -691,34 +786,124 @@ struct MapScreen: View {
         _ boundary: AdministrativeBoundary, as kind: LiftedArea.Kind,
         at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
     ) {
+        areaLift.lift(liftedArea(of: boundary, as: kind, at: coordinate, position: position, proxy: proxy))
+        currentPressLiftedKinds.append(kind)
+    }
+
+    private func liftedArea(
+        of boundary: AdministrativeBoundary, as kind: LiftedArea.Kind,
+        at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
+    ) -> LiftedArea {
         // 浮かせている間は地図を止めるので、形は浮かせた瞬間に一度だけ画面の座標へ写せばよい。
-        let outline = LiftedAreaOutline.path(for: boundary.polygons) { proxy.convert($0, to: .local) }
-        areaLift.lift(LiftedArea(
+        // 東京都は遠い島を除いた本土だけにする(`LiftedAreaIslands`)。
+        let polygons = LiftedAreaIslands.polygonsToLift(of: boundary, as: kind, pressedAt: coordinate)
+        let outline = LiftedAreaOutline.path(for: polygons) { proxy.convert($0, to: .local) }
+        return LiftedArea(
             area: PressedAreaName(code: boundary.code, name: boundary.name, coordinate: coordinate),
             kind: kind,
             isVisited: isAreaVisited(boundary.code),
             outline: outline,
-            pressLocation: position
-        ))
+            tone: liftedAreaTone(code: boundary.code, as: kind),
+            pressLocation: position,
+            visibleArea: unobscuredMapArea(proxy: proxy)
+        )
     }
 
-    /// 政令指定都市まるごとを浮かせたあと、指を動かさずに押し続けたら、指の下の区に切り替える。
-    /// 引いたままでも区を選べるようにするため。切り替わると浮かせる動きと触覚がもう一度起きる。
-    private func narrowToWardAfterHolding(
-        _ ward: AdministrativeBoundary, at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
+    /// 浮かせる区域の、地図での塗り分け(1.8.0 (32))。浮かせた形を地図と同じ色で描くのに使う(`LiftedAreaLook`)。
+    /// 都道府県はどちらのページで浮かせても制覇率の段階の色にする。
+    private func liftedAreaTone(code: String, as kind: LiftedArea.Kind) -> LiftedAreaTone {
+        switch kind {
+        case .prefecture:
+            let prefecture = summary.prefectures.first { $0.code == code }
+            return .prefecture(prefecture.map(PrefectureConquestLevel.init) ?? .unvisited)
+        case .designatedCity:
+            return .city(
+                isTokyoSpecialWards: code == TokyoSpecialWards.key,
+                isCompleted: designatedCity(key: code)?.isComplete ?? false
+            )
+        case .municipality:
+            // 地図で外周の中を薄い青で塗っている(区を1つでも訪れた)政令指定都市の区。
+            let visitedCityWardCodes = Set(
+                summary.designatedCities.filter(\.isVisited).flatMap { $0.wards.map(\.code) }
+            )
+            return LiftedAreaTone.municipality(
+                code: code, visitedCodes: visitedMunicipalityCodes, visitedCityWardCodes: visitedCityWardCodes
+            )
+        }
+    }
+
+    /// ヘッダーやシート・フッターに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
+    /// カメラの表示範囲(`visibleMapRect`、セーフエリアを除いた範囲)の角を画面へ写して求める。
+    /// 区域の形と同じ`MapProxy`で写すので、地図がステータスバーの裏まで広がっていても座標がずれない。
+    private func unobscuredMapArea(proxy: MapProxy) -> CGRect {
+        guard let visibleMapRect,
+              let topLeft = proxy.convert(MKMapPoint(x: visibleMapRect.minX, y: visibleMapRect.minY).coordinate, to: .local),
+              let bottomRight = proxy.convert(MKMapPoint(x: visibleMapRect.maxX, y: visibleMapRect.maxY).coordinate, to: .local)
+        else {
+            // 地図が一度も止まっていない(表示範囲がまだ無い)ときは、地図の高さとヘッダー・下の余白から見積もる。
+            return CGRect(
+                x: 0, y: headerOverlayHeight,
+                width: mapWidth, height: max(0, mapHeight - headerOverlayHeight - mapBottomInset)
+            )
+        }
+        return CGRect(x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
+    }
+
+    /// 浮かせたあと、指を動かさずに押し続けたら、`DesignatedCityPressPolicy.narrowingDelay`ごとに一段ずつ下の段
+    /// (`levels`の次)へ切り替える。引いたままでも区・市区町村を選べるようにするため。切り替わるたびに触覚が起き、
+    /// 上の段の形が下の段へ向かって大きくなりながら中の境が浮かび、下の段だけが残る(`LiftedAreaNarrowing`、1.8.0 (30))。
+    /// 動きを減らす設定では下の段をそのまま浮かせる。
+    private func stepDownWhileHolding(
+        through levels: [(boundary: AdministrativeBoundary, kind: LiftedArea.Kind)],
+        at coordinate: CLLocationCoordinate2D, position: CGPoint, proxy: MapProxy
     ) {
+        guard levels.count > 1 else { return }
         areaNarrowingTask = Task {
-            try? await Task.sleep(for: DesignatedCityPressPolicy.narrowingDelay)
-            guard !Task.isCancelled, areaLift.liftedArea?.kind == .designatedCity,
-                  DesignatedCityPressPolicy.isHoldingStill(areaLift.translation) else { return }
-            lift(ward, as: .municipality, at: coordinate, position: position, proxy: proxy)
+            for (upper, lower) in zip(levels, levels.dropFirst()) {
+                try? await Task.sleep(for: DesignatedCityPressPolicy.narrowingDelay)
+                // 離した・払い始めた・別の場所を押し直したら、そこで止める。
+                guard !Task.isCancelled, areaLift.liftedArea?.area.code == upper.boundary.code,
+                      DesignatedCityPressPolicy.isHoldingStill(areaLift.translation) else { return }
+                var lowerArea = liftedArea(of: lower.boundary, as: lower.kind, at: coordinate, position: position, proxy: proxy)
+                // 引いた地図では下の段が数ptしかないことがあるので、潜り込んだ先を読める大きさで見せる。
+                lowerArea.minimumSide = LiftedArea.steppedDownMinimumSide
+                if reduceMotion {
+                    areaLift.lift(lowerArea)
+                } else {
+                    let innerLines = LiftedAreaOutline.path(for: innerPolygons(of: upper, at: coordinate)) {
+                        proxy.convert($0, to: .local)
+                    }
+                    areaLift.narrow(to: lowerArea, wardLines: innerLines)
+                }
+                currentPressLiftedKinds.append(lower.kind)
+            }
+        }
+    }
+
+    /// 上の段の区域の中の境(下の段へ切り替える演出で浮かび上がらせる線)。県なら県の中の市区町村、市(23区)なら区。
+    /// 浮かせた県が東京都の本土だけのときは、離れた島の町村の線は描かない(本土の形の外に線が浮かないように)。
+    private func innerPolygons(
+        of upper: (boundary: AdministrativeBoundary, kind: LiftedArea.Kind), at coordinate: CLLocationCoordinate2D
+    ) -> [BoundaryPolygon] {
+        switch upper.kind {
+        case .prefecture:
+            let liftedBoxes = LiftedAreaIslands.polygonsToLift(of: upper.boundary, as: .prefecture, pressedAt: coordinate)
+                .map(\.boundingBox)
+            return puzzleStore.municipalities(inPrefecture: upper.boundary.code)
+                .flatMap(\.polygons)
+                .filter { polygon in liftedBoxes.contains { $0.intersects(polygon.boundingBox) } }
+        case .designatedCity:
+            guard let ward = puzzleStore.area(at: coordinate) else { return [] }
+            return puzzleStore.wards(inSameCityAs: ward).flatMap(\.polygons)
+        case .municipality:
+            return []
         }
     }
 
     @discardableResult
-    private func dropLiftedArea() -> LiftedArea? {
+    private func dropLiftedArea(returnsToPlace: Bool) -> LiftedArea? {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            areaLift.drop()
+            areaLift.drop(returnsToPlace: returnsToPlace)
         }
     }
 
@@ -735,8 +920,9 @@ struct MapScreen: View {
     }
 
     /// 浮かせた区域の詳細を、ピンを選んだときと同じ中段のシートで開き、ピンと同じくその区域全体へ地図を寄せる。
-    /// 市区町村なら市区町村の詳細、政令指定都市なら市の詳細(区の一覧)、都道府県(全国ページ)ならその県の市区町村の一覧を開く。
-    /// 政令指定都市の区の詳細は「戻る」で市の詳細へ行けるよう、県 → 市 → 区の順に積む。
+    /// 市区町村なら市区町村の詳細、政令指定都市なら市の詳細(区の一覧)、都道府県ならその県の市区町村の一覧を開く。
+    /// 東京23区まるごとは、23区の制覇率のページを開く(1.8.0 (32)。「戻る」で東京都の一覧へ行けるよう、県 → 東京23区と積む)。
+    /// 政令指定都市の区の詳細は「戻る」で市の詳細へ行けるよう、県 → 市 → 区の順に積む。23区の区も県 → 東京23区 → 区。
     private func openDetail(of liftedArea: LiftedArea) {
         let area = liftedArea.area
         // 寄せる処理は市区町村を受け取る。県へ寄せるときに使うのは都道府県コードだけなので、その県の行を渡す。
@@ -749,6 +935,8 @@ struct MapScreen: View {
             var municipalityRoutes = municipalityDetailRoutes(municipality)
             if let city = designatedCity(containingWard: municipality.code) {
                 municipalityRoutes.insert(.designatedCityDetail(code: city.code), at: 1)
+            } else if TokyoSpecialWards.contains(code: municipality.code) {
+                municipalityRoutes.insert(.tokyoSpecialWards, at: 1)
             }
             routes = municipalityRoutes
             focusMunicipality = municipality
@@ -756,7 +944,11 @@ struct MapScreen: View {
         case .designatedCity:
             guard let city = designatedCity(key: area.code) else { return }
             let prefectureName = summary.prefectures.first { $0.code == city.prefectureCode }?.name ?? ""
-            routes = [.prefecture(code: city.prefectureCode, name: prefectureName), .designatedCityDetail(code: city.code)]
+            if city.code == TokyoSpecialWards.key {
+                routes = [.prefecture(code: city.prefectureCode, name: prefectureName), .tokyoSpecialWards]
+            } else {
+                routes = [.prefecture(code: city.prefectureCode, name: prefectureName), .designatedCityDetail(code: city.code)]
+            }
             // 市まるごとは画面に収まるくらい引いているときだけ浮かぶので、地図は動かさない。
             focusMunicipality = nil
             focusPage = .municipalities
@@ -775,19 +967,23 @@ struct MapScreen: View {
         }
     }
 
-    /// 区が属する政令指定都市の訪問状況。政令指定都市の区でなければnil。
+    /// 区が属する政令指定都市の訪問状況。政令指定都市の区でなければ(東京23区の区も)nil。
+    /// 23区は都道府県のページの分類で、23区そのものの詳細を持たないため(1.8.0 (31))。
     private func designatedCity(containingWard code: String) -> DesignatedCityExploration? {
         summary.prefectures.lazy.flatMap(\.designatedCities).first { city in city.wards.contains { $0.code == code } }
     }
 
     /// 地図の形のキー(`DesignatedCity.key`)から、政令指定都市の訪問状況を探す。
+    /// `TokyoSpecialWards.key`なら23区まるごと(浮かせた23区が訪問済みか・東京都のページを開くのに使う)を返す。
     private func designatedCity(key: String) -> DesignatedCityExploration? {
-        summary.prefectures.lazy.flatMap(\.designatedCities).first {
+        if key == TokyoSpecialWards.key { return summary.tokyoSpecialWards }
+        return summary.prefectures.lazy.flatMap(\.designatedCities).first {
             DesignatedCity.key(prefectureCode: $0.prefectureCode, cityName: $0.name) == key
         }
     }
 
     /// 吹き出しの区域が記録済みか。全国ページでは都道府県の制覇率の段階で、市区町村ページでは記録の有無で判断する。
+    /// 市区町村ページで浮かせた都道府県(1.8.0 (31)。コードは2桁で、市区町村の5桁と見分けられる)は、県の訪問で判断する。
     private func isAreaVisited(_ code: String) -> Bool {
         // 政令指定都市まるごと(キーは「23/名古屋市」の形)は、区を1つでも訪れていれば訪問済み。
         if let city = designatedCity(key: code) {
@@ -795,6 +991,9 @@ struct MapScreen: View {
         }
         if let prefectureConquestLevels {
             return (prefectureConquestLevels[code] ?? .unvisited) != .unvisited
+        }
+        if code.count == 2, let prefecture = summary.prefectures.first(where: { $0.code == code }) {
+            return prefecture.isVisited
         }
         return visitedMunicipalityCodes.contains(code)
     }
@@ -956,6 +1155,8 @@ struct MapScreen: View {
                     switch route {
                     case .prefecture(let code, let name):
                         PrefectureExplorationScreen(prefectureCode: code, name: name)
+                    case .tokyoSpecialWards:
+                        TokyoSpecialWardsExplorationScreen()
                     case .municipalityDetail(let place):
                         MunicipalityDetailScreen(municipality: place.municipality, fallbackName: place.address)
                     case .currentMunicipalityDetail(let municipality):
@@ -1100,11 +1301,24 @@ struct MapScreen: View {
             models: municipalities, savedPlaces: savedPlaces, visitedPrefectures: visitedPrefectures
         )
         designatedCityMapState = DesignatedCityMapState(summary.designatedCities)
-        badgeStore.update(summary: summary, visitPoints: savedPlaces.compactMap { place in
-            place.municipality.map {
-                BadgeVisitPoint(code: $0.code, latitude: place.latitude, longitude: place.longitude, recordedAt: place.savedAt)
-            }
-        })
+        shareMilestoneStore.update(summary: summary)
+        refreshBadges()
+    }
+
+    /// バッジを評価し直す。訪問記録の集計が変わったときと、シェアし終えた回数・長押しの操作の段が変わったときに呼ぶ。
+    private func refreshBadges() {
+        badgeStore.update(
+            summary: summary,
+            visitPoints: savedPlaces.compactMap { place in
+                place.municipality.map {
+                    BadgeVisitPoint(code: $0.code, latitude: place.latitude, longitude: place.longitude, recordedAt: place.savedAt)
+                }
+            },
+            completedShareCount: completedShareCount,
+            hiddenGestureLevel: HiddenGestureProgress.effectiveLevel(
+                storedLevel: hiddenGestureLevel, legacyDetailOpenCount: legacyLongPressDetailOpenCount
+            )
+        )
     }
 
     /// 出せる状態になったら、少し落ち着くのを待ってからバッジ獲得の知らせを出す。
@@ -1129,6 +1343,12 @@ struct MapScreen: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
             badgeAnnouncement = nil
         }
+    }
+
+    /// 知らせの「シェアする」。知らせを閉じてから、そのバッジのシェア画面を開く。
+    private func shareBadgeFromAnnouncement(_ id: BadgeID) {
+        badgeAnnouncement = nil
+        sharingBadge = BadgeShareRequest(id: id)
     }
 
     /// 知らせの「詳しく見る」。1種類ならその詳細を、まとめての知らせならバッジ図鑑を、旅の記録のシートで開く。
@@ -1673,7 +1893,10 @@ private struct MapRerecordConfirmation {
 
 /// 展開シート内の遷移先。折りたたみ中の選択状態から、広げたときに積み直すための値。
 private enum MapSheetRoute: Hashable {
+    /// 都道府県の市区町村の一覧。
     case prefecture(code: String, name: String)
+    /// 東京23区の制覇率のページ(1.8.0 (32))。東京都の一覧の上に積む。
+    case tokyoSpecialWards
     case municipalityDetail(SavedPlace)
     case currentMunicipalityDetail(Municipality)
     /// 政令指定都市まるごとの詳細(区の一覧)。`code`は市そのものの行政区域コード(例: 名古屋市 23100)。
@@ -1725,4 +1948,9 @@ private extension View {
 
 #Preview {
     MapScreen().modelContainer(for: [SavedPlace.self, Municipality.self, VisitedPrefecture.self], inMemory: true)
+}
+
+/// 知らせから開くバッジのシェア画面。`sheet(item:)`に渡すための入れ物。
+private struct BadgeShareRequest: Identifiable {
+    let id: BadgeID
 }
