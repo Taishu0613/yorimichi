@@ -182,7 +182,7 @@ struct ShareCardKindsTests {
         let content = TriviaShareCardContent(municipalityName: "名古屋市", prefectureName: "愛知県", topic: .spot(name: "", action: nil, detail: nil))
         #expect(!content.hasTitle)
         #expect(content.shareText == "名古屋市のスポット #よりみち\n\(url)")
-        #expect(content.shareTitle == "名古屋市のスポット")
+        #expect(ShareCardSubject.trivia(content, map: nil, highlightedCodes: []).shareTitle == "よりみち｜名古屋市")
         // 縦書き・線の地図では、名前の所が空にならないよう市区町村名を載せる。
         let editorial = ShareCardSubject.trivia(content, map: nil, highlightedCodes: []).editorialContent()
         #expect(editorial.name == "名古屋市")
@@ -209,6 +209,19 @@ struct ShareCardKindsTests {
     }
 
     // MARK: - 本物の地図を重ねる計算
+
+    /// 1.8.1 (4): 共有シートの見出しは長いスポット名を入れず、「よりみち｜場所」の短い形にする(iOSが「…」で切らないように)。
+    @Test func 共有シートの見出しはよりみちと場所の名前だけ() {
+        let spot = TriviaShareCardContent(
+            municipalityName: "高崎市", prefectureName: "群馬県",
+            topic: .spot(name: "株式会社 原田 本社工場 シャトー・デュ・エスポワール", action: nil, detail: nil)
+        )
+        #expect(ShareCardSubject.trivia(spot, map: nil, highlightedCodes: []).shareTitle == "よりみち｜高崎市")
+        let firstVisit = FirstVisitShareCardContent(
+            municipalityName: "北九州市小倉北区", prefectureName: "福岡県", progress: ExplorationCount(visited: 1, total: 2), firstVisitDate: nil
+        )
+        #expect(ShareCardSubject.firstVisit(firstVisit, map: nil, highlightedCodes: []).shareTitle == "よりみち｜北九州市小倉北区")
+    }
 
     @Test func 撮る範囲は_経緯度の枠がシルエットの位置に来るよう外へ広げる() {
         let frame = GeoBoundingBox(minLongitude: 136.6, minLatitude: 34.5, maxLongitude: 137.9, maxLatitude: 35.4)

@@ -38,11 +38,6 @@ struct TriviaShareCardContent: Equatable {
     /// 見出しを出すか。カスタムのスポット名が空なら出さない(「スポット名」のような仮の字をカードに出さないため、1.8.0 (18))。
     var hasTitle: Bool { !title.isEmpty }
 
-    /// 共有シートの上に出す見出し。
-    var shareTitle: String {
-        hasTitle ? "\(municipalityName)の\(title)" : "\(municipalityName)のスポット"
-    }
-
     /// 画像と一緒に共有する文。
     var shareText: String {
         let headline = switch topic {

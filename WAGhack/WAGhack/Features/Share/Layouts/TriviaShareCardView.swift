@@ -125,31 +125,73 @@ struct TriviaShareCardView: View {
         )
     }
 
-    /// 小さい箱の見出しの1行(話題・名前・都道府県)。
+    /// 小さい箱の見出し(話題・名前・都道府県)。ふだんは1行。
+    ///
+    /// 長いスポット名(30文字のカスタムなど)は「…」で切らない(1.8.1 (4))。1行に入らなければ字を少しずつ小さくし(70%まで)、
+    /// それでも入らなければ、話題(スポット名)を1行目に折り返しで全文、名前と都道府県を2行目にする(箱が縦に伸びる)。
     private func compactHeading(headingSize: CGFloat, textColor: Color) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(ShareCardTextFit.scales, id: \.self) { scale in
+                compactHeadingLine(headingSize: headingSize * scale, textColor: textColor)
+                    .lineLimit(1)
+            }
+            compactHeadingStacked(headingSize: headingSize * ShareCardTextFit.minimumScale, textColor: textColor)
+        }
+    }
+
+    /// 話題・名前・都道府県を1行に並べたもの。
+    private func compactHeadingLine(headingSize: CGFloat, textColor: Color) -> some View {
         HStack(alignment: .center, spacing: 6) {
             // カスタムのスポット名が空なら見出しとアイコンを出さない(1.8.0 (18))。
             if content.hasTitle {
-                ShareCardIconBadge(
-                    systemImage: systemImage,
-                    fill: isLegend ? Pop.legend : iconFill,
-                    foreground: isLegend ? .white : Pop.inkOnAccent,
-                    size: isStory ? 20 : 16,
-                    boxStyle: boxStyle
-                )
+                compactTopicIcon
+                // 1行に並べるのは本来の幅で入るときだけ(`compactHeading`)。並びが話題を狭く割り当てて「…」にしないよう、本来の幅で描く。
                 ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+            compactNameAndPrefecture(headingSize: headingSize, textColor: textColor)
+        }
+    }
+
+    /// 1行に入らないとき。話題(スポット名)を折り返して全文、その下に名前と都道府県。
+    private func compactHeadingStacked(headingSize: CGFloat, textColor: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if content.hasTitle {
+                HStack(alignment: .top, spacing: 6) {
+                    compactTopicIcon
+                    ShareCardHeading(content.title, size: headingSize, marker: boxStyle.marker(isLegend ? Pop.legend : iconFill), foreground: textColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            compactNameAndPrefecture(headingSize: headingSize, textColor: textColor)
+                .lineLimit(1)
+        }
+    }
+
+    private var compactTopicIcon: some View {
+        ShareCardIconBadge(
+            systemImage: systemImage,
+            fill: isLegend ? Pop.legend : iconFill,
+            foreground: isLegend ? .white : Pop.inkOnAccent,
+            size: isStory ? 20 : 16,
+            boxStyle: boxStyle
+        )
+    }
+
+    /// 名前と、右端の都道府県。
+    private func compactNameAndPrefecture(headingSize: CGFloat, textColor: Color) -> some View {
+        HStack(alignment: .center, spacing: 6) {
             Text(content.municipalityName)
                 .font(typeface.heading(size: headingSize))
                 .tracking(typeface.headingTracking(size: headingSize))
                 .foregroundStyle(textColor)
+                .fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 4)
             Text(content.prefectureName)
                 .font(typeface.label(size: headingSize * 0.68, weight: .heavy))
                 .foregroundStyle(boxStyle.secondary(isLegend ? Pop.onNight.opacity(0.7) : Pop.muted))
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
     }
 
     // MARK: - 部品
@@ -176,9 +218,9 @@ struct TriviaShareCardView: View {
                 if !content.prefectureName.isEmpty {
                     ShareCardSubheading(text: content.prefectureName, size: max(11, nameSize * 0.45), color: foreground)
                 }
-                ShareCardHeading(content.municipalityName, size: nameSize, marker: marker, foreground: foreground)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                ShareCardFittingText { scale in
+                    ShareCardHeading(content.municipalityName, size: nameSize * scale, marker: marker, foreground: foreground)
+                }
             }
         }
     }

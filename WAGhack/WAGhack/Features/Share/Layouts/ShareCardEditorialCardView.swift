@@ -10,8 +10,9 @@ import UIKit
 /// - 数字・日付・県名の小さな行は、明るい写真(石垣・空)の上でも読めるよう(14)の1.2倍にし、影を少し濃く広くした(1.8.0 (15))。
 /// - 縦書き: 名前(と県名)を縦書きで右上に。タップ・ドラッグで動かすのはこの名前のまとまり。数字・日付は左下に小さく、
 ///   本文は下に角の丸くない白い紙の札で全文。
-/// - 線の地図: 細い線1本(ヘアライン)の下に「県名(小)／名前(大)／数字・日付(小)」と、名前の左に線の地図。本文はその下に全文(白い字)。
-///   タップ・ドラッグで動かすのはこのまとまり全体。
+/// - 線の地図: 「県名(小)／名前(大)／数字・日付(小)」と、名前の左に線の地図。本文はその下に全文(白い字)、いちばん下に細い線1本
+///   (ヘアライン。1.8.1 (4)で上から下に移した)。タップ・ドラッグで動かすのはこのまとまり全体。
+/// 名前・小さな行・数字と日付は「…」で切らない(`ShareCardFittingText`、1.8.1 (4))。
 /// 本文が長いときは、豆知識の箱のカードと同じく本文の文字を少しずつ小さくして全文を入れる(`TriviaShareCardView.textScales`)。
 struct ShareCardEditorialCardView: View {
     let model: ShareCardModel
@@ -109,26 +110,25 @@ struct ShareCardEditorialCardView: View {
             EmptyView()
         } box: {
             VStack(alignment: .leading, spacing: isStory ? 10 : 7) {
-                Rectangle()
-                    .fill(Color.white)
-                    .frame(height: 0.75)
                 HStack(alignment: .center, spacing: isStory ? 12 : 9) {
                     if model.showsLineMap {
                         lineMap(side: lineMapSide)
                     }
                     VStack(alignment: .leading, spacing: isStory ? 3 : 2) {
                         if !content.subtitle.isEmpty {
-                            Text(content.subtitle)
-                                .font(typeface.body(size: isStory ? 14.5 : 12, weight: .bold))
-                                .tracking(isStory ? 1.5 : 1)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                            ShareCardFittingText { scale in
+                                Text(content.subtitle)
+                                    .font(typeface.body(size: (isStory ? 14.5 : 12) * scale, weight: .bold))
+                                    .tracking((isStory ? 1.5 : 1) * scale)
+                            }
                         }
-                        Text(content.name)
-                            .font(typeface.heading(size: isStory ? 34 : 25))
-                            .tracking(typeface.headingTracking(size: isStory ? 34 : 25))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
+                        // 長いスポット名(30文字のカスタムなど)も「…」で切らず、縮めてから折り返す(1.8.1 (4))。
+                        ShareCardFittingText { scale in
+                            let nameSize = (isStory ? 34 : 25) * scale
+                            Text(content.name)
+                                .font(typeface.heading(size: nameSize))
+                                .tracking(typeface.headingTracking(size: nameSize))
+                        }
                         // 線の地図を大きくした(1.8.0 (15))ので横幅が足りない。1行に詰めて字が小さくならないよう、数字・日付を1つずつ行にする。
                         VStack(alignment: .leading, spacing: 1) {
                             ForEach(content.infoItems, id: \.self) { item in
@@ -141,6 +141,9 @@ struct ShareCardEditorialCardView: View {
                 if let body = content.body {
                     bodyText(body, fontSize: (isStory ? 13 : 10.5) * textScale, color: .white)
                 }
+                // 細い線1本はまとまりのいちばん下に引く(1.8.1 (4)。(14)〜(3)は上。「線を下側に変更したい」との声から)。
+                hairline
+                    .padding(.top, isStory ? 2 : 1)
             }
             .foregroundStyle(.white)
             .shareCardTextShadow()
@@ -148,6 +151,13 @@ struct ShareCardEditorialCardView: View {
     }
 
     // MARK: - 部品
+
+    /// 線の地図のまとまりの下に引く、白い細い線(ヘアライン)。
+    private var hairline: some View {
+        Rectangle()
+            .fill(Color.white)
+            .frame(height: 0.75)
+    }
 
     /// 線の地図を収める四方の大きさ。縦長はカード幅の35%、正方形は高さが足りないので28%((14)は縦長で84pt・70pt)。
     private var lineMapSide: CGFloat {
@@ -171,14 +181,14 @@ struct ShareCardEditorialCardView: View {
 
     /// 数字・日付の小さな字。
     private func infoText(_ text: String) -> some View {
-        let fontSize: CGFloat = isStory ? 14 : 11.5
-        return Text(text)
-            .font(typeface.label(size: fontSize, weight: .bold))
-            .tracking(fontSize * 0.14)
-            .monospacedDigit()
-            .lineLimit(1)
-            // 長い1行(縦書きの制覇率・数・日付の3つ)が入りきらないときは、切らずに縮める。
-            .minimumScaleFactor(0.5)
+        // 長い1行(縦書きの制覇率・数・日付の3つ)が入りきらないときは、縮めてから折り返す(「…」で切らない、1.8.1 (4))。
+        ShareCardFittingText { scale in
+            let fontSize: CGFloat = (isStory ? 14 : 11.5) * scale
+            Text(text)
+                .font(typeface.label(size: fontSize, weight: .bold))
+                .tracking(fontSize * 0.14)
+                .monospacedDigit()
+        }
     }
 
     /// 縦書きの本文の札。角をほとんど丸めない(2pt)、ほぼ不透明の白い紙に黒い字。

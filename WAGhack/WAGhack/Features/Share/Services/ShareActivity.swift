@@ -22,26 +22,33 @@ nonisolated enum ShareCompletionCounter {
 ///
 /// SwiftUIの`ShareLink`では共有を終えたか(キャンセルしたか)が分からず、シェアの回数を数えられないため、
 /// UIKitの共有シートを使う(1.8.0 (6))。画像と一緒に共有する文(ハッシュタグとApp StoreのURL)を渡す。
+///
+/// 共有シートの上部の見出しは、どの共有でも短い題(「よりみち｜渋谷区」、`ShareCardSubject.shareTitle`)とカードの縮小にする(1.8.1 (4))。
+/// 題を渡さないと、iOSが一緒に渡した文(長いスポット名を含む1行目)を見出しに出し、「…」で切れて見えるため。
 enum ShareCardActivity {
     private static let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "ShareActivity")
 
     static func present(_ card: RenderedShareCard) {
-        present(activityItems: [ShareCardImageItemSource(image: card.image, title: card.title), card.message])
+        present(activityItems: [ShareCardItemSource(image: card.image, title: card.title), card.message])
     }
 
     /// ステッカーを重ねて書き出した動画(1.8.0 (14))。ファイルのURLを渡すと、共有シートに「ビデオを保存」も出る。
-    /// 終えたら画像と同じくシェアの回数に数える。
-    static func present(videoAt url: URL, message: String) {
-        present(activityItems: [url, message])
+    /// 終えたら画像と同じくシェアの回数に数える。見出しの縮小には動画に重ねたステッカー(`icon`)を使う。
+    static func present(videoAt url: URL, message: String, title: String, icon: UIImage?) {
+        present(activityItems: [ShareCardItemSource(videoAt: url, title: title, icon: icon), message])
     }
 
     /// まとめて書き出した写真・動画(1.8.0 (25))。共有シートは1つにして、写真は画像、動画はファイルのURLで渡す
     /// (「写真に保存」でまとめて保存できる)。終えたら1回のシェアとして数える。
-    static func present(files: [ShareExportedFile], message: String) {
-        let items: [Any] = files.map { file -> Any in
+    /// 見出しは1枚目に付ける(「よりみち｜渋谷区・4点」と1枚目の縮小)。
+    static func present(files: [ShareExportedFile], message: String, title: String) {
+        let headerTitle = files.count > 1 ? "\(title)・\(files.count)点" : title
+        let items: [Any] = files.enumerated().map { index, file -> Any in
             switch file {
-            case .image(let image): image
-            case .video(let url): url
+            case .image(let image):
+                index == 0 ? ShareCardItemSource(image: image, title: headerTitle) : image
+            case .video(let url):
+                index == 0 ? ShareCardItemSource(videoAt: url, title: headerTitle, icon: nil) : url
             }
         }
         present(activityItems: items + [message])
@@ -81,32 +88,45 @@ enum ShareCardActivity {
     }
 }
 
-/// 共有シートに渡す画像。共有シートの上部に、カードの見出しと画像の縮小を出す。
-private final class ShareCardImageItemSource: NSObject, UIActivityItemSource {
-    private let image: UIImage
+/// 共有シートに渡す画像・動画に、見出し(短い題とカードの縮小)を付ける。
+private final class ShareCardItemSource: NSObject, UIActivityItemSource {
+    private let item: Any
+    private let typeIdentifier: String
     private let title: String
+    private let icon: UIImage?
 
     init(image: UIImage, title: String) {
-        self.image = image
+        self.item = image
+        self.typeIdentifier = UTType.image.identifier
         self.title = title
+        self.icon = image
+    }
+
+    init(videoAt url: URL, title: String, icon: UIImage?) {
+        self.item = url
+        self.typeIdentifier = (UTType(filenameExtension: url.pathExtension) ?? .movie).identifier
+        self.title = title
+        self.icon = icon
     }
 
     func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
-        image
+        item
     }
 
     func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
-        image
+        item
     }
 
     func activityViewController(_ activityViewController: UIActivityViewController, dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?) -> String {
-        UTType.image.identifier
+        typeIdentifier
     }
 
     func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
         let metadata = LPLinkMetadata()
         metadata.title = title
-        metadata.imageProvider = NSItemProvider(object: image)
+        if let icon {
+            metadata.imageProvider = NSItemProvider(object: icon)
+        }
         return metadata
     }
 }

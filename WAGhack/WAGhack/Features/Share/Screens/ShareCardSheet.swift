@@ -682,7 +682,7 @@ struct ShareCardSheet: View {
     private func exportAll() {
         guard let model else { return }
         let pages = backgrounds.items.map { ShareBatchExportPage(model: pageModel(model, for: $0), clip: $0.video) }
-        batchExporter.export(pages, message: model.subject.shareText)
+        batchExporter.export(pages, message: model.subject.shareText, title: model.subject.shareTitle)
     }
 
     /// 動画にステッカーを重ねて書き出し、共有シートを開く。位置は今プレビューで動かした所。

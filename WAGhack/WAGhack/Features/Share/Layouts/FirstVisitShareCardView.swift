@@ -110,19 +110,20 @@ struct FirstVisitShareCardView: View {
 
     private var compactPanelText: some View {
         VStack(alignment: .leading, spacing: isStory ? 3 : 2) {
-            ShareCardHeading(content.municipalityName, size: isStory ? 24 : 19, marker: boxStyle.marker(), foreground: boxStyle.primary())
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(boxStyle.primary(Pop.theme))
-                Text(content.compactSummaryText())
-                    .foregroundStyle(boxStyle.secondary())
-                    .monospacedDigit()
+            // 名前・記録の1行は「…」で切らず、縮めてから折り返す(1.8.1 (4)、`ShareCardFittingText`)。
+            ShareCardFittingText { scale in
+                ShareCardHeading(content.municipalityName, size: (isStory ? 24 : 19) * scale, marker: boxStyle.marker(), foreground: boxStyle.primary())
             }
-            .font(typeface.label(size: isStory ? 11 : 9.5, weight: .heavy))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            ShareCardFittingText { scale in
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(boxStyle.primary(Pop.theme))
+                    Text(content.compactSummaryText())
+                        .foregroundStyle(boxStyle.secondary())
+                        .monospacedDigit()
+                }
+                .font(typeface.label(size: (isStory ? 11 : 9.5) * scale, weight: .heavy))
+            }
         }
     }
 
@@ -139,9 +140,9 @@ struct FirstVisitShareCardView: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ShareCardSubheading(text: content.prefectureName, size: max(11, nameSize * 0.45), color: boxStyle.primary())
-                    ShareCardHeading(content.municipalityName, size: nameSize, marker: boxStyle.marker(), foreground: boxStyle.primary())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                    ShareCardFittingText { scale in
+                        ShareCardHeading(content.municipalityName, size: nameSize * scale, marker: boxStyle.marker(), foreground: boxStyle.primary())
+                    }
                 }
             }
             infoBlock(countSize: countSize)

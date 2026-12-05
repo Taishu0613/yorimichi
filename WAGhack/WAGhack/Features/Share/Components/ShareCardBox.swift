@@ -103,11 +103,12 @@ struct ShareCardSubheading: View {
 
     var body: some View {
         if !text.isEmpty {
-            Text(text)
-                .font(typeface.body(size: size, weight: .bold))
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            // 「…」で切らない(1.8.1 (4)、`ShareCardFittingText`)。
+            ShareCardFittingText { scale in
+                Text(text)
+                    .font(typeface.body(size: size * scale, weight: .bold))
+                    .foregroundStyle(color)
+            }
         }
     }
 }

@@ -117,14 +117,16 @@ enum ShareCardSubject {
         }
     }
 
-    /// 共有シートの上に出す見出し。
+    /// 共有シートの上に出す見出し。「よりみち｜渋谷区」の短い形にする(1.8.1 (4))。
+    /// (3)まではスポット名などを入れていて、長いと見出しが「…」で切れたため、場所の名前だけにした。
     var shareTitle: String {
-        switch self {
+        let place = switch self {
         case .japan: "わたしの日本地図"
-        case .region(let content, _): content.headline
-        case .firstVisit(let content, _, _): "\(content.municipalityName) 初訪問"
-        case .trivia(let content, _, _): content.shareTitle
+        case .region(let content, _): content.name
+        case .firstVisit(let content, _, _): content.municipalityName
+        case .trivia(let content, _, _): content.municipalityName
         }
+        return "よりみち｜\(place)"
     }
 }
 

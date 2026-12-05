@@ -208,9 +208,10 @@ struct RegionShareCardView: View {
     // MARK: - 部品
 
     private func heading(size: CGFloat, style: ShareCardBoxStyle) -> some View {
-        ShareCardHeading(content.headline, size: size, marker: style.marker(), foreground: style.primary())
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+        // 「…」で切らない(1.8.1 (4)、`ShareCardFittingText`)。
+        ShareCardFittingText { scale in
+            ShareCardHeading(content.headline, size: size * scale, marker: style.marker(), foreground: style.primary())
+        }
     }
 
     private func dateLabel(size: CGFloat, style: ShareCardBoxStyle) -> some View {
@@ -283,10 +284,10 @@ struct RegionShareCardView: View {
     }
 
     private func nextGoal(size: CGFloat, style: ShareCardBoxStyle) -> some View {
-        Text(content.nextGoalText)
-            .font(typeface.label(size: size, weight: .heavy))
-            .foregroundStyle(style.secondary())
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+        ShareCardFittingText { scale in
+            Text(content.nextGoalText)
+                .font(typeface.label(size: size * scale, weight: .heavy))
+                .foregroundStyle(style.secondary())
+        }
     }
 }

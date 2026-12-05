@@ -73,7 +73,7 @@ final class ShareBatchExportController {
         return false
     }
 
-    func export(_ pages: [ShareBatchExportPage], message: String) {
+    func export(_ pages: [ShareBatchExportPage], message: String, title: String) {
         task?.cancel()
         let count = pages.count
         state = .exporting(index: 0, count: count, fraction: 0)
@@ -85,7 +85,7 @@ final class ShareBatchExportController {
                 }
                 try Task.checkCancellation()
                 state = .idle
-                ShareCardActivity.present(files: files, message: message)
+                ShareCardActivity.present(files: files, message: message, title: title)
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     state = .idle

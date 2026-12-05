@@ -44,7 +44,9 @@ final class ShareVideoExportController {
                 }
                 try Task.checkCancellation()
                 state = .idle
-                ShareCardActivity.present(videoAt: destination, message: model.subject.shareText)
+                ShareCardActivity.present(
+                    videoAt: destination, message: model.subject.shareText, title: model.subject.shareTitle, icon: UIImage(cgImage: sticker)
+                )
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     state = .idle
