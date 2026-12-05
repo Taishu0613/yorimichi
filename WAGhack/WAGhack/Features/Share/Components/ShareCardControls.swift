@@ -356,6 +356,14 @@ struct ShareCardCustomSpotFields: View {
         }
         // 0.3秒たつ前に「カスタム」をやめたり画面を閉じたりしても、最後に書いた文字を残す。
         .onDisappear(perform: commitDrafts)
+        // 外から変わったとき(写真を2つ以上敷いて「1枚目に合わせる」を押したとき、1.8.1 (5))は、入力欄もその文字にする。
+        // 自分で書いた文字が保存されたときは同じ値なので書かない。
+        .onChange(of: name) {
+            if draftName != name { draftName = name }
+        }
+        .onChange(of: detail) {
+            if draftDetail != detail { draftDetail = detail }
+        }
     }
 
     /// 入力が0.3秒止まるのを待つ。待つ間に次の文字が入ると`task(id:)`が取り消されるので、そのときはfalse(書かない)。
@@ -385,6 +393,40 @@ struct ShareCardCustomSpotFields: View {
                 .frame(minWidth: 20, alignment: .trailing)
                 .accessibilityLabel("残り\(ShareCardCustomSpot.remainingCount(of: text.wrappedValue))文字")
         }
+    }
+}
+
+/// 写真・動画を2つ以上敷いたときに、カスタムの入力欄の上に出す一言(1.8.1 (5))。今見ている写真のカスタムを書き換えることを示す。
+///
+/// 1枚目は2枚目以降に引き継がれ、2枚目以降は書き換えるまで1枚目と同じ。書き換えた写真は「1枚目に合わせる」で引き継ぎに戻せる。
+struct ShareCardCustomSpotPageNote: View {
+    /// 今見ている写真の番号(1から)。
+    let pageNumber: Int
+    /// 2枚目以降で、まだ書き換えていない(1枚目を引き継いでいる)か。
+    let followsFirst: Bool
+    let onFollowFirst: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label(message, systemImage: "photo")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Pop.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            if pageNumber > 1, !followsFirst {
+                Button("1枚目に合わせる", action: onFollowFirst)
+                    .font(.caption.weight(.bold))
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .tint(Pop.theme)
+            }
+        }
+    }
+
+    private var message: String {
+        if pageNumber == 1 { return "1枚目：2枚目以降にも使われます" }
+        return followsFirst ? "\(pageNumber)枚目：1枚目と同じ(書くとこの写真だけ)" : "\(pageNumber)枚目：この写真だけ"
     }
 }
 

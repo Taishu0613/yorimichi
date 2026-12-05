@@ -8,7 +8,8 @@ import UIKit
 /// まとまりの位置はタップ・ドラッグで決める(`position`)。
 /// 写真が無いときは(6)と同じ水玉の地に、本物の地図を薄く敷いた地図の枠を描く。
 struct ShareCardModel {
-    let subject: ShareCardSubject
+    /// 写真を2つ以上敷いたときは、写真ごとのスポットの「カスタム」(1.8.1 (5))でページごとに差し替える(`ShareCardSheet.pageModel`)。
+    var subject: ShareCardSubject
     var size: ShareCardSize
     /// カードに敷く写真。
     var photo: UIImage? = nil

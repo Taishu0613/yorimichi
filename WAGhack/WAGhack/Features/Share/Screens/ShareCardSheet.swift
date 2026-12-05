@@ -41,6 +41,8 @@ enum ShareCardSheetEntry {
 /// 5. テキストについて: 街のカードのテキスト内容(なし(初訪問)・みどころ・都市伝説・スポット)、初訪問なら情報(全国・県内・年月日、1.8.0 (12))、
 ///    スポットなら載せるスポット(マスタのスポットと、最後に「カスタム」。カスタムはスポット名と説明を30文字まで書く、1.8.0 (18))と
 ///    「説明を表示」(オフならスポット名だけ、1.8.0 (19))、
+///    写真・動画を2つ以上敷いたときのカスタムは写真ごと(1.8.1 (5))。2枚目以降は1枚目のものを引き継ぎ、その写真で書き換えたらその写真だけになる
+///    (`ShareBackgroundSet.customSpot(of:first:)`)。入力欄は今見ている写真のものを書き換える。
 ///    写真・動画を敷いたときは書体(ゴシック・明朝、1.8.0 (13))。選ぶものが無ければ見出しごと出さない。
 /// 6. 縦長 / 正方形(`ShareCardSheetScaffold`)。
 /// 写真を敷いたカードは、プレビューのタップ・ドラッグ・ピンチでまとまりを動かす(`ShareCardInteractivePreview`)。
@@ -106,6 +108,8 @@ struct ShareCardSheet: View {
     @AppStorage(ShareCardSpotChoice.showsDetailStorageKey) private var showsSpotDetail = true
     /// 今描いているカード。写真を敷いたカードのプレビューは、このカードを位置だけ差し替えて描く。
     @State private var model: ShareCardModel?
+    /// 写真を2つ以上敷いたとき、1枚目と違うカスタム(1.8.1 (5))を載せる写真の中身。ほかの写真は`model`の中身のまま。
+    @State private var pageSubjects: [UUID: ShareCardSubject] = [:]
     @State private var rendered: RenderedShareCard?
 
     // MARK: 位置
@@ -123,11 +127,13 @@ struct ShareCardSheet: View {
     ///   - initialBackgrounds: 初めから敷いておく写真・動画(1.8.0 (25)、見本の画像用)。`initialPhoto`より後に並ぶ。
     ///   - initialPage: 初めに見せる写真・動画の番号(0から、見本の画像用)。
     ///   - initialSpot: 初めに選んでおくスポット。見本の画像(テスト)用で、ふだんはマスタの最初のスポット。
+    ///   - initialCustomSpots: 2枚目以降で書き換えておくカスタム(番号は0から、1.8.1 (5)の見本の画像用)。
     init(
         entry: ShareCardSheetEntry, silhouetteStore: SilhouetteMapStore? = nil, initialPhoto: UIImage? = nil,
         initialBackgrounds: [ShareBackgroundItem.Media] = [],
         initialPage: Int = 0,
-        initialSpot: ShareCardSpotChoice = .first
+        initialSpot: ShareCardSpotChoice = .first,
+        initialCustomSpots: [Int: ShareCardCustomSpotSetting] = [:]
     ) {
         self.entry = entry
         self.silhouetteStore = silhouetteStore
@@ -143,6 +149,9 @@ struct ShareCardSheet: View {
         _choice = State(initialValue: choice)
         let media = (initialPhoto.map { [ShareBackgroundItem.Media.photo($0)] } ?? []) + initialBackgrounds
         var backgrounds = ShareBackgroundSet(items: media.map { ShareBackgroundItem(media: $0, position: .initial) })
+        for (page, setting) in initialCustomSpots where backgrounds.items.indices.contains(page) {
+            backgrounds.setCustomSpot(setting, of: backgrounds.items[page].id)
+        }
         if backgrounds.items.indices.contains(initialPage) {
             backgrounds.currentID = backgrounds.items[initialPage].id
         }
@@ -328,7 +337,7 @@ struct ShareCardSheet: View {
             polygonStyle: polygonStyle, stacking: stacking,
             position: isInteracting ? nil : position,
             shapePlace: shapePlace, hasLocationShape: locationShape != nil, showsMunicipalityLines: showsMunicipalityLines, infoLine: infoLine, customSpot: customSpot,
-            showsSpotDetail: showsSpotDetail,
+            showsSpotDetail: showsSpotDetail, pageCustomSpots: pageCustomSpots(for: selection),
             visitedCount: summary.progress.visited, visitedPrefectureCount: summary.visitedPrefectureCount
         )) {
             guard let subject = factory.subject(
@@ -336,8 +345,16 @@ struct ShareCardSheet: View {
                 showsSpotDetail: showsSpotDetail
             ) else {
                 model = nil
+                pageSubjects = [:]
                 rendered = nil
                 return
+            }
+            // 1枚目と違うカスタムを載せる写真だけ、中身を作り直す(1.8.1 (5))。
+            pageSubjects = pageCustomSpots(for: selection).reduce(into: [:]) { subjects, page in
+                subjects[page.id] = factory.subject(
+                    for: selection, summary: summary, hasPhoto: hasBackground, infoLine: infoLine, customSpot: page.setting.spot,
+                    showsSpotDetail: page.setting.showsDetail
+                )
             }
             let model = ShareCardModel(
                 // 動画は縦長だけ(ストーリーズ向け)。写真より動画を優先する(選んだ方に置き換えるので、両方あることは無い)。
@@ -362,6 +379,46 @@ struct ShareCardSheet: View {
 
     private var customSpot: ShareCardCustomSpot {
         ShareCardCustomSpot(name: customSpotName, detail: customSpotDetail)
+    }
+
+    // MARK: - 写真ごとのカスタム(1.8.1 (5))
+
+    /// 1枚目のカスタム(保存しているもの)。2枚目以降は書き換えるまでこれを引き継ぐ。
+    private var firstCustomSpot: ShareCardCustomSpotSetting {
+        ShareCardCustomSpotSetting(spot: customSpot, showsDetail: showsSpotDetail)
+    }
+
+    /// 1枚目と違うカスタムを載せる写真。カスタムを選んで2つ以上敷いたときだけ(ほかは全部の写真で同じ中身)。
+    private func pageCustomSpots(for selection: ShareCardSelection) -> [PageCustomSpot] {
+        guard backgrounds.isMultiple, selection.target == .town, selection.townKind == .spots, selection.spot == .custom else { return [] }
+        let first = firstCustomSpot
+        return backgrounds.items.compactMap { item in
+            let setting = backgrounds.customSpot(of: item.id, first: first)
+            return setting == first ? nil : PageCustomSpot(id: item.id, setting: setting)
+        }
+    }
+
+    /// 今見ている写真のカスタム。入力欄・「説明を表示」はこれを書き換える。
+    /// 1枚目(1つだけのとき・写真が無いときも)なら保存に書き、2枚目以降ならその写真だけのものにする。
+    private var currentCustomSpotBinding: Binding<ShareCardCustomSpotSetting> {
+        // 見ている写真を入力欄を作った時点で決めておく。めくった後に前の写真の入力欄が書いても、前の写真に書く(`ShareCardCustomSpotFields`)。
+        let pageID = backgrounds.isMultiple ? backgrounds.currentID : nil
+        return Binding(
+            get: {
+                guard let pageID else { return firstCustomSpot }
+                return backgrounds.customSpot(of: pageID, first: firstCustomSpot)
+            },
+            set: { newValue in
+                if let pageID, !backgrounds.isFirst(pageID) {
+                    backgrounds.setCustomSpot(newValue, of: pageID)
+                    return
+                }
+                // 同じ値なら書かない(保存を書くとシェア画面が描き直されるため)。
+                if customSpotName != newValue.spot.name { customSpotName = newValue.spot.name }
+                if customSpotDetail != newValue.spot.detail { customSpotDetail = newValue.spot.detail }
+                if showsSpotDetail != newValue.showsDetail { showsSpotDetail = newValue.showsDetail }
+            }
+        )
     }
 
     private var navigationTitle: String {
@@ -467,10 +524,23 @@ struct ShareCardSheet: View {
                                     + [(ShareCardSpotChoice.custom, "カスタム")]
                             )
                             if choice.spot == .custom {
-                                ShareCardCustomSpotFields(name: $customSpotName, detail: $customSpotDetail)
+                                let setting = currentCustomSpotBinding
+                                if backgrounds.isMultiple, let pageID = backgrounds.currentID,
+                                   let pageIndex = backgrounds.items.firstIndex(where: { $0.id == pageID }) {
+                                    ShareCardCustomSpotPageNote(
+                                        pageNumber: pageIndex + 1, followsFirst: backgrounds.followsFirstCustomSpot(pageID),
+                                        onFollowFirst: { backgrounds.followFirstCustomSpot(of: pageID) }
+                                    )
+                                }
+                                // めくったら入力欄を作り直し、その写真の文字を出す(書きかけの文字は前の写真に残す)。
+                                ShareCardCustomSpotFields(name: setting.spot.name, detail: setting.spot.detail)
+                                    .id(backgrounds.isMultiple ? backgrounds.currentID : nil)
+                                // オフならスポット名だけ(行うこと・説明を載せない、1.8.0 (19))。カスタムは写真ごと(1.8.1 (5))。
+                                ShareCardSmallToggle(title: "説明を表示", isOn: setting.showsDetail)
+                            } else {
+                                // オフならスポット名だけ(行うこと・説明を載せない、1.8.0 (19))。
+                                ShareCardSmallToggle(title: "説明を表示", isOn: $showsSpotDetail)
                             }
-                            // オフならスポット名だけ(行うこと・説明を載せない、1.8.0 (19))。カスタムでも同じ。
-                            ShareCardSmallToggle(title: "説明を表示", isOn: $showsSpotDetail)
                         }
                     }
                 }
@@ -524,6 +594,12 @@ struct ShareCardSheet: View {
         let stacking: ShareCardStacking
     }
 
+    /// 1枚目と違うカスタムを載せる写真と、その設定(1.8.1 (5))。
+    private struct PageCustomSpot: Hashable {
+        let id: UUID
+        let setting: ShareCardCustomSpotSetting
+    }
+
     private struct RenderKey: Hashable {
         let selection: ShareCardSelection
         let size: ShareCardSize
@@ -545,6 +621,8 @@ struct ShareCardSheet: View {
         /// スポットの「カスタム」の文字。書き換えたら描き直す(位置は戻さない、`PositionScope`には入れない)。
         let customSpot: ShareCardCustomSpot
         let showsSpotDetail: Bool
+        /// 2枚目以降で書き換えたカスタム(1.8.1 (5))。書き換えたら描き直す。
+        let pageCustomSpots: [PageCustomSpot]
         /// 初訪問・全国の都道府県のカードに載せる数。記録が増えたら描き直す。
         let visitedCount: Int
         let visitedPrefectureCount: Int
@@ -658,8 +736,12 @@ struct ShareCardSheet: View {
     // MARK: - 2つ以上の写真・動画(1.8.0 (25))
 
     /// 今のカード(`base`)に、写真・動画とその位置を1つずつ当てる。選択肢(内容・レイアウト・書体など)は全部で同じ。
+    /// スポットの「カスタム」だけは写真ごとに違うことがある(1.8.1 (5)、`pageSubjects`)。
     private func pageModel(_ base: ShareCardModel, for item: ShareBackgroundItem) -> ShareCardModel {
         var model = base
+        if let subject = pageSubjects[item.id] {
+            model.subject = subject
+        }
         model.photo = item.photo
         model.isVideoSticker = item.video != nil
         // 動画は縦長だけ(1つのときと同じ)。動画が入っているとサイズは縦長に決まっている。

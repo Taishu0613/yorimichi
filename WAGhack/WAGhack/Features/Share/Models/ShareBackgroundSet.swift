@@ -14,6 +14,8 @@ struct ShareBackgroundItem: Identifiable {
     let id: UUID
     var media: Media
     var position: ShareCardPosition
+    /// この写真だけのスポットの「カスタム」(1.8.1 (5))。nilなら1枚目と同じ(1枚目の設定を引き継ぐ)。1枚目のものは使わない。
+    var customSpot: ShareCardCustomSpotSetting? = nil
 
     init(id: UUID = UUID(), media: Media, position: ShareCardPosition) {
         self.id = id
@@ -102,6 +104,40 @@ struct ShareBackgroundSet {
             position = previous.position
         }
         self = ShareBackgroundSet(items: media.prefix(Self.maximumCount).map { ShareBackgroundItem(media: $0, position: position) })
+    }
+
+    // MARK: スポットの「カスタム」(1.8.1 (5))
+
+    /// 「一番目に設定したやつは2枚目3枚目にも引き継がれるが、2枚目以降を変更しても他のものに影響がない」との声から、
+    /// カスタムだけを写真ごとに持てるようにした(ほかの選択肢は全部で同じ)。
+    /// 1枚目の設定(`first`)は呼び出し側の保存に持ち、ここには2枚目以降で書き換えたものだけを持つ。
+
+    func isFirst(_ id: UUID) -> Bool {
+        items.first?.id == id
+    }
+
+    /// その写真に載せるカスタム。2枚目以降で書き換えていなければ1枚目のもの。
+    func customSpot(of id: UUID, first: ShareCardCustomSpotSetting) -> ShareCardCustomSpotSetting {
+        guard !isFirst(id), let own = items.first(where: { $0.id == id })?.customSpot else { return first }
+        return own
+    }
+
+    /// 2枚目以降で、1枚目のカスタムを引き継いでいるか(まだ書き換えていないか)。1枚目・無い写真ならfalse。
+    func followsFirstCustomSpot(_ id: UUID) -> Bool {
+        guard !isFirst(id), let item = items.first(where: { $0.id == id }) else { return false }
+        return item.customSpot == nil
+    }
+
+    /// 2枚目以降のカスタムを書き換え、その写真だけのものにする。1枚目は呼び出し側の保存に書くので、ここでは何もしない。
+    mutating func setCustomSpot(_ setting: ShareCardCustomSpotSetting, of id: UUID) {
+        guard !isFirst(id), let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].customSpot = setting
+    }
+
+    /// 「1枚目に合わせる」。その写真だけのカスタムを捨て、また1枚目を引き継ぐ。
+    mutating func followFirstCustomSpot(of id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].customSpot = nil
     }
 
     /// どれも初めの位置に戻す(内容・範囲・レイアウトを変えたとき。動かした位置はそのカードのためのものなので)。

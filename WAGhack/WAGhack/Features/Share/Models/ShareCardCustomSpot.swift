@@ -62,3 +62,12 @@ struct ShareCardCustomSpot: Hashable {
         return .spot(name: trimmedName, action: nil, detail: trimmedDetail.isEmpty ? nil : trimmedDetail)
     }
 }
+
+/// 「カスタム」の1枚ぶんの設定(1.8.1 (5))。スポット名・説明と「説明を表示」。
+///
+/// 写真・動画を2つ以上敷いたとき、2枚目以降は1枚目の設定を引き継ぎ、その写真で書き換えたらその写真だけの設定になる
+/// (`ShareBackgroundItem.customSpot`)。1枚目の設定は保存(`ShareCardCustomSpot.nameStorageKey`など)に持つ。
+struct ShareCardCustomSpotSetting: Hashable {
+    var spot: ShareCardCustomSpot
+    var showsDetail: Bool
+}
