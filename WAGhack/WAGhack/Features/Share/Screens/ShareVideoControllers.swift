@@ -31,6 +31,8 @@ final class ShareVideoExportController {
         task?.cancel()
         state = .exporting(0)
         task = Task {
+            ShareVideoExportIdleTimer.begin()
+            defer { ShareVideoExportIdleTimer.end() }
             do {
                 guard let sticker = ShareCardRenderer.renderSticker(model, videoSize: clip.displaySize) else {
                     throw ShareVideoExporter.ExportError.cannotCreateSession
@@ -52,7 +54,7 @@ final class ShareVideoExportController {
                     state = .idle
                 } else {
                     logger.error("動画を書き出せませんでした: \(String(describing: error), privacy: .public)")
-                    state = .failed("動画を書き出せませんでした")
+                    state = .failed(ShareVideoExporter.failureMessage(for: error, fallback: "動画を書き出せませんでした"))
                 }
             }
         }
@@ -65,7 +67,27 @@ final class ShareVideoExportController {
     }
 }
 
-/// シェア画面のプレビューで、選んだ動画(使う30秒)を音を消してくり返し流す(1.8.0 (14))。
+/// 動画の書き出し中は自動ロックを止める(1.8.1 (6))。上限を2分にして、4Kの動画を4つ書き出すと数分かかることがあり、
+/// その間に画面が消えるとアプリが裏に回って書き出しが止まる(裏では動画の加工にGPUを使えない)ため。
+/// 1つの書き出しと、まとめての書き出し(`ShareBatchExportController`)の両方から呼ぶので、数えて最後の1つが終わったら戻す。
+/// メインアクターで呼ぶ。
+enum ShareVideoExportIdleTimer {
+    private static var activeCount = 0
+
+    static func begin() {
+        activeCount += 1
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    static func end() {
+        activeCount = max(activeCount - 1, 0)
+        if activeCount == 0 {
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+}
+
+/// シェア画面のプレビューで、選んだ動画(上限より長ければ使う部分)を音を消してくり返し流す(1.8.0 (14))。
 ///
 /// 1.8.0 (19)から、プレビューの角のボタンで一時停止・再生を切り替えられる(`isPausedByUser`)。
 /// アプリを切り替えるとiOSが再生を止めるので、アプリに戻ったら(`scenePhase`が`active`)、一時停止にしていなければ流し直す
@@ -190,7 +212,7 @@ struct ShareVideoExportButton: View {
     }
 }
 
-/// 30秒より長い動画で、使う30秒の始まりを選ぶ細いスライダー(1.8.0 (14))。プレビューのすぐ下に置く。
+/// 上限(`ShareVideoClip.maximumSeconds`)より長い動画で、使う部分の始まりを選ぶ細いスライダー(1.8.0 (14))。プレビューのすぐ下に置く。
 struct ShareVideoRangeSlider: View {
     @Binding var clip: ShareVideoClip
     /// 指を離したとき(プレビューを流し直す)。
@@ -207,7 +229,7 @@ struct ShareVideoRangeSlider: View {
             }
             .controlSize(.mini)
             .tint(Pop.theme)
-            Text("使う30秒: \(Self.timeText(start))〜\(Self.timeText(start + ShareVideoClip.maximumSeconds))")
+            Text("使う\(ShareVideoClip.maximumDurationText): \(Self.timeText(start))〜\(Self.timeText(start + ShareVideoClip.maximumSeconds))")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(Pop.muted)
                 .monospacedDigit()

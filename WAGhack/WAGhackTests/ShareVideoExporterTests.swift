@@ -6,7 +6,8 @@ import SwiftUI
 import Testing
 @testable import WAGhack
 
-/// 1.8.0 (14)の動画のステッカー。書き出した動画の解像度・フレームレート・向きが元と同じで、30秒より長い動画は選んだ30秒だけになるか。
+/// 1.8.0 (14)の動画のステッカー。書き出した動画の解像度・フレームレート・向きが元と同じで、上限(1.8.1 (6)から2分)より長い動画は
+/// 選んだ2分だけになるか。
 /// 短いテスト動画をその場で作って確かめる。
 @MainActor
 struct ShareVideoExporterTests {
@@ -28,8 +29,9 @@ struct ShareVideoExporterTests {
         #expect(abs(properties.seconds - 2) < 0.1)
     }
 
-    @Test func 三十秒より長い動画は選んだ三十秒だけを書き出す() async throws {
-        let source = try await TestVideoMaker.make(naturalSize: CGSize(width: 160, height: 284), framesPerSecond: 10, seconds: 35)
+    @Test func 二分より長い動画は選んだ二分だけを書き出す() async throws {
+        #expect(ShareVideoClip.maximumSeconds == 120)
+        let source = try await TestVideoMaker.make(naturalSize: CGSize(width: 160, height: 284), framesPerSecond: 10, seconds: 125)
         var clip = try await ShareVideoClip.load(url: source)
         #expect(clip.needsTrimming)
         #expect(abs(clip.latestStartSeconds - 5) < 0.1)
@@ -37,14 +39,33 @@ struct ShareVideoExporterTests {
         #expect(clip.timeRange?.start.seconds == 4)
         // 始まりは後ろに出し過ぎない。
         var late = clip
-        late.startSeconds = 100
+        late.startSeconds = 1000
         #expect(abs((late.timeRange?.start.seconds ?? 0) - 5) < 0.1)
 
         let output = try await export(clip)
         let properties = try await TestVideoMaker.properties(of: output)
-        #expect(abs(properties.seconds - 30) < 0.2)
+        #expect(abs(properties.seconds - 120) < 0.2)
         #expect(properties.displaySize == CGSize(width: 160, height: 284))
         #expect(abs(properties.framesPerSecond - 10) < 0.5)
+    }
+
+    @Test func 二分以下の動画は切らずに全部を書き出す() async throws {
+        let source = try await TestVideoMaker.make(naturalSize: CGSize(width: 160, height: 284), framesPerSecond: 10, seconds: 90)
+        let clip = try await ShareVideoClip.load(url: source)
+        #expect(!clip.needsTrimming)
+        #expect(clip.timeRange == nil)
+    }
+
+    /// 1.8.1 (6): 2分の動画を4つ書き出すと数GBになるので、空き容量が足りないときはそう伝える。
+    @Test func 空き容量が足りないときはそう伝える() {
+        let diskFull = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.diskFull.rawValue)
+        #expect(ShareVideoExporter.failureMessage(for: diskFull, fallback: "書き出せませんでした").contains("空き容量"))
+        let wrapped = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.unknown.rawValue, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)),
+        ])
+        #expect(ShareVideoExporter.isOutOfSpace(wrapped))
+        let other = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.unknown.rawValue)
+        #expect(ShareVideoExporter.failureMessage(for: other, fallback: "書き出せませんでした") == "書き出せませんでした")
     }
 
     /// 1.8.0 (19): アプリに戻ったとき(`active`)だけ、動画があって一時停止にしていなければ流し直す。
@@ -91,15 +112,15 @@ enum TestVideoMaker {
         let seconds: Double
     }
 
-    /// `draw`で1コマずつ描いた、音声の無いH.264の動画。描き方を渡さなければ、コマごとに色の変わる地。
+    /// `draw`で1コマずつ描いた、音声の無い動画(既定はH.264)。描き方を渡さなければ、コマごとに色の変わる地。
     static func make(
         naturalSize: CGSize, transform: CGAffineTransform = .identity, framesPerSecond: Int32, seconds: Int,
-        draw: ((Int, CGContext, CGSize) -> Void)? = nil
+        codec: AVVideoCodecType = .h264, draw: ((Int, CGContext, CGSize) -> Void)? = nil
     ) async throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoCodecKey: codec,
             AVVideoWidthKey: Int(naturalSize.width),
             AVVideoHeightKey: Int(naturalSize.height),
         ])

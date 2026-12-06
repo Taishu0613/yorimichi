@@ -80,7 +80,7 @@ struct ShareBackgroundSet {
         }
     }
 
-    /// 今見ている動画の使う範囲(30秒より長い動画のスライダー)を変える。
+    /// 今見ている動画の使う範囲(上限より長い動画のスライダー)を変える。
     mutating func setCurrentClip(_ clip: ShareVideoClip) {
         guard let index = currentIndex, case .video(_, let poster) = items[index].media else { return }
         items[index].media = .video(clip, poster: poster)

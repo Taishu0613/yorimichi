@@ -10,7 +10,12 @@ import UniformTypeIdentifiers
 /// 「動画の画質は落とさないでほしい」との声から、元の動画の解像度・フレームレート・向き・色をそのまま使う。
 /// ステッカーは元の動画の解像度に合わせて描いた透明な画像で、1コマずつ元のコマの上に重ねるだけにし、動画そのものを縮めたり切り抜いたりはしない。
 /// 書き出しはHEVCのいちばん高い画質(非対応ならH.264のいちばん高い画質)。音声はそのまま残す(書き出しは元の動画のトラックをすべて使う)。
-/// 30秒より長い動画は、選んだ30秒(`ShareVideoClip.timeRange`)だけを書き出す(1.8.0 (14)の追加の声。別の画面で再圧縮はしない)。
+/// 上限(1.8.1 (6)から2分。それまでは30秒)より長い動画は、選んだ部分(`ShareVideoClip.timeRange`)だけを書き出す
+/// (1.8.0 (14)の追加の声。別の画面で再圧縮はしない)。
+///
+/// 書き出しは`AVAssetExportSession`が元の動画を少しずつ読んで書くので、2分の4K動画でも動画全体をメモリに載せない
+/// (シミュレータでの計測は`ShareVideoExportPerformanceTests`)。長い書き出しの間に画面が消えるとアプリが裏に回って書き出しが
+/// 止まるので、書き出し中は自動ロックを止める(`ShareVideoExportIdleTimer`)。
 ///
 /// 重ね方は、はじめ`AVVideoCompositionCoreAnimationTool`(CALayer)にしたが、シミュレータでの書き出しがCore Animationの描画の中で
 /// 落ちた(IOSurfaceの作成でXPCの誤用として止まる)。Core Imageで重ねる`AVVideoComposition(applyingFiltersTo:)`(iOS 26)に替えた。
@@ -20,6 +25,22 @@ nonisolated enum ShareVideoExporter {
     enum ExportError: Error {
         case noVideoTrack
         case cannotCreateSession
+    }
+
+    /// 書き出せなかったときにユーザーに見せる文。2分の動画を4つ書き出すと数GBになるので、空き容量が足りないときはそう伝える。
+    static func failureMessage(for error: Error, fallback: String) -> String {
+        isOutOfSpace(error) ? "iPhoneの空き容量が足りず、書き出せませんでした" : fallback
+    }
+
+    /// 空き容量が足りずに書き出せなかったか。`AVAssetExportSession`は`AVError.diskFull`、ファイルの書き込みは
+    /// `CocoaError.fileWriteOutOfSpace`で知らせる(下にある元のエラーもたどる)。
+    static func isOutOfSpace(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == AVFoundationErrorDomain, nsError.code == AVError.Code.diskFull.rawValue { return true }
+        if nsError.domain == NSCocoaErrorDomain, nsError.code == CocoaError.Code.fileWriteOutOfSpace.rawValue { return true }
+        if nsError.domain == NSPOSIXErrorDomain, nsError.code == Int(ENOSPC) { return true }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error { return isOutOfSpace(underlying) }
+        return false
     }
 
     /// `overlay`(透明な画像)を動画の真ん中に、縦横比を保って画面いっぱいに収めて重ね、`destination`(.mov)に書き出す。
@@ -81,23 +102,26 @@ nonisolated enum ShareVideoExporter {
 
 /// シェアに選んだ動画(1.8.0 (14))。写真ライブラリから一時フォルダに写したファイルと、プレビュー・書き出しに要る大きさと長さ。
 nonisolated struct ShareVideoClip: Equatable, Sendable {
-    /// 使える長さの上限(秒)。「対応動画は30秒までがいいかも」との声から。長い動画は、使う30秒の始まり(`startSeconds`)を選ぶ。
-    static let maximumSeconds: Double = 30
+    /// 使える長さの上限(秒)。長い動画は、使う部分の始まり(`startSeconds`)を選ぶ。
+    /// 1.8.0 (14)では「対応動画は30秒までがいいかも」との声から30秒にし、1.8.1 (6)で「2分までにしたい」との声から2分にした。
+    static let maximumSeconds: Double = 120
+    /// 上限を画面に出す言い方(「使う2分」「2分まで」)。`maximumSeconds`を変えたらここも変える。
+    static let maximumDurationText = "2分"
 
     let url: URL
     /// 向きを当てた後の大きさ(px)。縦に撮った動画は縦長になる。
     let displaySize: CGSize
     let durationSeconds: Double
-    /// 使う30秒の始まり(秒)。30秒以下の動画では0のまま。
+    /// 使う部分の始まり(秒)。上限以下の動画では0のまま。
     var startSeconds: Double = 0
 
-    /// 30秒より長く、使う部分を選ぶ動画か。
+    /// 上限より長く、使う部分を選ぶ動画か。
     var needsTrimming: Bool { durationSeconds > Self.maximumSeconds }
 
     /// 始まりに選べるいちばん後ろ。
     var latestStartSeconds: Double { max(durationSeconds - Self.maximumSeconds, 0) }
 
-    /// 書き出す範囲。30秒以下ならnil(全部)。
+    /// 書き出す範囲。上限以下ならnil(全部)。
     var timeRange: CMTimeRange? {
         guard needsTrimming else { return nil }
         let start = min(max(startSeconds, 0), latestStartSeconds)

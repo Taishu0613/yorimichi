@@ -688,7 +688,9 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
   - 背景の「動画を選ぶ」（`PhotosPicker`の`.videos`、`ShareVideoFile`で一時フォルダ`tmp/ShareVideo/`に写す）。写真と動画はどちらか一方。動画を選ぶとサイズは縦長に決まる（`ShareCardSheetScaffold.isSizeLocked`）。
   - カードは`ShareCardModel.isVideoSticker`で、写真を敷いたときと同じ並び（レイアウト・箱・書体・形）を透明な背景で描く（`usesPhotoLayout`）。
   - プレビュー: 動画を音を消してくり返し流し（`ShareVideoPlayback`、`AVPlayerLooper`）、その上にカードを重ねる。タップ・ドラッグは写真と同じ、ピンチはまとまり全体の大きさ（`ShareCardPosition.contentScale`、0.5〜1.6倍、寄せた角・辺を基準に縮める）。
-  - 30秒まで: 30秒より長い動画は、プレビューの下の細いスライダー（`ShareVideoRangeSlider`）で使う30秒の始まりを選ぶ（初めは先頭から）。書き出しは`AVAssetExportSession.timeRange`でその30秒だけ。プレビューもその30秒をくり返す。
+  - 2分まで（1.8.1 (6)で30秒から2分に。上限は`ShareVideoClip.maximumSeconds`と画面の言い方`maximumDurationText`）: 2分より長い動画は、プレビューの下の細いスライダー（`ShareVideoRangeSlider`）で使う2分の始まりを選ぶ（初めは先頭から）。書き出しは`AVAssetExportSession.timeRange`でその2分だけ。プレビューもその2分をくり返す。
+    - 書き出しは`AVAssetExportSession`が少しずつ読んで書くので、2分の4Kでも動画全体をメモリに載せない。書き出し中は自動ロックを止める（`ShareVideoExportIdleTimer`。画面が消えて裏に回ると書き出しが止まるため）。空き容量が足りないときは「空き容量が足りず」と伝える（`ShareVideoExporter.failureMessage`）。
+    - 時間とメモリの計測は`ShareVideoExportPerformanceTests`（`TEST_RUNNER_SHARE_VIDEO_PERF_DIR`を渡したときだけ動く）。
   - 書き出し（`ShareVideoExporter`）: 画質を落とさないため、元の動画の解像度・フレームレート・向き・色を`AVVideoComposition(applyingFiltersTo:)`（iOS 26、Core Image）がそのまま引き継ぎ、1コマずつステッカーを重ねるだけにする。ステッカーは`ShareCardRenderer.renderSticker`が元の動画の解像度に合わせた倍率で透明な画像に描き、動画の画面に縦横比を保って真ん中に収める（`stickerFrame`。プレビューも同じ置き方）。書き出しはHEVCのいちばん高い画質（非対応ならH.264のいちばん高い画質）、.mov。音声はそのまま残る。
     - はじめ指示どおり`AVVideoCompositionCoreAnimationTool`（CALayer）にしたが、シミュレータでの書き出しがCore Animationの描画の中で落ちた（IOSurfaceの作成でXPCの誤用）。Core Imageの重ね方はHDRの動画を編集するときにAppleが勧める方法でもある。HDRの動画がHDRのまま書き出されるかは実機で未確認。
   - シェア: 「動画をシェアする」で書き出し（進み具合とキャンセル、`ShareVideoExportController`）、終えたら動画ファイルを共有シートへ（「ビデオを保存」で写真にも保存できる）。終えたら画像と同じくシェアの回数に数える（旅のおすそわけのバッジ）。シェア画面を閉じたら一時フォルダを消す。

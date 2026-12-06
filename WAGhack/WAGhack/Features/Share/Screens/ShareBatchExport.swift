@@ -78,6 +78,10 @@ final class ShareBatchExportController {
         let count = pages.count
         state = .exporting(index: 0, count: count, fraction: 0)
         task = Task {
+            // 写真だけのときは一瞬で終わるので、動画を含むときだけ自動ロックを止める。
+            let includesVideo = pages.contains { $0.clip != nil }
+            if includesVideo { ShareVideoExportIdleTimer.begin() }
+            defer { if includesVideo { ShareVideoExportIdleTimer.end() } }
             do {
                 let files = try await ShareBatchExporter.export(pages) { [weak self] index, fraction in
                     guard let self, self.isExporting else { return }
@@ -91,7 +95,7 @@ final class ShareBatchExportController {
                     state = .idle
                 } else {
                     logger.error("まとめて書き出せませんでした: \(String(describing: error), privacy: .public)")
-                    state = .failed("書き出せませんでした")
+                    state = .failed(ShareVideoExporter.failureMessage(for: error, fallback: "書き出せませんでした"))
                 }
             }
         }

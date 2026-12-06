@@ -21,7 +21,7 @@ enum ShareCardSheetEntry {
 /// 見出しの名前は(15)でユーザーが決めた(「シェアする内容」→「シェアするタイプ」、「形」→「ポリゴンの表示」、「文章」→「テキスト内容」)。
 /// 1. 背景: 写真・動画を選ぶ・変える・外す。写真はカードの印象を大きく変えるのでいちばん上。写真が無ければ(6)の水玉と地図のカード。
 ///    動画(1.8.0 (14))を選ぶと、カードは動画に重ねる透明なステッカーになり(`ShareCardModel.isVideoSticker`)、サイズは縦長に決まる。
-///    30秒より長い動画は、プレビューの下のスライダーで使う30秒を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
+///    上限(1.8.1 (6)から2分。それまでは30秒)より長い動画は、プレビューの下のスライダーで使う部分を選ぶ。シェアは動画を書き出してから共有シートへ(`ShareVideoExportController`)。
 ///    プレビューの左上のボタンで再生・一時停止を切り替え、アプリに戻ったら一時停止にしていなければ流し直す(1.8.0 (19)、`ShareVideoPlayback`)。
 ///    1.8.0 (25)から写真・動画を4つまで選べる(`ShareBackgroundSet`)。2つ以上ならプレビューを左右にめくって切り替え(`ShareCardPagedPreview`)、
 ///    下の選択肢は全部で同じものを使い、ポリゴンとテキストの位置だけを1つずつ動かす。シェアはまとめて書き出して共有シートを1つ開く
@@ -428,7 +428,7 @@ struct ShareCardSheet: View {
 
     private func footnote(for selection: ShareCardSelection) -> String {
         if backgrounds.hasVideo {
-            return "動画は元の画質・解像度のまま、音声もそのままにステッカーを重ねて書き出します(30秒まで)。ステッカーには選んだ数字や話題だけが入り、訪れた場所や時刻は入りません。"
+            return "動画は元の画質・解像度のまま、音声もそのままにステッカーを重ねて書き出します(\(ShareVideoClip.maximumDurationText)まで)。ステッカーには選んだ数字や話題だけが入り、訪れた場所や時刻は入りません。"
         }
         return switch selection.target {
         case .region:
