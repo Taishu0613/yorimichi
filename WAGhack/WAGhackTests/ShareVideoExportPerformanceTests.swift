@@ -7,13 +7,15 @@ import Testing
 /// 2分の動画の書き出しの時間とメモリを測る(1.8.1 (6)、動画の上限を30秒から2分にしたとき)。ふだんのテストでは動かさない。
 ///
 /// `TEST_RUNNER_SHARE_VIDEO_PERF_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/ShareVideoExportPerformanceTests ...`
-/// `SHARE_VIDEO_PERF_CASES`(既定は`3840x2160@30,1920x1080@30`)の大きさ・フレームレートで2分のHEVCの動画を作り(作ったものは
-/// フォルダに残して次から使う)、ステッカーを重ねて書き出す。書き出しにかかった時間・メモリ(phys_footprint)の最大と書き出し前・
+/// `SHARE_VIDEO_PERF_CASES`(既定は`3840x2160@30,1920x1080@30`)の大きさ・フレームレートで2分(`SHARE_VIDEO_PERF_SECONDS`で変えられる)の
+/// HEVCの動画を作り(作ったものはフォルダに残して次から使う)、ステッカーを重ねて書き出す。
+/// シミュレータのHEVCの書き出しはとても遅い(1080pの2分で約17分)ので、4Kは短くして、メモリが長さで増えないかを`footprintTimeline`で見る。書き出しにかかった時間・メモリ(phys_footprint)の最大と書き出し前・
 /// メインスレッドが止まったいちばん長い時間・書き出したファイルの大きさを、標準出力と`perf.json`に書く。
 /// 動画の中身は細かい模様を動かしたもので、本物の映像と同じ重さではない(シミュレータはMacで動くので、実機の時間の目安にもならない)。
 @MainActor
 struct ShareVideoExportPerformanceTests {
     private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_VIDEO_PERF_DIR"]
+    private static let durationSeconds = Int(ProcessInfo.processInfo.environment["SHARE_VIDEO_PERF_SECONDS"] ?? "") ?? 120
 
     struct Result: Encodable {
         let name: String
@@ -27,6 +29,8 @@ struct ShareVideoExportPerformanceTests {
         let outputWidth: Double
         let outputHeight: Double
         let outputFramesPerSecond: Float
+        /// 書き出しの始めから(秒)と、そのときのメモリ(MB)。長さに比べて増えていかないかを見る。
+        let footprintTimeline: [[Double]]
     }
 
     @Test(.enabled(if: outputDirectory != nil)) func 二分の動画を書き出す時間とメモリ() async throws {
@@ -68,9 +72,10 @@ struct ShareVideoExportPerformanceTests {
         let baseline = physicalFootprintMegabytes()
         let sampler = Sampler()
         // メモリを測る(裏のスレッド)と、メインスレッドが止まっていないかを見る(メインアクターで10msごとに起きる)。
+        let started = ContinuousClock.now
         let memoryTask = Task.detached {
             while !Task.isCancelled {
-                sampler.record(footprint: physicalFootprintMegabytes())
+                sampler.record(footprint: physicalFootprintMegabytes(), at: seconds(ContinuousClock.now - started))
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -83,14 +88,13 @@ struct ShareVideoExportPerformanceTests {
                 last = now
             }
         }
-        let started = ContinuousClock.now
         try await ShareVideoExporter.export(source: clip.url, timeRange: clip.timeRange, overlay: sticker, to: output)
         let elapsed = ContinuousClock.now - started
         memoryTask.cancel()
         mainTask.cancel()
 
         let properties = try await TestVideoMaker.properties(of: output)
-        #expect(abs(properties.seconds - 120) < 0.2)
+        #expect(abs(properties.seconds - Double(durationSeconds)) < 0.2)
         #expect(properties.displaySize == clip.displaySize)
         return Result(
             name: name,
@@ -103,16 +107,17 @@ struct ShareVideoExportPerformanceTests {
             outputSeconds: properties.seconds,
             outputWidth: properties.displaySize.width,
             outputHeight: properties.displaySize.height,
-            outputFramesPerSecond: properties.framesPerSecond
+            outputFramesPerSecond: properties.framesPerSecond,
+            footprintTimeline: sampler.timeline
         )
     }
 
-    /// 2分のHEVCの動画。作ったものはフォルダに残し、次からはそれを使う(4Kは作るのに数分かかる)。
+    /// 2分(`durationSeconds`)のHEVCの動画。作ったものはフォルダに残し、次からはそれを使う(4Kは作るのに数分かかる)。
     private static func source(size: CGSize, framesPerSecond: Int32, in directory: URL) async throws -> URL {
-        let url = directory.appendingPathComponent("source-\(Int(size.width))x\(Int(size.height))@\(framesPerSecond).mov")
+        let url = directory.appendingPathComponent("source-\(Int(size.width))x\(Int(size.height))@\(framesPerSecond)-\(durationSeconds)s.mov")
         if FileManager.default.fileExists(atPath: url.path) { return url }
         let made = try await TestVideoMaker.make(
-            naturalSize: size, framesPerSecond: framesPerSecond, seconds: 120, codec: .hevc
+            naturalSize: size, framesPerSecond: framesPerSecond, seconds: durationSeconds, codec: .hevc
         ) { index, context, size in
             drawPattern(index: index, context: context, size: size)
         }
@@ -157,7 +162,7 @@ struct ShareVideoExportPerformanceTests {
         return bytes / 1_048_576
     }
 
-    private static func seconds(_ duration: Duration) -> Double {
+    nonisolated private static func seconds(_ duration: Duration) -> Double {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
@@ -175,12 +180,22 @@ struct ShareVideoExportPerformanceTests {
         private let lock = NSLock()
         private var footprint: Double = 0
         private var mainGap: Duration = .zero
+        private var samples: [[Double]] = []
+        private var lastSampleSecond = -1
 
         var peakFootprint: Double { lock.withLock { footprint } }
         var longestMainGap: Duration { lock.withLock { mainGap } }
+        var timeline: [[Double]] { lock.withLock { samples } }
 
-        func record(footprint value: Double) {
-            lock.withLock { footprint = max(footprint, value) }
+        /// 最大を覚え、1秒ごとに1つ(`timeline`)残す。
+        func record(footprint value: Double, at second: Double) {
+            lock.withLock {
+                footprint = max(footprint, value)
+                if Int(second) > lastSampleSecond {
+                    lastSampleSecond = Int(second)
+                    samples.append([second.rounded(), value.rounded()])
+                }
+            }
         }
 
         func record(mainGap value: Duration) {
