@@ -241,8 +241,7 @@ private struct MapLiftSampleView: View {
         }
         let innerLines = LiftedAreaOutline.path(for: innerPolygons) { proxy.convert($0, to: .local) }
         levelIndex += 1
-        var lowerArea = liftedArea(of: lower, as: levels[levelIndex], at: point, proxy: proxy)
-        lowerArea.minimumSide = LiftedArea.steppedDownMinimumSide
+        let lowerArea = liftedArea(of: lower, as: levels[levelIndex], at: point, proxy: proxy)
         controller.narrow(to: lowerArea, wardLines: innerLines)
     }
 

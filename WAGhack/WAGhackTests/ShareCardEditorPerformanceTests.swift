@@ -245,11 +245,14 @@ struct MergedSilhouetteShapeTests {
     }
 
     @Test func 一度描いた形は用意済みになる() async {
-        let shape = MergedSilhouetteShape(rings: rings, aspectRatio: 3, seamWidth: 2.5)
+        // 作った形はアプリ全体で使い回す(`MergedSilhouetteCache.shared`)ため、同じ形を前に作っていると初めから用意済みになる。
+        // テストが同じプロセスで繰り返し流れても落ちないよう、ほかと重ならない継ぎ目の太さで毎回別の形にする。
+        let seamWidth = 2.5 + CGFloat.random(in: 0.001..<1)
+        let shape = MergedSilhouetteShape(rings: rings, aspectRatio: 3, seamWidth: seamWidth)
         #expect(!shape.isPrepared)
         await shape.prepare()
         #expect(shape.isPrepared)
         // 輪を作り直しても中身が同じなら同じ形を使う。
-        #expect(MergedSilhouetteShape(rings: rings.map { $0 }, aspectRatio: 3, seamWidth: 2.5).isPrepared)
+        #expect(MergedSilhouetteShape(rings: rings.map { $0 }, aspectRatio: 3, seamWidth: seamWidth).isPrepared)
     }
 }

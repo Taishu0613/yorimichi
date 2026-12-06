@@ -31,13 +31,6 @@ struct LiftedArea {
     let pressLocation: CGPoint
     /// 浮かせた瞬間の、ヘッダーやシートに隠れていない地図の範囲(地図のビューの座標)。浮かせた形はこの中央へ運ぶ。
     let visibleArea: CGRect
-    /// 浮かせた形の長い方の辺を、少なくともこの長さ(pt)まで大きくする(`LiftedAreaPlacement`)。0なら大きくしない。
-    /// 押し続けて上の段から降りてきた区域だけに使う(1.8.0 (31))。引いた地図で県から23区・区へ降りると、
-    /// 区が数ptしかなく名前の吹き出しに隠れて見えなかったため、潜り込んだ先を読める大きさで見せる。
-    var minimumSide: CGFloat = 0
-
-    /// 押し続けて上の段から降りてきた区域を読める大きさで見せるときの、長い方の辺の長さ(pt)。
-    static let steppedDownMinimumSide: CGFloat = 140
 }
 
 /// 浮かせた区域が地図の上でどう塗り分けられているか(1.8.0 (32))。
@@ -84,8 +77,9 @@ enum LiftedAreaTone: Equatable {
 /// その場で浮かせるだけだと、形が押している指に隠れて見えなかった。はじめは地図の範囲の中央へ運んでいたが、
 /// 中央も押している指と重なりやすかった(ユーザーの指摘)ため、範囲の上半分(`shapeArea`)の中央へ運ぶ。
 /// 上半分の一番上は名前の吹き出しのために空けておき、吹き出しは形のすぐ上に置く(`MapLiftedAreaOverlay`)。
-/// 大きな区域はその範囲に収まるまで縮める。小さな区域は拡大せず、浮かせた拡大率のままにする
-/// (押し続けて上の段から降りてきた区域だけは、`minimumSide`まで大きくする。1.8.0 (31))。
+/// 形は地図の縮尺によらず、いつも同じ大きさ(長い方の辺が`displaySide`)で見せる(1.8.1、ユーザーの指定)。
+/// 以前は地図での大きさを1.08倍しただけだったため、引いた地図では形がとても小さくなっていた。
+/// その大きさが収める範囲に入らなければ、収まるまで縮める。
 nonisolated struct LiftedAreaPlacement: Equatable {
     /// 地図の範囲の縁から空ける余白(pt)。形が端に貼り付かないようにする。
     static let margin: CGFloat = 16
@@ -114,20 +108,23 @@ nonisolated struct LiftedAreaPlacement: Equatable {
         return area.standardized
     }
 
-    /// 形を囲む範囲`outlineBounds`を、`raisedScale`倍(収まらなければ収まるまで縮めて)で`visibleArea`の上半分
-    /// (`shapeArea`)の中央に置く。
-    /// `minimumSide`を渡すと、長い方の辺がその長さ(pt)に届くまで大きくする(収める範囲に収まる大きさまで)。
-    /// 形や範囲が空(レイアウト前など)なら、その場で`raisedScale`倍にするだけにする。
+    /// 浮かせた形の長い方の辺の長さ(pt)。地図の縮尺によらずこの大きさで見せる。
+    /// 横幅390ptの画面で、収める範囲(上半分から余白と吹き出しを除いた所)の高さとほぼ同じ。
+    static let displaySide: CGFloat = 200
+
+    /// 形を囲む範囲`outlineBounds`を、長い方の辺が`side`(pt)になる大きさ(収まらなければ収まるまで縮めて)で
+    /// `visibleArea`の上半分(`shapeArea`)の中央に置く。
+    /// 形や範囲が空(レイアウト前など)なら、その場で`fallbackScale`倍にするだけにする。
     static func centered(
-        outlineBounds: CGRect, in visibleArea: CGRect, raisedScale: CGFloat, minimumSide: CGFloat = 0
+        outlineBounds: CGRect, in visibleArea: CGRect, side: CGFloat = displaySide, fallbackScale: CGFloat = 1.08
     ) -> LiftedAreaPlacement {
         let available = shapeArea(in: visibleArea)
         guard !outlineBounds.isEmpty, !visibleArea.isEmpty, available.width > 0, available.height > 0 else {
-            return around(CGPoint(x: outlineBounds.midX, y: outlineBounds.midY), scale: raisedScale, to: nil)
+            return around(CGPoint(x: outlineBounds.midX, y: outlineBounds.midY), scale: fallbackScale, to: nil)
         }
         let fittingScale = min(available.width / outlineBounds.width, available.height / outlineBounds.height)
-        let readableScale = minimumSide / max(outlineBounds.width, outlineBounds.height)
-        let scale = min(max(raisedScale, readableScale), fittingScale)
+        let sizedScale = side / max(outlineBounds.width, outlineBounds.height)
+        let scale = min(sizedScale, fittingScale)
         return around(
             CGPoint(x: outlineBounds.midX, y: outlineBounds.midY),
             scale: scale,
@@ -257,7 +254,8 @@ nonisolated enum AreaPressLevels {
     /// 画面の4分の3ほどになり、隣の県の端も見える縮尺。23区(約30km)は100pt足らずで、
     /// 23区から始めると県の中のどこを押したのか分かりにくい。
     /// 1.8.0 (31)〜(32)は150kmだったが、もう少し寄った縮尺から県で浮かせたいとの要望で120kmにした(1.8.0 (33))。
-    static let prefectureFirstMinimumWidthMeters: Double = 120_000
+    /// さらに寄った縮尺から県で浮かせたいとの要望で80kmにした(1.8.1)。
+    static let prefectureFirstMinimumWidthMeters: Double = 80_000
 
     /// 浮かせる段を、押し始めに浮かせる順に並べる。最後は必ず市区町村(指の下の区域そのもの)。
     /// - Parameters:

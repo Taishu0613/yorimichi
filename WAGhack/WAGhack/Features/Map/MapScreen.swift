@@ -854,9 +854,8 @@ struct MapScreen: View {
                 // 離した・払い始めた・別の場所を押し直したら、そこで止める。
                 guard !Task.isCancelled, areaLift.liftedArea?.area.code == upper.boundary.code,
                       DesignatedCityPressPolicy.isHoldingStill(areaLift.translation) else { return }
-                var lowerArea = liftedArea(of: lower.boundary, as: lower.kind, at: coordinate, position: position, proxy: proxy)
-                // 引いた地図では下の段が数ptしかないことがあるので、潜り込んだ先を読める大きさで見せる。
-                lowerArea.minimumSide = LiftedArea.steppedDownMinimumSide
+                // 下の段も、浮かせた形はいつもの大きさで見せる(`LiftedAreaPlacement.displaySide`)。
+                let lowerArea = liftedArea(of: lower.boundary, as: lower.kind, at: coordinate, position: position, proxy: proxy)
                 if reduceMotion {
                     areaLift.lift(lowerArea)
                 } else {
