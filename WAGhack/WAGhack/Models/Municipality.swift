@@ -3,6 +3,7 @@
 //  WAGhack
 //
 
+import Foundation
 import SwiftData
 
 @Model
