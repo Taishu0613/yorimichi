@@ -15,7 +15,7 @@ struct MapScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \SavedPlace.savedAt, order: .reverse) private var savedPlaces: [SavedPlace]
-    @Query(MapScreen.municipalityDescriptor) private var municipalities: [Municipality]
+    @Query(Municipality.summaryDescriptor()) private var municipalities: [Municipality]
     @Query private var visitedPrefectures: [VisitedPrefecture]
 
     /// 現在地が分かるまでは前回見ていた範囲を見せる(`MapRegionMemory`参照)。初回起動などで無ければ従来どおり自動。
@@ -157,16 +157,6 @@ struct MapScreen: View {
     /// 待たされるため、表示範囲の半分まで許容する。初期表示の地球儀視点は数千km離れているので区別できる。
     private static var cameraArrivalTolerance: CLLocationDistance { focusSpanMeters / 2 }
 
-    /// 地図画面で使う列(集計と住所照合に必要な分)だけを読み込む。みどころ・歴史のテキストはマスタ全体で
-    /// 約1MBあり、全件を画面生成時にメインスレッドで読み込むと体感できる固まりになるため除外する。
-    /// 除外した列も、市区町村詳細などで実際にアクセスした時点でSwiftDataが個別に読み込む。
-    private static var municipalityDescriptor: FetchDescriptor<Municipality> {
-        var descriptor = FetchDescriptor<Municipality>(sortBy: [SortDescriptor(\.code)])
-        descriptor.propertiesToFetch = [
-            \.code, \.prefectureCode, \.prefectureName, \.municipalityName, \.isPrefecture,
-        ]
-        return descriptor
-    }
 
     private var selectedPlace: SavedPlace? {
         savedPlaces.first { $0.persistentModelID == selectedPlaceID }

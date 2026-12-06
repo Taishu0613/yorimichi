@@ -10,7 +10,8 @@ struct PrefectureExplorationScreen: View {
     let name: String
 
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \Municipality.code) private var municipalities: [Municipality]
+    /// 集計に使う列と、行に出すみどころだけ読む(`Municipality.summaryDescriptor`)。画面へ進む瞬間に固まらないように。
+    @Query(Municipality.summaryDescriptor(adding: [\.famousThingsTrivia])) private var municipalities: [Municipality]
     @Query private var savedPlaces: [SavedPlace]
     @Query private var visitedPrefectures: [VisitedPrefecture]
     @State private var store = SavedPlacesStore()

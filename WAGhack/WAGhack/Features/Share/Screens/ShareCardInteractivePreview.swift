@@ -160,7 +160,10 @@ struct ShareCardInteractivePreview: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipShape(shape)
             .overlay(shape.stroke(Pop.border, lineWidth: 1))
-            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            // 影はカードと同じ角丸の形から落とす。中身(カード・動画)に影を付けると、指で動かすたび・動画の1コマごとに
+            // カード全体を画面外で描き直して影の形を求め直すため重い。形だけなら一度描けば使い回せる。
+            // 中身は角丸いっぱいに描かれる(縦横比をそろえてある・動画は黒で埋める)ので、下の白は見えない。
+            .background(shape.fill(Color.white).shadow(color: .black.opacity(0.12), radius: 10, y: 4))
             .frame(maxWidth: .infinity)
             .accessibilityElement()
             .accessibilityLabel(model.isVideoSticker ? "シェアする動画のプレビュー" : "シェアする画像のプレビュー")

@@ -70,3 +70,21 @@ final class Municipality {
         return true
     }
 }
+
+extension Municipality {
+    /// 踏破率の集計と住所の照合に使う列だけを読み込む取り出し方(コード順)。
+    ///
+    /// みどころ・歴史・スポットの文章はマスタ全体で数MBあり、全件(約1,900件)をまるごと読むと、画面を開いた瞬間に
+    /// メインスレッドが固まる(旅の記録のシートでは集計と合わせて約0.1秒、シミュレータで計測)。除外した列も、市区町村詳細などで実際に
+    /// アクセスした時点でSwiftDataがその行だけ読み込む。
+    /// - Parameter extraProperties: 一覧の行に出すなど、全件で使う列を足すとき(都道府県ページのみどころの1文など)。
+    static func summaryDescriptor(
+        adding extraProperties: [PartialKeyPath<Municipality>] = []
+    ) -> FetchDescriptor<Municipality> {
+        var descriptor = FetchDescriptor<Municipality>(sortBy: [SortDescriptor(\.code)])
+        descriptor.propertiesToFetch = [
+            \.code, \.prefectureCode, \.prefectureName, \.municipalityName, \.isPrefecture,
+        ] + extraProperties
+        return descriptor
+    }
+}
