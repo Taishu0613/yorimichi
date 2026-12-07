@@ -88,4 +88,19 @@ extension Municipality {
         ] + extraProperties
         return descriptor
     }
+
+    /// `summaryDescriptor`を1つの都道府県の行(県そのものの行を含む)だけに絞ったもの。
+    ///
+    /// 踏破率の集計は都道府県ごとに独立している(`ExplorationProgressCalculator.summarize`)ので、県を絞って集計しても、
+    /// その県の制覇率・政令指定都市・東京23区は全件で集計したときと同じになる。1つの県だけを見せる画面(都道府県のページ・
+    /// 東京23区のページ)で使う。地図から区域の詳細を開くと、これらの画面も詳細の裏に積まれて同時に作られるため、
+    /// 全件(約1,900件)をみどころの1文ごと読むと、シートが出る前にメインスレッドが固まっていた(シミュレータで計測)。
+    static func summaryDescriptor(
+        prefectureCode: String,
+        adding extraProperties: [PartialKeyPath<Municipality>] = []
+    ) -> FetchDescriptor<Municipality> {
+        var descriptor = summaryDescriptor(adding: extraProperties)
+        descriptor.predicate = #Predicate<Municipality> { $0.prefectureCode == prefectureCode }
+        return descriptor
+    }
 }

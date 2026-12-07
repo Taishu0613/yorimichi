@@ -51,6 +51,8 @@ struct MapScreen: View {
     @State private var pressedAreaNameHideTask: Task<Void, Never>?
     @State private var actionTask: Task<Void, Never>?
     @State private var focusTask: Task<Void, Never>?
+    /// 区域へ寄せる移動の準備中に止まったカメラの範囲では、ピースを入れ替えない(`MapAreaFocusGate`)。
+    @State private var areaFocusGate = MapAreaFocusGate()
     /// 最後にカメラが止まった時の表示範囲。区域へ寄せるアニメーションの長さを、そこからの変化量で決めるために使う。
     @State private var visibleMapRect: MKMapRect?
     @State private var mapHeight: CGFloat = 0
@@ -602,7 +604,10 @@ struct MapScreen: View {
                     visibleRect: context.rect, mapHeight: mapHeight, topInset: headerOverlayHeight, bottomInset: mapBottomInset
                 )
                 let scale = BoundaryMapScale(visibleRect: context.rect, mapWidthPoints: mapWidth)
-                puzzleStore.showRegion(MKCoordinateRegion(fullFrameRect), scale: scale)
+                // 区域へ寄せる移動がすぐ始まるなら、その移動が止まってから読み込む(`MapAreaFocusGate`)。
+                if !areaFocusGate.deferIfPreparing(MKCoordinateRegion(fullFrameRect), scale: scale) {
+                    puzzleStore.showRegion(MKCoordinateRegion(fullFrameRect), scale: scale)
+                }
                 areaEffect.cameraDidSettle(visibleRect: context.rect)
                 if let scale {
                     switchToMunicipalityPageIfZoomedIn(scale: scale)
@@ -1044,6 +1049,7 @@ struct MapScreen: View {
         let requestedPage = progressPage
         let focusPage = zoomPage ?? requestedPage
         let requestedSelection = selectedPlaceID
+        let gateRequest = areaFocusGate.beginPreparing()
         focusTask = Task {
             switch focusPage {
             case .municipalities:
@@ -1051,9 +1057,27 @@ struct MapScreen: View {
             case .prefectures:
                 await puzzleStore.prepareFocusRect(forPrefecture: municipality.prefectureCode)
             }
-            guard !Task.isCancelled, requestedPage == progressPage, requestedSelection == selectedPlaceID else { return }
-            focusMap(onAreaOf: municipality, at: coordinate, page: focusPage)
+            guard !Task.isCancelled, requestedPage == progressPage, requestedSelection == selectedPlaceID else {
+                // 寄せないなら、準備中に止まった範囲でピースを読み込む(古い範囲のまま残さない)。
+                showPuzzleRegion(areaFocusGate.finishPreparing(gateRequest, didMoveCamera: false))
+                return
+            }
+            let arrival = focusMap(onAreaOf: municipality, at: coordinate, page: focusPage)
+            _ = areaFocusGate.finishPreparing(gateRequest, didMoveCamera: true)
+            // すでにその範囲を表示していてカメラが動かなければ、止まった通知が来ない。移動が終わるころに、
+            // 通知が来なかった分だけ準備中に止まった範囲で読み込む(取り消されたときもここで読み込む)。
+            try? await Task.sleep(until: arrival + Self.areaFocusSettleGrace)
+            showPuzzleRegion(areaFocusGate.takePending())
         }
+    }
+
+    /// 寄せる移動が終わってから、止まった通知を待つ余裕。
+    private static let areaFocusSettleGrace: Duration = .milliseconds(300)
+
+    /// `MapAreaFocusGate`が預かっていた範囲でピースを読み込む。nilなら何もしない。
+    private func showPuzzleRegion(_ pending: MapAreaFocusGate.PendingRegion?) {
+        guard let pending else { return }
+        puzzleStore.showRegion(pending.region, scale: pending.scale)
     }
 
     /// ヘッダーの市区町村ページをタップしたら、表示中の都道府県の市区町村踏破率を開く。

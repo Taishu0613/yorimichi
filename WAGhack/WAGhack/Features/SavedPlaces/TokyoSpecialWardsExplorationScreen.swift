@@ -7,8 +7,11 @@ import SwiftUI
 /// 23区そのもののみどころ・都市伝説は持たない(23区は市ではないため)。区を押すと区の詳細へ進む(県 → 東京23区 → 区)。
 struct TokyoSpecialWardsExplorationScreen: View {
     @Environment(\.modelContext) private var modelContext
-    /// 集計に使う列と、行に出すみどころだけ読む(`Municipality.summaryDescriptor`)。画面へ進む瞬間に固まらないように。
-    @Query(Municipality.summaryDescriptor(adding: [\.famousThingsTrivia])) private var municipalities: [Municipality]
+    /// 東京都の行の、集計に使う列と行に出すみどころだけ読む(`Municipality.summaryDescriptor(prefectureCode:adding:)`)。
+    /// 画面へ進む瞬間や、地図から区の詳細を開いて裏に積まれる瞬間に固まらないように。
+    @Query(Municipality.summaryDescriptor(
+        prefectureCode: TokyoSpecialWards.prefectureCode, adding: [\.famousThingsTrivia]
+    )) private var municipalities: [Municipality]
     @Query private var savedPlaces: [SavedPlace]
     @Query private var visitedPrefectures: [VisitedPrefecture]
     @State private var store = SavedPlacesStore()
