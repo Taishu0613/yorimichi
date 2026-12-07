@@ -1,0 +1,305 @@
+{
+ "units": "座標はpt(402x874)。動画は1206x2622pxなので×3。t は各クリップの頭からの秒",
+ "touch_latency_note": "press/pressDrag/pinch の t は命令開始+0.19秒(実測)の推定。tap は要素を探す時間を含むため、実際に押した時刻は events 側(画面の変化から測定)を見る",
+ "data_note": "訪問済みは 愛知県(名古屋市天白区・昭和区・名東区・日進市・長久手市)と東京都(千代田区・港区)の7か所だけ。京都府は都道府県としてだけ記録済み(市区町村は 0/36)。c06 で東山区を記録して 1/36 になる",
+ "clips": {
+  "c01_lift.mp4": {
+   "duration": 5.3,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.26,
+     "x": 198,
+     "y": 531,
+     "hold_before_move": 4.4,
+     "x2": 198,
+     "y2": 381,
+     "move_seconds": 0.6,
+     "hold_after_move": 0.05,
+     "note": "c01は長押しの途中で終わる(指は離していない)"
+    }
+   ],
+   "events": {
+    "京都府が浮く": 1.6,
+    "京都市へ": 2.9,
+    "京都市東山区へ": 4.1
+   }
+  },
+  "c02_swipeup.mp4": {
+   "duration": 10.398,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": -3.39,
+     "x": 198,
+     "y": 531,
+     "hold_before_move": 4.4,
+     "x2": 198,
+     "y2": 381,
+     "move_seconds": 0.6,
+     "hold_after_move": 0.05
+    }
+   ],
+   "events": {
+    "指が上へ動き始める": 1.05,
+    "指を離す": 1.65,
+    "詳細シートが開く": 2.0,
+    "写真が切り替わる": 5.6
+   },
+   "note": "c01・c02 は raw/c01c02_raw.mp4 を 0〜5.3秒 と 4.65〜15.05秒 に切り分けたもの。先頭のpressDragの t は負(押し始めはクリップより前)"
+  },
+  "c03_spots.mp4": {
+   "duration": 14.372,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.24,
+     "x": 201,
+     "y": 760,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 460,
+     "move_seconds": 1.5,
+     "hold_after_move": 0.3
+    },
+    {
+     "type": "pressDrag",
+     "t": 4.97,
+     "x": 201,
+     "y": 640,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 540,
+     "move_seconds": 1.25,
+     "hold_after_move": 0.4
+    }
+   ],
+   "events": {
+    "シートが全画面に広がる": 1.6,
+    "広がり終わる": 3.5,
+    "ゆっくり少しスクロール": 5.4,
+    "写真が切り替わる(紅葉→春の清水寺)": 7.0,
+    "写真が切り替わる(八坂神社の時計)": 12.0
+   },
+   "note": "始まりの写真は紅葉の清水寺。八坂神社(時計)の写真は終わり2秒ほどだけ"
+  },
+  "c04_tabs.mp4": {
+   "duration": 12.255,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.27,
+     "x": 201,
+     "y": 700,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 400,
+     "move_seconds": 1.36,
+     "hold_after_move": 0.3
+    },
+    {
+     "type": "pressDrag",
+     "t": 6.26,
+     "x": 201,
+     "y": 680,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 470,
+     "move_seconds": 1.05,
+     "hold_after_move": 0.3
+    }
+   ],
+   "events": {},
+   "note": "始まりの写真は春の清水寺。怪奇・都市伝説のカードは撮影前に「続きを読む」で開いてある"
+  },
+  "c05_neighbors.mp4": {
+   "duration": 12.808,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.28,
+     "x": 201,
+     "y": 75,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 800,
+     "move_seconds": 0.48,
+     "hold_after_move": 0.0
+    },
+    {
+     "type": "pressDrag",
+     "t": 3.96,
+     "x": 160,
+     "y": 330,
+     "hold_before_move": 0.05,
+     "x2": 200,
+     "y2": 620,
+     "move_seconds": 0.73,
+     "hold_after_move": 0.3
+    },
+    {
+     "type": "press",
+     "t": 6.05,
+     "x": 247,
+     "y": 445,
+     "hold": 0.9
+    },
+    {
+     "type": "press",
+     "t": 7.48,
+     "x": 195,
+     "y": 590,
+     "hold": 0.9
+    },
+    {
+     "type": "press",
+     "t": 8.92,
+     "x": 170,
+     "y": 662,
+     "hold": 0.9
+    }
+   ],
+   "events": {
+    "左京区が浮く(約)": 6.45,
+    "中京区が浮く(約)": 7.88,
+    "下京区が浮く(約)": 9.32
+   }
+  },
+  "c06_record.mp4": {
+   "duration": 15.48,
+   "gestures": [
+    {
+     "type": "hostLocation",
+     "t": 1.51,
+     "lat": 34.9949,
+     "lon": 135.785,
+     "note": "Mac側の simctl location set(下京区→東山区)。以後も同じ座標を0.7秒ごとに入れ直している"
+    },
+    {
+     "type": "tap",
+     "t": 7.75,
+     "x": 201,
+     "y": 786,
+     "note": "「京都市東山区を記録する」。t は画面が反応した時刻"
+    }
+   ],
+   "events": {
+    "東山区の縁が脈打つ(約)": 2.0,
+    "「初めての街です！」シートが上がり始める": 4.5,
+    "シートが広がる": 6.3,
+    "記録ボタンを押す": 7.75,
+    "東山区が塗られ 1/36 に": 8.3,
+    "お祝いシートが上がり始める": 9.45,
+    "「京都市東山区を初訪問！」の中身が出揃う(「京都市 はじめて！」付き)": 10.0,
+    "クリップ終わり(お祝いのまま)": 15.48
+   }
+  },
+  "c06b_colored.mp4": {
+   "duration": 3.837,
+   "gestures": [],
+   "events": {
+    "操作なし。京都市で東山区だけが塗られた地図(c06の冒頭と同じ範囲)": 0.0
+   }
+  },
+  "c07_zoomout.mp4": {
+   "duration": 14.07,
+   "gestures": [
+    {
+     "type": "tap",
+     "t": 1.073,
+     "xy": "290.5,80.0",
+     "label": "都道府県"
+    },
+    {
+     "type": "pinchMap",
+     "t": 5.48,
+     "center": [
+      201,
+      437
+     ],
+     "scale": 0.3
+    },
+    {
+     "type": "pinchMap",
+     "t": 6.79,
+     "center": [
+      201,
+      437
+     ],
+     "scale": 0.3
+    },
+    {
+     "type": "pinchMap",
+     "t": 8.07,
+     "center": [
+      201,
+      437
+     ],
+     "scale": 0.75
+    }
+   ],
+   "events": {
+    "都道府県の表示に切り替わり京都府へ引く": 2.5,
+    "1回目の縮小": 5.6,
+    "2回目の縮小": 7.0,
+    "3回目の縮小": 7.5,
+    "日本全体(愛知・東京・京都だけ白くない)": 9.5
+   }
+  },
+  "c08_hometown.mp4": {
+   "duration": 16.832,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.27,
+     "x": 273,
+     "y": 537,
+     "hold_before_move": 2.4,
+     "x2": 273,
+     "y2": 387,
+     "move_seconds": 0.6,
+     "hold_after_move": 0.05
+    },
+    {
+     "type": "pressDrag",
+     "t": 7.11,
+     "x": 201,
+     "y": 760,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 460,
+     "move_seconds": 1.0,
+     "hold_after_move": 0.2
+    },
+    {
+     "type": "pressDrag",
+     "t": 9.31,
+     "x": 201,
+     "y": 700,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 350,
+     "move_seconds": 1.0,
+     "hold_after_move": 0.2
+    },
+    {
+     "type": "pressDrag",
+     "t": 11.16,
+     "x": 201,
+     "y": 680,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 430,
+     "move_seconds": 0.83,
+     "hold_after_move": 0.3
+    }
+   ],
+   "events": {
+    "名古屋市が浮く": 1.8,
+    "名古屋市天白区へ": 3.0,
+    "指を離して詳細が開く": 5.2,
+    "怪奇・都市伝説が見える": 12.3
+   }
+  }
+ }
+}

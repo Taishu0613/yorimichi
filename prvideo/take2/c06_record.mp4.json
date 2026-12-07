@@ -1,0 +1,94 @@
+{
+ "t0": 1796627135.3377721,
+ "note": "hostLocationSet の後も同じ座標を0.7秒ごとに simctl location set で入れ直している(録画終了まで)",
+ "commands": [
+  {
+   "op": "hostLocationSet",
+   "where": "34.9949,135.7850"
+  },
+  {
+   "op": "waitFor",
+   "label": "京都市東山区を記録する",
+   "timeout": 30
+  },
+  {
+   "op": "wait",
+   "s": 1.5
+  },
+  {
+   "op": "tap",
+   "label": "京都市東山区を記録する"
+  },
+  {
+   "op": "wait",
+   "s": 6
+  },
+  {
+   "op": "shot",
+   "name": "c06end"
+  },
+  {
+   "op": "dump",
+   "name": "tree_c06end"
+  }
+ ],
+ "results": [
+  {
+   "op": "hostLocationSet",
+   "where": "34.9949,135.7850",
+   "start": 1796627136.84783,
+   "end": 1796627136.9560168,
+   "result": "ok",
+   "t_start": 1.51,
+   "t_end": 1.618
+  },
+  {
+   "op": "waitFor",
+   "result": "found",
+   "end": 1796627140.096187,
+   "start": 1796627136.9901109,
+   "t_start": 1.652,
+   "t_end": 4.758
+  },
+  {
+   "result": "ok",
+   "op": "wait",
+   "start": 1796627140.096195,
+   "end": 1796627141.606226,
+   "t_start": 4.758,
+   "t_end": 6.268
+  },
+  {
+   "result": "tapped 201.16003316749584,786.1434494195687",
+   "end": 1796627143.555927,
+   "op": "tap",
+   "start": 1796627141.606241,
+   "t_start": 6.268,
+   "t_end": 8.218
+  },
+  {
+   "result": "ok",
+   "end": 1796627149.56004,
+   "op": "wait",
+   "start": 1796627143.555949,
+   "t_start": 8.218,
+   "t_end": 14.222
+  },
+  {
+   "op": "shot",
+   "start": 1796627149.560061,
+   "end": 1796627149.710844,
+   "result": "ok",
+   "t_start": 14.222,
+   "t_end": 14.373
+  },
+  {
+   "op": "dump",
+   "end": 1796627149.889514,
+   "start": 1796627149.710851,
+   "result": "ok",
+   "t_start": 14.373,
+   "t_end": 14.552
+  }
+ ]
+}

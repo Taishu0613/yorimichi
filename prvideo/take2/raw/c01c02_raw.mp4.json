@@ -1,0 +1,42 @@
+{
+ "t0": 1796626862.329912,
+ "note": "hostLocationSet の後も同じ座標を0.7秒ごとに simctl location set で入れ直している(録画終了まで)",
+ "commands": [
+  {
+   "op": "hostLocationSet",
+   "where": "-"
+  },
+  {
+   "op": "pressDrag",
+   "x": 198,
+   "y": 531,
+   "dur": 4.4,
+   "x2": 198,
+   "y2": 381,
+   "v": 250,
+   "hold": 0.05
+  },
+  {
+   "op": "wait",
+   "s": 8
+  }
+ ],
+ "results": [
+  {
+   "end": 1796626868.9995,
+   "result": "ok",
+   "start": 1796626863.4002461,
+   "op": "pressDrag",
+   "t_start": 1.07,
+   "t_end": 6.67
+  },
+  {
+   "end": 1796626877.00951,
+   "result": "ok",
+   "op": "wait",
+   "start": 1796626868.999505,
+   "t_start": 6.67,
+   "t_end": 14.68
+  }
+ ]
+}
