@@ -1,0 +1,254 @@
+{
+ "units": "座標はpt(402x874)。動画は1206x2622pxなので×3。t は各クリップの頭からの秒",
+ "touch_latency_note": "press/pressDrag/pinch の t は命令開始+0.19秒(実測)の推定。tap は要素を探す時間を含む",
+ "clips": {
+  "c01_lift.mp4": {
+   "duration": 5.3,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.26,
+     "x": 201,
+     "y": 507,
+     "hold_before_move": 4.4,
+     "x2": 201,
+     "y2": 357,
+     "move_seconds": 0.6,
+     "hold_after_move": 0.05,
+     "note": "c01は長押しの途中で終わる(指は離していない)"
+    }
+   ],
+   "events": {
+    "京都府が浮く": 1.65,
+    "京都市へ": 2.85,
+    "京都市東山区へ": 4.05
+   }
+  },
+  "c02_swipeup.mp4": {
+   "duration": 10.4,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": -3.34,
+     "x": 201,
+     "y": 507,
+     "hold_before_move": 4.4,
+     "x2": 201,
+     "y2": 357,
+     "move_seconds": 0.6,
+     "hold_after_move": 0.05
+    }
+   ],
+   "events": {
+    "指が上へ動き始める": 1.05,
+    "指を離す": 1.7,
+    "詳細シートが開く": 1.95,
+    "写真が切り替わる(紅葉→春の清水寺)": 7.4
+   },
+   "note": "c02は長押しの途中から始まる。先頭のpressDragの t は負(押し始めはクリップより前)"
+  },
+  "c03_spots.mp4": {
+   "duration": 13.255,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.29,
+     "x": 201,
+     "y": 760,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 460,
+     "move_seconds": 1.5,
+     "hold_after_move": 0.3
+    },
+    {
+     "type": "pressDrag",
+     "t": 5.04,
+     "x": 201,
+     "y": 640,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 540,
+     "move_seconds": 1.25,
+     "hold_after_move": 0.4
+    }
+   ]
+  },
+  "c04_tabs.mp4": {
+   "duration": 11.938,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.27,
+     "x": 201,
+     "y": 700,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 400,
+     "move_seconds": 1.36,
+     "hold_after_move": 0.3
+    },
+    {
+     "type": "pressDrag",
+     "t": 5.95,
+     "x": 201,
+     "y": 680,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 470,
+     "move_seconds": 1.05,
+     "hold_after_move": 0.3
+    }
+   ]
+  },
+  "c05_neighbors.mp4": {
+   "duration": 12.523,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.25,
+     "x": 201,
+     "y": 75,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 800,
+     "move_seconds": 0.48,
+     "hold_after_move": 0.0
+    },
+    {
+     "type": "pressDrag",
+     "t": 3.95,
+     "x": 160,
+     "y": 330,
+     "hold_before_move": 0.05,
+     "x2": 200,
+     "y2": 620,
+     "move_seconds": 0.73,
+     "hold_after_move": 0.3
+    },
+    {
+     "type": "press",
+     "t": 5.89,
+     "x": 247,
+     "y": 445,
+     "hold": 0.9
+    },
+    {
+     "type": "press",
+     "t": 7.4,
+     "x": 195,
+     "y": 590,
+     "hold": 0.9
+    },
+    {
+     "type": "press",
+     "t": 8.84,
+     "x": 170,
+     "y": 662,
+     "hold": 0.9
+    }
+   ],
+   "events": {
+    "左京区が浮く": 6.3,
+    "中京区が浮く": 7.8,
+    "下京区が浮く": 9.25
+   }
+  },
+  "c07_zoomout.mp4": {
+   "duration": 13.962,
+   "gestures": [
+    {
+     "type": "tap",
+     "t": 1.12,
+     "xy": "290.5,80.0",
+     "label": "都道府県",
+     "note": "要素の待ちを含むため、実際のタップは t より遅れることがある(画面の切り替わりで確認)"
+    },
+    {
+     "type": "pinchMap",
+     "t": 5.58,
+     "center": [
+      201,
+      437
+     ],
+     "scale": 0.3,
+     "note": "2本指ピンチ(縮小)。指の位置はXCUITestが決めるため中心のみ"
+    },
+    {
+     "type": "pinchMap",
+     "t": 6.9,
+     "center": [
+      201,
+      437
+     ],
+     "scale": 0.3,
+     "note": "2本指ピンチ(縮小)。指の位置はXCUITestが決めるため中心のみ"
+    },
+    {
+     "type": "pinchMap",
+     "t": 8.21,
+     "center": [
+      201,
+      437
+     ],
+     "scale": 0.75,
+     "note": "2本指ピンチ(縮小)。指の位置はXCUITestが決めるため中心のみ"
+    }
+   ]
+  },
+  "c08_hometown.mp4": {
+   "duration": 16.848,
+   "gestures": [
+    {
+     "type": "pressDrag",
+     "t": 1.25,
+     "x": 273,
+     "y": 537,
+     "hold_before_move": 2.4,
+     "x2": 273,
+     "y2": 387,
+     "move_seconds": 0.6,
+     "hold_after_move": 0.05
+    },
+    {
+     "type": "pressDrag",
+     "t": 6.58,
+     "x": 201,
+     "y": 760,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 460,
+     "move_seconds": 1.0,
+     "hold_after_move": 0.2
+    },
+    {
+     "type": "pressDrag",
+     "t": 8.78,
+     "x": 201,
+     "y": 700,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 350,
+     "move_seconds": 1.0,
+     "hold_after_move": 0.2
+    },
+    {
+     "type": "pressDrag",
+     "t": 11.18,
+     "x": 201,
+     "y": 680,
+     "hold_before_move": 0.05,
+     "x2": 201,
+     "y2": 430,
+     "move_seconds": 0.83,
+     "hold_after_move": 0.3
+    }
+   ],
+   "events": {
+    "名古屋市が浮く": 1.65,
+    "名古屋市天白区へ": 2.9,
+    "指を離して詳細が開く": 4.6
+   }
+  }
+ }
+}
