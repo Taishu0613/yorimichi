@@ -12,7 +12,8 @@ struct FirstVisitCardPreview: View {
     let openEditor: () -> Void
 
     @Environment(SilhouetteMapStore.self) private var environmentStore: SilhouetteMapStore?
-    @Query(sort: \Municipality.code) private var municipalities: [Municipality]
+    /// 集計に使う列だけ読む(`Municipality.summaryDescriptor`)。お祝いのシートが出る瞬間に固まらないように。
+    @Query(Municipality.summaryDescriptor()) private var municipalities: [Municipality]
     @Query private var savedPlaces: [SavedPlace]
     @Query private var visitedPrefectures: [VisitedPrefecture]
     @State private var summaryStore = SavedPlacesStore()

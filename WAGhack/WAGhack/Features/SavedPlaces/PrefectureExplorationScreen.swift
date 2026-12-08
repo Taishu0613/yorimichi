@@ -10,13 +10,21 @@ struct PrefectureExplorationScreen: View {
     let name: String
 
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \Municipality.code) private var municipalities: [Municipality]
+    /// この県の行の、集計に使う列と行に出すみどころだけ読む(`Municipality.summaryDescriptor(prefectureCode:adding:)`)。
+    /// 画面へ進む瞬間や、地図から詳細を開いて裏に積まれる瞬間に固まらないように。
+    @Query private var municipalities: [Municipality]
     @Query private var savedPlaces: [SavedPlace]
     @Query private var visitedPrefectures: [VisitedPrefecture]
     @State private var store = SavedPlacesStore()
     /// マップのシート内でだけ渡される。プレビューなど渡されない場所では地図を出さない。
     @Environment(SilhouetteMapStore.self) private var silhouetteStore: SilhouetteMapStore?
     @State private var isPresentingShare = false
+
+    init(prefectureCode: String, name: String) {
+        self.prefectureCode = prefectureCode
+        self.name = name
+        _municipalities = Query(Municipality.summaryDescriptor(prefectureCode: prefectureCode, adding: [\.famousThingsTrivia]))
+    }
 
     var body: some View {
         let summary = store.summary(municipalities: municipalities, savedPlaces: savedPlaces, visitedPrefectures: visitedPrefectures)

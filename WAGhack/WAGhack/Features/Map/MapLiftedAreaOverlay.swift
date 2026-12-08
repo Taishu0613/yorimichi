@@ -140,8 +140,7 @@ struct LiftedAreaNarrowing {
     /// 区を潜り込んだ大きさで置く置き方。市の形はここまで大きくし、区の形はここから落ち着かせる。
     static func divePlacement(of ward: LiftedArea) -> LiftedAreaPlacement {
         LiftedAreaPlacement.centered(
-            outlineBounds: ward.outline.boundingRect, in: ward.visibleArea, raisedScale: LiftedAreaPiece.raisedScale * diveZoom,
-            minimumSide: ward.minimumSide * diveZoom
+            outlineBounds: ward.outline.boundingRect, in: ward.visibleArea, side: LiftedAreaPlacement.displaySide * diveZoom
         )
     }
 
@@ -160,8 +159,7 @@ private struct LiftedAreaNarrowingPiece: View {
 
     var body: some View {
         let cityPlacement = LiftedAreaPlacement.centered(
-            outlineBounds: narrowing.city.outline.boundingRect, in: narrowing.city.visibleArea,
-            raisedScale: LiftedAreaPiece.raisedScale, minimumSide: narrowing.city.minimumSide
+            outlineBounds: narrowing.city.outline.boundingRect, in: narrowing.city.visibleArea
         )
         let placement = isZoomed ? LiftedAreaNarrowing.divePlacement(of: ward) : cityPlacement
         // `scaleEffect`で大きくすると線まで太くなるので、形の方を動かす(`PlacedOutlineShape`)。
@@ -170,8 +168,10 @@ private struct LiftedAreaNarrowingPiece: View {
         // 上の段は地図での色のまま描く(`LiftedAreaLook`)。下の段がその上に現れ、上の段が消えていくので、色も上の段から下の段へ移る。
         let look = LiftedAreaLook(narrowing.city.tone)
         ZStack {
+            // 影は下地の形だけから落とす(`LiftedAreaPiece`と同じ理由)。
             PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
                 .fill(LiftedAreaLook.backing, style: FillStyle(eoFill: true))
+                .shadow(color: .black.opacity(0.3), radius: 12, y: 8)
             PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
                 .fill(look.fill, style: FillStyle(eoFill: true))
             PlacedOutlineShape(path: narrowing.wardLines, placement: placement)
@@ -179,7 +179,6 @@ private struct LiftedAreaNarrowingPiece: View {
             PlacedOutlineShape(path: narrowing.city.outline, placement: placement)
                 .stroke(look.stroke, style: StrokeStyle(lineWidth: outlineWidth, lineCap: .round, lineJoin: .round))
         }
-        .shadow(color: .black.opacity(0.3), radius: 12, y: 8)
         .allowsHitTesting(false)
         .onAppear {
             withAnimation(.easeInOut(duration: LiftedAreaNarrowing.zoomSeconds)) {
@@ -243,12 +242,11 @@ private struct LiftedAreaPiece: View {
             return LiftedAreaNarrowing.divePlacement(of: liftedArea)
         }
         guard isRaised else { return .identity }
-        // 動きを減らす設定でも、指に隠れないよう中央へは運ぶ(拡大だけやめる)。
+        // 動きを減らす設定でも、指に隠れないよう中央へ運び、いつもの大きさで見せる。
         return LiftedAreaPlacement.centered(
             outlineBounds: liftedArea.outline.boundingRect,
             in: liftedArea.visibleArea,
-            raisedScale: reduceMotion ? 1 : Self.raisedScale,
-            minimumSide: liftedArea.minimumSide
+            fallbackScale: reduceMotion ? 1 : Self.raisedScale
         )
     }
 
@@ -277,6 +275,9 @@ private struct LiftedAreaPiece: View {
         PlacedOutlineShape(path: liftedArea.outline, placement: placement)
             // 飛び地(穴)は塗らない。
             .fill(LiftedAreaLook.backing.opacity(isRaised ? 1 : 0), style: FillStyle(eoFill: true))
+            // 影は下地の形だけから落とす。塗り・縁取りを重ねた全体に付けると、浮かせる・戻す・潜り込む動きの1コマごとに、
+            // 地図の大きさの画像を画面外で描いてからぼかすことになり重い(区域の形はほぼ下地と同じなので見た目は変わらない)。
+            .shadow(color: .black.opacity(isRaised ? 0.3 : 0), radius: 12, y: 8)
             .overlay {
                 PlacedOutlineShape(path: liftedArea.outline, placement: placement)
                     .fill(look.fill, style: FillStyle(eoFill: true))
@@ -285,7 +286,6 @@ private struct LiftedAreaPiece: View {
                 PlacedOutlineShape(path: liftedArea.outline, placement: placement)
                     .stroke(look.stroke, style: StrokeStyle(lineWidth: Self.outlineWidth, lineCap: .round, lineJoin: .round))
             }
-            .shadow(color: .black.opacity(isRaised ? 0.3 : 0), radius: 12, y: 8)
             // 吹き出しは下端の点が運んだ形の上端に来るように置く。図形の大きさを変えないようoverlayで重ねる。
             .overlay(alignment: .topLeading) {
                 MapAreaNameCallout(

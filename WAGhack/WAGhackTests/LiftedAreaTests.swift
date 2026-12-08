@@ -73,28 +73,33 @@ struct LiftedAreaPlacementTests {
         #expect(shapeArea.maxY <= visibleArea.midY)
     }
 
-    @Test func 小さな区域は浮かせた拡大率のまま上半分の中央へ運ぶ() {
+    @Test func 小さな区域もいつもの大きさにして上半分の中央へ運ぶ() {
         let bounds = CGRect(x: 300, y: 500, width: 40, height: 20)
-        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08)
+        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea)
 
-        #expect(placement.scale == 1.08)
+        // 長い方の辺が200ptになる(収める範囲は368×154ptなので収まる)。
+        #expect(abs(placement.scale - 5) < 0.001)
         let shapeArea = LiftedAreaPlacement.shapeArea(in: visibleArea)
         let center = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
         #expect(abs(center.x - shapeArea.midX) < 0.001 && abs(center.y - shapeArea.midY) < 0.001)
     }
 
-    @Test func 上の段から降りてきた小さな区域は読める大きさまで大きくする() {
-        let bounds = CGRect(x: 300, y: 500, width: 10, height: 4)
-        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08, minimumSide: 140)
-        #expect(abs(placement.scale - 14) < 0.001)
+    @Test func 地図の縮尺によらず同じ大きさで見せる() {
+        // 引いた地図(小さく写った形)と寄った地図(大きく写った形)で、浮かせた後の大きさは同じ。
+        let small = CGRect(x: 300, y: 500, width: 10, height: 4)
+        let large = CGRect(x: 0, y: 0, width: 1_000, height: 400)
+        let smallPlaced = LiftedAreaPlacement.centered(outlineBounds: small, in: visibleArea)
+        let largePlaced = LiftedAreaPlacement.centered(outlineBounds: large, in: visibleArea)
+        #expect(abs(small.width * smallPlaced.scale - LiftedAreaPlacement.displaySide) < 0.001)
+        #expect(abs(large.width * largePlaced.scale - LiftedAreaPlacement.displaySide) < 0.001)
         // 収める範囲(上半分から余白と吹き出しを除いて368×154pt)より大きくはしない。
-        let capped = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08, minimumSide: 1_000)
+        let capped = LiftedAreaPlacement.centered(outlineBounds: small, in: visibleArea, side: 1_000)
         #expect(abs(capped.scale - 36.8) < 0.001)
     }
 
     @Test func 大きな区域は余白を残して上半分に収まるまで縮める() {
         let bounds = CGRect(x: -200, y: 0, width: 800, height: 400)
-        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea, raisedScale: 1.08)
+        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: visibleArea)
 
         let topLeft = placement.apply(to: CGPoint(x: bounds.minX, y: bounds.minY))
         let bottomRight = placement.apply(to: CGPoint(x: bounds.maxX, y: bounds.maxY))
@@ -105,7 +110,7 @@ struct LiftedAreaPlacementTests {
 
     @Test func 見える範囲が分からなければその場で拡大するだけにする() {
         let bounds = CGRect(x: 100, y: 100, width: 50, height: 50)
-        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: .zero, raisedScale: 1.08)
+        let placement = LiftedAreaPlacement.centered(outlineBounds: bounds, in: .zero, fallbackScale: 1.08)
 
         let center = placement.apply(to: CGPoint(x: bounds.midX, y: bounds.midY))
         #expect(abs(center.x - bounds.midX) < 0.001 && abs(center.y - bounds.midY) < 0.001)
@@ -140,10 +145,10 @@ struct AreaPressLevelsTests {
         // 政令市・23区の外なら、県から市区町村へ直接降りる。
         #expect(AreaPressLevels.levels(visibleWidthMeters: 200_000, isInCity: false, cityFitsOnScreen: false)
             == [.prefecture, .municipality])
-        // 横幅120kmちょうどから県で始める。
-        #expect(AreaPressLevels.levels(visibleWidthMeters: 120_000, isInCity: false, cityFitsOnScreen: false)
+        // 横幅80kmちょうどから県で始める。
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 80_000, isInCity: false, cityFitsOnScreen: false)
             == [.prefecture, .municipality])
-        #expect(AreaPressLevels.levels(visibleWidthMeters: 119_000, isInCity: false, cityFitsOnScreen: false) == [.municipality])
+        #expect(AreaPressLevels.levels(visibleWidthMeters: 79_000, isInCity: false, cityFitsOnScreen: false) == [.municipality])
     }
 
     @Test func 中くらいの縮尺では市が収まれば市から始める() {

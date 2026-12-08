@@ -62,7 +62,8 @@ struct ShareCardSheet: View {
     @Environment(SilhouetteMapStore.self) private var environmentStore: SilhouetteMapStore?
     /// アプリに戻ったときに動画のプレビューを流し直すのに使う(1.8.0 (19))。
     @Environment(\.scenePhase) private var scenePhase
-    @Query(sort: \Municipality.code) private var municipalities: [Municipality]
+    /// 集計に使う列だけ読む(`Municipality.summaryDescriptor`)。シートを開く瞬間に固まらないように。
+    @Query(Municipality.summaryDescriptor()) private var municipalities: [Municipality]
     @Query private var savedPlaces: [SavedPlace]
     @Query private var visitedPrefectures: [VisitedPrefecture]
     @State private var summaryStore = SavedPlacesStore()
@@ -111,6 +112,8 @@ struct ShareCardSheet: View {
     /// 写真を2つ以上敷いたとき、1枚目と違うカスタム(1.8.1 (5))を載せる写真の中身。ほかの写真は`model`の中身のまま。
     @State private var pageSubjects: [UUID: ShareCardSubject] = [:]
     @State private var rendered: RenderedShareCard?
+    /// `rendered`を書き出したときのカスタムの文字。文字だけが変わったときは、打ち終わるまで書き出しを待つ。
+    @State private var renderedText: TypedText?
 
     // MARK: 位置
 
@@ -373,9 +376,24 @@ struct ShareCardSheet: View {
                 return
             }
             guard !isInteracting else { return }
+            // カスタムの文字を打っている間は、1文字ごとに画像(1080×1920)を書き出さない。打つ手が止まってから描く。
+            // 書き出しはメインスレッドで行うので、1文字ごとに描くと文字入力がもたつく。
+            // 文字が変わるたびにこのタスクは取り消されるので、待っている間に次の文字が来れば前の書き出しはしない。
+            let text = TypedText(customSpot: customSpot, pageCustomSpots: pageCustomSpots(for: selection))
+            if let renderedText, renderedText != text {
+                do {
+                    try await Task.sleep(for: Self.typingRenderDelay)
+                } catch {
+                    return
+                }
+            }
+            renderedText = text
             rendered = ShareCardRenderer.render(model)
         }
     }
+
+    /// カスタムの文字を打ち終えたとみなすまでの間。
+    private static let typingRenderDelay: Duration = .milliseconds(350)
 
     private var customSpot: ShareCardCustomSpot {
         ShareCardCustomSpot(name: customSpotName, detail: customSpotDetail)
@@ -595,6 +613,12 @@ struct ShareCardSheet: View {
     }
 
     /// 1枚目と違うカスタムを載せる写真と、その設定(1.8.1 (5))。
+    /// カスタムの文字(1枚目と2枚目以降)。
+    private struct TypedText: Equatable {
+        let customSpot: ShareCardCustomSpot
+        let pageCustomSpots: [PageCustomSpot]
+    }
+
     private struct PageCustomSpot: Hashable {
         let id: UUID
         let setting: ShareCardCustomSpotSetting

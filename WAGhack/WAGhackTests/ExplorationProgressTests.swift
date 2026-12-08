@@ -115,6 +115,59 @@ struct ExplorationProgressTests {
         #expect(store.summary(municipalities: [municipality], savedPlaces: remaining).progress.visited == 0)
     }
 
+    /// 都道府県のページ・東京23区のページは、その県の行だけを読んで集計する(地図から詳細を開くときに固まらないように)。
+    @MainActor
+    @Test func 県の行だけを読んで集計しても県の制覇率と23区と政令指定都市は全件のときと同じ() throws {
+        let container = try ModelContainer(
+            for: Municipality.self, SavedPlace.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let rows: [(String, String, String, Bool)] = [
+            ("13000", "東京都", "", true), ("13101", "東京都", "千代田区", false), ("13113", "東京都", "渋谷区", false),
+            ("13201", "東京都", "八王子市", false),
+            ("14000", "神奈川県", "", true), ("14100", "神奈川県", "横浜市", false),
+            ("14101", "神奈川県", "横浜市鶴見区", false), ("14102", "神奈川県", "横浜市神奈川区", false),
+        ]
+        var byCode: [String: Municipality] = [:]
+        for (code, prefectureName, name, isPrefecture) in rows {
+            let municipality = Municipality(
+                code: code, prefectureName: prefectureName, municipalityName: name,
+                prefectureKana: "", municipalityKana: "", isPrefecture: isPrefecture,
+                prefectureCode: String(code.prefix(2)), historyTrivia: "", famousThingsTrivia: "\(name)のみどころ"
+            )
+            context.insert(municipality)
+            byCode[code] = municipality
+        }
+        let visits = ["13113", "13201", "14101"].map { code in
+            SavedPlace(address: code, latitude: 0, longitude: 0, municipality: byCode[code])
+        }
+        visits.forEach(context.insert)
+        try context.save()
+
+        let all = try context.fetch(Municipality.summaryDescriptor(adding: [\.famousThingsTrivia]))
+        for prefectureCode in ["13", "14"] {
+            let scoped = try context.fetch(
+                Municipality.summaryDescriptor(prefectureCode: prefectureCode, adding: [\.famousThingsTrivia])
+            )
+            #expect(scoped.allSatisfy { $0.prefectureCode == prefectureCode })
+            #expect(scoped.count == all.filter { $0.prefectureCode == prefectureCode }.count)
+
+            let full = try #require(SavedPlacesStore().summary(municipalities: all, savedPlaces: visits)
+                .prefectures.first { $0.code == prefectureCode })
+            let partial = try #require(SavedPlacesStore().summary(municipalities: scoped, savedPlaces: visits)
+                .prefectures.first { $0.code == prefectureCode })
+            #expect(partial.progress.visited == full.progress.visited)
+            #expect(partial.progress.total == full.progress.total)
+            #expect(partial.visitedCodes == full.visitedCodes)
+            #expect(partial.municipalities.map(\.code) == full.municipalities.map(\.code))
+            #expect(partial.designatedCities.map(\.code) == full.designatedCities.map(\.code))
+            #expect(partial.designatedCities.map(\.visitedWardCodes) == full.designatedCities.map(\.visitedWardCodes))
+            #expect(partial.tokyoSpecialWards?.visitedWardCodes == full.tokyoSpecialWards?.visitedWardCodes)
+            #expect(partial.tokyoSpecialWards?.wards.map(\.code) == full.tokyoSpecialWards?.wards.map(\.code))
+        }
+    }
+
     @Test func 区を1つ訪れると政令指定都市も訪問済みになり全区で制覇() throws {
         let municipalities = [
             entry("23100", "名古屋市"), entry("23101", "名古屋市千種区"), entry("23102", "名古屋市東区"),

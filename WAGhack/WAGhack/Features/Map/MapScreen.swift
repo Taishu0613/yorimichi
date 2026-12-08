@@ -8,14 +8,15 @@ struct MapScreen: View {
     /// 許可ダイアログ)も始めない。出してしまうと手前の読み込み画面やチュートリアルをシートが覆う。
     var isActive = true
     /// 市区町村の初訪問のお祝いシートを閉じたとき(みどころへ進んだときを除く)に呼ぶ。
-    /// 最初の記録を終えた区切りで、ContentViewが通知の案内を出すために使う。
-    var onFirstVisitCelebrationFinished: () -> Void = {}
+    /// 最初の記録を終えた区切りで、ContentViewが通知の案内や星評価のお願いを出すために使う。
+    /// 渡すのは閉じた時点で記録している市区町村の数。
+    var onFirstVisitCelebrationFinished: (_ visitedMunicipalityCount: Int) -> Void = { _ in }
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \SavedPlace.savedAt, order: .reverse) private var savedPlaces: [SavedPlace]
-    @Query(MapScreen.municipalityDescriptor) private var municipalities: [Municipality]
+    @Query(Municipality.summaryDescriptor()) private var municipalities: [Municipality]
     @Query private var visitedPrefectures: [VisitedPrefecture]
 
     /// 現在地が分かるまでは前回見ていた範囲を見せる(`MapRegionMemory`参照)。初回起動などで無ければ従来どおり自動。
@@ -33,8 +34,6 @@ struct MapScreen: View {
     /// 記録した場所のピンを地図に出すか。塗り分けを見たいときに隠せるようにする。
     /// 次回起動時も同じ表示で始められるよう端末に保存する(表示の好みなのでSwiftDataには持たない)。
     @AppStorage("map.showsPlacePins") private var showsPlacePins = true
-    /// 地図の交通の表示(道路/線路)。ピンの表示と同じく端末に保存し、次回起動時も同じ表示で始める。
-    @AppStorage("map.transportLayer") private var transportLayer: MapTransportLayer = .roads
     /// ユーザーが選んだ踏破率ヘッダーのページ。地図の塗り分けも連動させるため、ヘッダーではなくここで持つ。
     /// 次回起動時も同じ表示で始められるよう端末に保存する。初期値は従来どおり全国(都道府県)ページ。
     /// 実際に表示するページは`progressPage`を参照すること。
@@ -51,6 +50,8 @@ struct MapScreen: View {
     @State private var pressedAreaNameHideTask: Task<Void, Never>?
     @State private var actionTask: Task<Void, Never>?
     @State private var focusTask: Task<Void, Never>?
+    /// 区域へ寄せる移動の準備中に止まったカメラの範囲では、ピースを入れ替えない(`MapAreaFocusGate`)。
+    @State private var areaFocusGate = MapAreaFocusGate()
     /// 最後にカメラが止まった時の表示範囲。区域へ寄せるアニメーションの長さを、そこからの変化量で決めるために使う。
     @State private var visibleMapRect: MKMapRect?
     @State private var mapHeight: CGFloat = 0
@@ -157,16 +158,6 @@ struct MapScreen: View {
     /// 待たされるため、表示範囲の半分まで許容する。初期表示の地球儀視点は数千km離れているので区別できる。
     private static var cameraArrivalTolerance: CLLocationDistance { focusSpanMeters / 2 }
 
-    /// 地図画面で使う列(集計と住所照合に必要な分)だけを読み込む。みどころ・歴史のテキストはマスタ全体で
-    /// 約1MBあり、全件を画面生成時にメインスレッドで読み込むと体感できる固まりになるため除外する。
-    /// 除外した列も、市区町村詳細などで実際にアクセスした時点でSwiftDataが個別に読み込む。
-    private static var municipalityDescriptor: FetchDescriptor<Municipality> {
-        var descriptor = FetchDescriptor<Municipality>(sortBy: [SortDescriptor(\.code)])
-        descriptor.propertiesToFetch = [
-            \.code, \.prefectureCode, \.prefectureName, \.municipalityName, \.isPrefecture,
-        ]
-        return descriptor
-    }
 
     private var selectedPlace: SavedPlace? {
         savedPlaces.first { $0.persistentModelID == selectedPlaceID }
@@ -597,7 +588,7 @@ struct MapScreen: View {
             }
             // 長押しが効いたと指で分かるよう、区域を浮かせるたびに軽く震わせる。
             .sensoryFeedback(.impact(weight: .light), trigger: areaLift.liftedArea?.area) { _, newValue in newValue != nil }
-            .mapStyle(transportLayer.mapStyle)
+            .mapStyle(MapAppearance.mapStyle)
             .mapControls {
                 MapCompass()
                 MapScaleView()
@@ -612,7 +603,10 @@ struct MapScreen: View {
                     visibleRect: context.rect, mapHeight: mapHeight, topInset: headerOverlayHeight, bottomInset: mapBottomInset
                 )
                 let scale = BoundaryMapScale(visibleRect: context.rect, mapWidthPoints: mapWidth)
-                puzzleStore.showRegion(MKCoordinateRegion(fullFrameRect), scale: scale)
+                // 区域へ寄せる移動がすぐ始まるなら、その移動が止まってから読み込む(`MapAreaFocusGate`)。
+                if !areaFocusGate.deferIfPreparing(MKCoordinateRegion(fullFrameRect), scale: scale) {
+                    puzzleStore.showRegion(MKCoordinateRegion(fullFrameRect), scale: scale)
+                }
                 areaEffect.cameraDidSettle(visibleRect: context.rect)
                 if let scale {
                     switchToMunicipalityPageIfZoomedIn(scale: scale)
@@ -680,8 +674,6 @@ struct MapScreen: View {
                     .contentShape(Circle())
                     .glassEffect(.regular, in: Circle())
                     .disabled(viewModel.isBusy)
-
-                    MapTransportLayerButton(layer: $transportLayer)
 
                     MapPinVisibilityButton(showsPins: $showsPlacePins)
                 }
@@ -864,9 +856,8 @@ struct MapScreen: View {
                 // 離した・払い始めた・別の場所を押し直したら、そこで止める。
                 guard !Task.isCancelled, areaLift.liftedArea?.area.code == upper.boundary.code,
                       DesignatedCityPressPolicy.isHoldingStill(areaLift.translation) else { return }
-                var lowerArea = liftedArea(of: lower.boundary, as: lower.kind, at: coordinate, position: position, proxy: proxy)
-                // 引いた地図では下の段が数ptしかないことがあるので、潜り込んだ先を読める大きさで見せる。
-                lowerArea.minimumSide = LiftedArea.steppedDownMinimumSide
+                // 下の段も、浮かせた形はいつもの大きさで見せる(`LiftedAreaPlacement.displaySide`)。
+                let lowerArea = liftedArea(of: lower.boundary, as: lower.kind, at: coordinate, position: position, proxy: proxy)
                 if reduceMotion {
                     areaLift.lift(lowerArea)
                 } else {
@@ -1055,6 +1046,7 @@ struct MapScreen: View {
         let requestedPage = progressPage
         let focusPage = zoomPage ?? requestedPage
         let requestedSelection = selectedPlaceID
+        let gateRequest = areaFocusGate.beginPreparing()
         focusTask = Task {
             switch focusPage {
             case .municipalities:
@@ -1062,9 +1054,27 @@ struct MapScreen: View {
             case .prefectures:
                 await puzzleStore.prepareFocusRect(forPrefecture: municipality.prefectureCode)
             }
-            guard !Task.isCancelled, requestedPage == progressPage, requestedSelection == selectedPlaceID else { return }
-            focusMap(onAreaOf: municipality, at: coordinate, page: focusPage)
+            guard !Task.isCancelled, requestedPage == progressPage, requestedSelection == selectedPlaceID else {
+                // 寄せないなら、準備中に止まった範囲でピースを読み込む(古い範囲のまま残さない)。
+                showPuzzleRegion(areaFocusGate.finishPreparing(gateRequest, didMoveCamera: false))
+                return
+            }
+            let arrival = focusMap(onAreaOf: municipality, at: coordinate, page: focusPage)
+            _ = areaFocusGate.finishPreparing(gateRequest, didMoveCamera: true)
+            // すでにその範囲を表示していてカメラが動かなければ、止まった通知が来ない。移動が終わるころに、
+            // 通知が来なかった分だけ準備中に止まった範囲で読み込む(取り消されたときもここで読み込む)。
+            try? await Task.sleep(until: arrival + Self.areaFocusSettleGrace)
+            showPuzzleRegion(areaFocusGate.takePending())
         }
+    }
+
+    /// 寄せる移動が終わってから、止まった通知を待つ余裕。
+    private static let areaFocusSettleGrace: Duration = .milliseconds(300)
+
+    /// `MapAreaFocusGate`が預かっていた範囲でピースを読み込む。nilなら何もしない。
+    private func showPuzzleRegion(_ pending: MapAreaFocusGate.PendingRegion?) {
+        guard let pending else { return }
+        puzzleStore.showRegion(pending.region, scale: pending.scale)
     }
 
     /// ヘッダーの市区町村ページをタップしたら、表示中の都道府県の市区町村踏破率を開く。
@@ -1255,7 +1265,7 @@ struct MapScreen: View {
             // 「みどころを見る」で詳細へ進んだ場合(sheetPathが積まれている)は、読んでいる最中に割り込まない。
             // その場合の案内は次の初訪問のお祝いの後に回る。
             if sheetPath.isEmpty {
-                onFirstVisitCelebrationFinished()
+                onFirstVisitCelebrationFinished(savedPlaces.lazy.filter { $0.municipality != nil }.count)
             }
         }) {
             // 誘いシートと同じ理由で、measuredSheetHeightは`if let`の外(Group)に付ける。
