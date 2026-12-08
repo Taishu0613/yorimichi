@@ -8,8 +8,9 @@ struct MapScreen: View {
     /// 許可ダイアログ)も始めない。出してしまうと手前の読み込み画面やチュートリアルをシートが覆う。
     var isActive = true
     /// 市区町村の初訪問のお祝いシートを閉じたとき(みどころへ進んだときを除く)に呼ぶ。
-    /// 最初の記録を終えた区切りで、ContentViewが通知の案内を出すために使う。
-    var onFirstVisitCelebrationFinished: () -> Void = {}
+    /// 最初の記録を終えた区切りで、ContentViewが通知の案内や星評価のお願いを出すために使う。
+    /// 渡すのは閉じた時点で記録している市区町村の数。
+    var onFirstVisitCelebrationFinished: (_ visitedMunicipalityCount: Int) -> Void = { _ in }
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1268,7 +1269,7 @@ struct MapScreen: View {
             // 「みどころを見る」で詳細へ進んだ場合(sheetPathが積まれている)は、読んでいる最中に割り込まない。
             // その場合の案内は次の初訪問のお祝いの後に回る。
             if sheetPath.isEmpty {
-                onFirstVisitCelebrationFinished()
+                onFirstVisitCelebrationFinished(savedPlaces.lazy.filter { $0.municipality != nil }.count)
             }
         }) {
             // 誘いシートと同じ理由で、measuredSheetHeightは`if let`の外(Group)に付ける。
