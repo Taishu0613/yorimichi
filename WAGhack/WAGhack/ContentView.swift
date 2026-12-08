@@ -55,7 +55,7 @@ struct ContentView: View {
                     }
                 }
             )
-                .reviewRequestAlert(reviewRequestGate)
+                .reviewRequest(reviewRequestGate)
                 .allowsHitTesting(isMapActive)
                 .accessibilityHidden(!isMapActive)
 

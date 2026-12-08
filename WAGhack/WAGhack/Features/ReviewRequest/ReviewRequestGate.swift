@@ -4,11 +4,10 @@ import SwiftUI
 
 /// App Storeの星評価を、アプリ内で1回だけお願いするためのゲート。
 ///
-/// 少し使ってもらった後(記録した市区町村が5つになった後)の、初訪問のお祝いを閉じた落ち着いた時に
-/// 「今後の開発のために星投稿お願いします！」を出し、「星をつける」を押したらOS標準の評価ダイアログを呼ぶ。
-/// 星そのものを独自の画面で集めることはしない(App Reviewガイドライン5.6.1)。
-/// 一度出したら、どちらを選んでも二度と出さない。標準のダイアログはOSが表示回数を絞るため、
-/// 押しても出ないことがある(TestFlightでは必ず出ない)。
+/// 少し使ってもらった後(記録した市区町村が5つになった後)の、初訪問のお祝いを閉じた落ち着いた時に、
+/// OS標準の評価ダイアログ(`requestReview`)を直接出す。独自の文言は挟まない(Appleの推奨に合わせる)。
+/// 一度出したら二度と出さない。標準のダイアログはOSが表示回数を絞るため、呼んでも出ないことがある
+/// (TestFlightでは必ず出ない)。
 @MainActor
 @Observable
 final class ReviewRequestGate {
@@ -28,8 +27,7 @@ final class ReviewRequestGate {
         !alreadyAsked && visitedMunicipalityCount >= minimumVisitedMunicipalityCount
     }
 
-    /// 初訪問のお祝いを閉じたときに呼ぶ。条件を満たしていればお願いを出し、出した時点で「お願い済み」にする
-    /// (アプリを閉じるなどで答えずに終わっても、繰り返さない)。
+    /// 初訪問のお祝いを閉じたときに呼ぶ。条件を満たしていれば評価ダイアログを出し、その時点で「お願い済み」にする。
     func firstVisitCelebrationDidFinish(visitedMunicipalityCount: Int) {
         guard Self.shouldAsk(
             visitedMunicipalityCount: visitedMunicipalityCount,
@@ -44,24 +42,17 @@ final class ReviewRequestGate {
     }
 }
 
-private struct ReviewRequestAlertModifier: ViewModifier {
-    @Bindable var gate: ReviewRequestGate
+private struct ReviewRequestModifier: ViewModifier {
+    let gate: ReviewRequestGate
     @Environment(\.requestReview) private var requestReview
 
     func body(content: Content) -> some View {
-        content.alert(
-            "今後の開発のために星投稿お願いします！",
-            isPresented: Binding(get: { gate.isPresented }, set: { if !$0 { gate.dismiss() } })
-        ) {
-            Button("星をつける") {
-                gate.dismiss()
-                // アラートが閉じきる前に呼ぶと標準のダイアログが出ないことがあるため、少し待つ。
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(400))
-                    requestReview()
-                }
-            }
-            Button("今はしない", role: .cancel) {
+        content.onChange(of: gate.isPresented) { _, isPresented in
+            guard isPresented else { return }
+            Task { @MainActor in
+                // お祝いシートが閉じきる前に呼ぶと標準のダイアログが出ないことがあるため、一呼吸置く。
+                try? await Task.sleep(for: .milliseconds(400))
+                requestReview()
                 gate.dismiss()
             }
         }
@@ -69,8 +60,8 @@ private struct ReviewRequestAlertModifier: ViewModifier {
 }
 
 extension View {
-    /// 星評価のお願い(`ReviewRequestGate`)を出す。
-    func reviewRequestAlert(_ gate: ReviewRequestGate) -> some View {
-        modifier(ReviewRequestAlertModifier(gate: gate))
+    /// 星評価のお願い(`ReviewRequestGate`)として、OS標準の評価ダイアログを出す。
+    func reviewRequest(_ gate: ReviewRequestGate) -> some View {
+        modifier(ReviewRequestModifier(gate: gate))
     }
 }
