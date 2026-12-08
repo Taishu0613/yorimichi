@@ -51,6 +51,17 @@ struct BoundaryLineWidthsTests {
         }
     }
 
+    @Test func 政令市と23区の外周は引くと区の線より太く寄ると区の線と同じ太さに控える() throws {
+        let wide = BoundaryLineWidths(scale: try #require(makeScale(widthMeters: 150_000)))
+        let close = BoundaryLineWidths(scale: try #require(makeScale(widthMeters: 20_000)))
+
+        #expect(!wide.framesAreSubdued)
+        #expect(wide.designatedCityOutline > wide.municipalityLine)
+        #expect(wide.designatedCityOutline < wide.prefectureBorder)
+        #expect(close.framesAreSubdued)
+        #expect(close.designatedCityOutline == close.municipalityLine)
+    }
+
     @Test func 縮尺が少し変わっただけでは太さを変えない() {
         #expect(BoundaryLineWidths.closeness(metersPerPoint: 250) == BoundaryLineWidths.closeness(metersPerPoint: 255))
     }

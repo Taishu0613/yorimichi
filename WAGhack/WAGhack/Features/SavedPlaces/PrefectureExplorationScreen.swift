@@ -2,16 +2,29 @@ import SwiftData
 import SwiftUI
 
 struct PrefectureExplorationScreen: View {
+    /// 東京都のページで、23区以外の市町村をまとめる見出し(1.8.0 (32))。「多摩・島しょ」は田舎すぎる印象だという
+    /// ユーザーの指摘で、東京都が23区以外の自治体をまとめて呼ぶときの言い方(市町村)にした。変えるときはここだけ直す。
+    static let tokyoOutsideSpecialWardsTitle = "市町村"
+
     let prefectureCode: String
     let name: String
 
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \Municipality.code) private var municipalities: [Municipality]
+    /// この県の行の、集計に使う列と行に出すみどころだけ読む(`Municipality.summaryDescriptor(prefectureCode:adding:)`)。
+    /// 画面へ進む瞬間や、地図から詳細を開いて裏に積まれる瞬間に固まらないように。
+    @Query private var municipalities: [Municipality]
     @Query private var savedPlaces: [SavedPlace]
     @Query private var visitedPrefectures: [VisitedPrefecture]
     @State private var store = SavedPlacesStore()
     /// マップのシート内でだけ渡される。プレビューなど渡されない場所では地図を出さない。
     @Environment(SilhouetteMapStore.self) private var silhouetteStore: SilhouetteMapStore?
+    @State private var isPresentingShare = false
+
+    init(prefectureCode: String, name: String) {
+        self.prefectureCode = prefectureCode
+        self.name = name
+        _municipalities = Query(Municipality.summaryDescriptor(prefectureCode: prefectureCode, adding: [\.famousThingsTrivia]))
+    }
 
     var body: some View {
         let summary = store.summary(municipalities: municipalities, savedPlaces: savedPlaces, visitedPrefectures: visitedPrefectures)
@@ -55,28 +68,26 @@ struct PrefectureExplorationScreen: View {
                         PopFootnote("区を1つ訪れると市も訪問済みになり、地図で市の外周が水色の線で囲まれます。")
                     }
 
-                    PopSectionHeader(title: "訪れた市区町村")
-                    let entries = prefecture.visitedMunicipalities
+                    // 東京都は23区を1行にまとめ、押すと23区の制覇率のページへ進む(1.8.0 (32)、ユーザーの指定)。
+                    // 23区以外は「市町村」の見出しの下に並べる。
+                    if let wards = prefecture.tokyoSpecialWards {
+                        PopNavigationCard {
+                            TokyoSpecialWardsExplorationScreen()
+                        } label: {
+                            TokyoSpecialWardsProgressRow(wards: wards)
+                        }
+                        PopSectionHeader(title: Self.tokyoOutsideSpecialWardsTitle)
+                    } else {
+                        PopSectionHeader(title: "訪れた市区町村")
+                    }
+                    let entries = prefecture.visitedMunicipalitiesOutsideTokyoSpecialWards
                     if entries.isEmpty {
                         Text("マップの「この場所を記録する」から旅をはじめよう")
                             .font(.subheadline)
                             .foregroundStyle(Pop.muted)
                     }
                     ForEach(entries) { entry in
-                        if let municipality = municipalities.first(where: { $0.code == entry.code }) {
-                            PopNavigationCard {
-                                MunicipalityDetailScreen(municipality: municipality, fallbackName: entry.name)
-                            } label: {
-                                MunicipalityExplorationRow(name: entry.name, trivia: municipality.famousThingsTrivia)
-                            }
-                            // カードはListのスワイプ削除が使えないため、長押しのメニューから削除する。
-                            .contextMenu {
-                                Button("訪問を削除", systemImage: "trash", role: .destructive) {
-                                    let visits = savedPlaces.filter { $0.municipality?.code == entry.code }
-                                    store.delete(visits, from: modelContext)
-                                }
-                            }
-                        }
+                        municipalityCard(entry)
                     }
                     PopFootnote("訪れた市区町村がここに集まります。みどころは訪問後に確認できます。長押しで訪問を削除できます。")
                 }
@@ -89,6 +100,14 @@ struct PrefectureExplorationScreen: View {
         .task { await silhouetteStore?.loadPrefectureMapIfNeeded(code: prefectureCode) }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("\(name)の地図をシェア", systemImage: "square.and.arrow.up") { isPresentingShare = true }
+            }
+        }
+        .sheet(isPresented: $isPresentingShare) {
+            ShareCardSheet(entry: .region(.prefecture(code: prefectureCode)), silhouetteStore: silhouetteStore)
+        }
         .alert("削除できませんでした", isPresented: Binding(
             get: { store.deletionErrorMessage != nil },
             set: { if !$0 { store.deletionErrorMessage = nil } }
@@ -97,6 +116,54 @@ struct PrefectureExplorationScreen: View {
         } message: {
             Text(store.deletionErrorMessage ?? "不明なエラーが発生しました。")
         }
+    }
+}
+
+extension PrefectureExplorationScreen {
+    /// 訪れた市区町村の1枚。押すと市区町村の詳細へ進み、長押しのメニューから訪問を削除できる。
+    @ViewBuilder
+    private func municipalityCard(_ entry: ExplorationMunicipality) -> some View {
+        if let municipality = municipalities.first(where: { $0.code == entry.code }) {
+            PopNavigationCard {
+                MunicipalityDetailScreen(municipality: municipality, fallbackName: entry.name)
+            } label: {
+                MunicipalityExplorationRow(name: entry.name, trivia: municipality.famousThingsTrivia)
+            }
+            // カードはListのスワイプ削除が使えないため、長押しのメニューから削除する。
+            .contextMenu {
+                Button("訪問を削除", systemImage: "trash", role: .destructive) {
+                    let visits = savedPlaces.filter { $0.municipality?.code == entry.code }
+                    store.delete(visits, from: modelContext)
+                }
+            }
+        }
+    }
+}
+
+/// 東京都のページの「東京23区」の1行(1.8.0 (31)、行にしたのは1.8.0 (32))。政令指定都市の行(`DesignatedCityExplorationRow`)と
+/// 同じ形で、色は地図の23区の紫にそろえる。押すと23区の制覇率のページ(`TokyoSpecialWardsExplorationScreen`)へ進む。
+private struct TokyoSpecialWardsProgressRow: View {
+    let wards: DesignatedCityExploration
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: wards.isComplete ? "crown.fill" : "square.grid.3x3.fill")
+                .foregroundStyle(TokyoSpecialWardsStyle.listColor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(TokyoSpecialWards.name).font(.headline.weight(.heavy))
+                    Spacer()
+                    Text("\(wards.progress.visited) / \(wards.progress.total) 区")
+                        .font(.subheadline.weight(.bold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(Pop.ink)
+                PopProgressBar(fraction: wards.progress.fraction, fill: TokyoSpecialWardsStyle.listColor)
+                    .accessibilityLabel("23区の踏破率")
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -125,7 +192,7 @@ private struct DesignatedCityExplorationRow: View {
     }
 }
 
-private struct MunicipalityExplorationRow: View {
+struct MunicipalityExplorationRow: View {
     let name: String
     let trivia: String
 

@@ -70,6 +70,26 @@ struct PrefectureExploration: Identifiable {
     }
     /// この都道府県にある政令指定都市。区の記録から市の訪問を求めたもので、踏破率(`progress`)には影響しない。
     var designatedCities: [DesignatedCityExploration] = []
+
+    /// 東京23区の分類(東京都のときだけ。1.8.0 (31))。都道府県のページで、23区をそれ以外の市町村と分けて
+    /// 「東京23区」の1行(○/23区)と、23区の制覇率のページ(`TokyoSpecialWardsExplorationScreen`、1.8.0 (32))に使う。23区は政令指定都市と違い、
+    /// 23区そのものの詳細(みどころ・都市伝説)は持たない(ユーザーの指定)。
+    /// 23区はマスタに市そのものの行が無いので組み立てる。`code`は`TokyoSpecialWards.key`。
+    /// 進み具合の数え方(23区は1区ずつ、都の踏破率にもそのまま入る)は変えない。東京都以外や23区が無ければnil。
+    var tokyoSpecialWards: DesignatedCityExploration? {
+        guard code == TokyoSpecialWards.prefectureCode else { return nil }
+        let wards = municipalities.filter { TokyoSpecialWards.contains(code: $0.code) }
+        guard !wards.isEmpty else { return nil }
+        return DesignatedCityExploration(
+            code: TokyoSpecialWards.key, name: TokyoSpecialWards.name, prefectureCode: code, wards: wards,
+            visitedWardCodes: visitedCodes.intersection(TokyoSpecialWards.codes), isCityRecorded: false
+        )
+    }
+
+    /// 訪れた市区町村のうち、東京23区の分類に入らないもの(東京都なら23区以外の市町村、他の県は全部)。
+    var visitedMunicipalitiesOutsideTokyoSpecialWards: [ExplorationMunicipality] {
+        visitedMunicipalities.filter { !TokyoSpecialWards.contains(code: $0.code) }
+    }
 }
 
 /// 政令指定都市1つ分の訪問状況。記録は区で行い、区を1つでも訪れれば市も訪問済みとみなす。
@@ -114,6 +134,23 @@ nonisolated enum DesignatedCity {
     }
 }
 
+/// 東京23区(特別区)。地図で23区をまとめて紫で示し、シェアの「23区内の位置」で23区の地図を描くのに使う(1.8.0 (22))。
+///
+/// 特別区は名前に「市」が無く`DesignatedCity`では見分けられないので、行政区域コード(13101 千代田区〜13123 江戸川区)で見分ける。
+/// 踏破率の数え方は変えない(23区はこれまでどおり1区ずつ数える)。
+nonisolated enum TokyoSpecialWards {
+    /// 23区をまとめた区画のコード(`DesignatedCity.key`と同じ形。境界データに23区全体のコードが無いため)。
+    static let key = "13/東京23区"
+    /// 東京都の都道府県コード。
+    static let prefectureCode = "13"
+    static let name = "東京23区"
+    static let codes: Set<String> = Set((101...123).map { "13\($0)" })
+
+    static func contains(code: String) -> Bool {
+        codes.contains(code)
+    }
+}
+
 struct ExplorationSummary {
     let prefectures: [PrefectureExploration]
     let eligibleCodes: Set<String>
@@ -140,6 +177,11 @@ struct ExplorationSummary {
 
     var designatedCities: [DesignatedCityExploration] {
         prefectures.flatMap(\.designatedCities)
+    }
+
+    /// 東京23区の訪問状況(`PrefectureExploration.tokyoSpecialWards`)。地図で浮かせた23区まるごとが訪問済みかに使う。
+    var tokyoSpecialWards: DesignatedCityExploration? {
+        prefectures.first { $0.code == TokyoSpecialWards.prefectureCode }?.tokyoSpecialWards
     }
 
     var designatedCityProgress: ExplorationCount {

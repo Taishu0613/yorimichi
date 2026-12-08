@@ -206,65 +206,14 @@ struct MapPinVisibilityButton: View {
     }
 }
 
-/// 地図の交通の見せ方。道路(Apple標準の地図そのまま)と、線路(道路を目立たなくして駅を出す)を切り替える。
-/// MapKitには「マップ」アプリの交通機関表示に当たる地図の種類が公開されていないため、線路の表示は
-/// 地図の強調を抑えて(`.muted`)元々描かれている線路を道路に埋もれにくくし、施設は駅などの公共交通だけに絞って作る。
-///
-/// `@AppStorage`に保存するためString型のrawValueを持つ。rawValueを変えると保存済みの選択が失われるので変えないこと。
-enum MapTransportLayer: String, CaseIterable {
-    case roads
-    case railways
-
-    var mapStyle: MapStyle {
-        switch self {
-        case .roads:
-            .standard(elevation: .realistic)
-        case .railways:
-            .standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .including([.publicTransport]))
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .roads: "道路"
-        case .railways: "線路"
-        }
-    }
-
-    /// 今の表示を表すアイコン。ピンの切り替えボタンと同じく、ボタンには今の状態を出す。
-    var systemImage: String {
-        switch self {
-        case .roads: "car.fill"
-        case .railways: "tram.fill"
-        }
-    }
-
-    var toggled: MapTransportLayer {
-        switch self {
-        case .roads: .railways
-        case .railways: .roads
-        }
-    }
-}
-
-/// 地図の交通の表示を道路と線路で切り替えるボタン。`MapPinVisibilityButton`と同じ丸いガラスにそろえる。
-struct MapTransportLayerButton: View {
-    @Binding var layer: MapTransportLayer
-
-    var body: some View {
-        Button("交通の表示", systemImage: layer.systemImage) {
-            layer = layer.toggled
-        }
-        .labelStyle(.iconOnly)
-        .font(.title2)
-        .contentTransition(.symbolEffect(.replace))
-        .frame(width: 56, height: 56)
-        .contentShape(Circle())
-        .glassEffect(.regular, in: Circle())
-        .accessibilityValue(layer.title)
-        .accessibilityHint("道路と線路の表示を切り替えます")
-        .sensoryFeedback(.selection, trigger: layer)
-    }
+/// 地図の見た目。塗った区域が主役になるよう、Apple標準の地図の強調を抑えた(`.muted`)薄い地図に固定する。
+/// 施設は駅などの公共交通だけに絞り、地名と線路・駅がうっすら読める程度にする。
+/// 以前は右下の丸ボタンで「道路」(標準の濃さ)と「線路」(この薄い地図)を切り替えていたが、
+/// 薄い方をアプリの仕様として固定し、ボタンは無くした(1.8.1)。
+enum MapAppearance {
+    static let mapStyle: MapStyle = .standard(
+        elevation: .realistic, emphasis: .muted, pointsOfInterest: .including([.publicTransport])
+    )
 }
 
 /// 地図の下に浮かせるフッター。初めての場所を記録する入口は`MunicipalityFirstVisitSheet`
@@ -1115,6 +1064,7 @@ struct MunicipalityFirstVisitSheet: View {
     @State private var showsButtons = false
     /// Wikipediaの代表画像。取得は本体の`.task`で非同期に行い、揃ったときだけ帯を差し込む。
     @State private var imageURLs: [URL] = []
+    @State private var isPresentingShare = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isMilestone: Bool {
@@ -1147,6 +1097,16 @@ struct MunicipalityFirstVisitSheet: View {
     private var showsDetailLink: Bool {
         guard case .celebration = mode else { return false }
         return municipality != nil
+    }
+
+    /// 記録後に見せる初訪問のカードと、それを押して開くシェア画面の材料。シェア画面は初訪問のカードを選んで開き、
+    /// 豆知識・県・全国にも切り替えられる。記録前や市区町村が分からないときはnilでカードを出さない。
+    private var shareSubject: MunicipalityShareSubject? {
+        guard case .celebration(let result, let municipality?, _) = mode, result.isFirstVisit else { return nil }
+        let target = ShareMunicipalityTarget(
+            code: municipality.code, name: municipality.municipalityName, prefectureName: municipality.prefectureName
+        )
+        return MunicipalityShareSubject(target: target, isVisited: true, municipality: municipality, firstVisitDate: result.recordedAt)
     }
 
     private var title: String {
@@ -1216,10 +1176,15 @@ struct MunicipalityFirstVisitSheet: View {
             if !imageURLs.isEmpty {
                 WikipediaImageStrip(urls: imageURLs)
             }
+            if let shareSubject {
+                // できあがる初訪問のカードを見せ、そのままシェアできるようにする(1.8.0 (6))。押すとシェア画面で写真などを変えられる。
+                FirstVisitCardPreview(subject: shareSubject) { isPresentingShare = true }
+                    .opacity(showsButtons ? 1 : 0)
+            }
             VStack(spacing: 10) {
                 primaryButton
                 if showsDetailLink {
-                    // 主役は「みどころを見る」(primaryButton)なので、閉じるは控えめな二番手に置く。
+                    // 主役は「みどころを見る」(primaryButton)なので、閉じるは控えめな二番手にする。
                     Button(action: dismiss) {
                         Label("閉じる", systemImage: "checkmark")
                             .frame(maxWidth: .infinity)
@@ -1245,6 +1210,11 @@ struct MunicipalityFirstVisitSheet: View {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.7).delay(0.18)) { showsTitle = true }
             withAnimation(.easeOut(duration: 0.3).delay(0.3)) { showsSubtitle = true }
             withAnimation(.spring(response: 0.4, dampingFraction: 0.75).delay(0.4)) { showsButtons = true }
+        }
+        .sheet(isPresented: $isPresentingShare) {
+            if let shareSubject {
+                ShareCardSheet(entry: .town(shareSubject, initialKind: .firstVisit))
+            }
         }
         .task(id: municipality?.code) {
             guard let municipality else { return }

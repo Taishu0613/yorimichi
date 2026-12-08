@@ -232,6 +232,14 @@ struct BoundaryLineGeoJSONDecoderTests {
 }
 
 struct BoundaryPieceTests {
+    /// 1.8.0 (24): 県境は線を往復するポリゴンで描く。行きと帰りの頂点を並べ、閉じる辺は始点に戻るだけにする。
+    @Test func 県境の線を往復する座標にする() {
+        let line = [(0.0, 0.0), (1, 0), (2, 1), (3, 1)].map { CLLocationCoordinate2D(latitude: $0.1, longitude: $0.0) }
+        let traced = BoundaryStrokePiece.tracingCoordinates(of: line).map(\.longitude)
+        #expect(traced == [0, 1, 2, 3, 2, 1])
+        #expect(BoundaryStrokePiece.tracingCoordinates(of: Array(line.prefix(2))).count == 2)
+    }
+
     @Test func 穴の無いピースは輪郭を別に持たずポリゴンの縁取りで描く() {
         let piece = BoundaryPiece(id: "lod2/municipalities/13210/0", code: "13210", shape: polygon(holes: []))
 
@@ -347,6 +355,70 @@ struct DesignatedCityOutlineTests {
         #expect(ring.exterior.first?.latitude == ring.exterior.last?.latitude)
         #expect(ring.exterior.first?.longitude == ring.exterior.last?.longitude)
         #expect(ring.boundingBox == GeoBoundingBox(minLongitude: 0, minLatitude: 0, maxLongitude: 2, maxLatitude: 1))
+    }
+
+    /// 1.8.0 (17): シェアの県の線画で、政令指定都市の区を1つの市にまとめる。区でない市町村と特別区はまとめない。
+    @Test func 政令指定都市の区を市ごとにまとめた境界を作る() throws {
+        let boundaries = [
+            AdministrativeBoundary(code: "23101", name: "名古屋市千種区", prefectureCode: "23", polygons: [square([(0, 0), (0, 1), (1, 1), (1, 0)])]),
+            AdministrativeBoundary(code: "23102", name: "名古屋市東区", prefectureCode: "23", polygons: [square([(1, 0), (2, 0), (2, 1), (1, 1)])]),
+            AdministrativeBoundary(code: "23219", name: "岩倉市", prefectureCode: "23", polygons: [square([(3, 0), (3, 1), (4, 1), (4, 0)])]),
+        ]
+        let cities = DesignatedCityOutline.cityBoundaries(ofWardsIn: boundaries)
+        let city = try #require(cities.first)
+        #expect(cities.count == 1)
+        #expect(city.code == DesignatedCity.key(prefectureCode: "23", cityName: "名古屋市"))
+        #expect(city.name == "名古屋市")
+        #expect(city.polygons.count == 1)
+        #expect(city.polygons.first?.boundingBox == GeoBoundingBox(minLongitude: 0, minLatitude: 0, maxLongitude: 2, maxLatitude: 1))
+    }
+
+    /// 1.8.0 (22): 東京23区も政令指定都市と同じく、共有の辺を消して1つの外周にする。23区でない区画(八王子市)は混ぜない。
+    @Test func 東京23区をまとめた外周を作る() throws {
+        let boundaries = [
+            AdministrativeBoundary(code: "13113", name: "渋谷区", prefectureCode: "13", polygons: [square([(0, 0), (0, 1), (1, 1), (1, 0)])]),
+            AdministrativeBoundary(code: "13104", name: "新宿区", prefectureCode: "13", polygons: [square([(1, 0), (2, 0), (2, 1), (1, 1)])]),
+            AdministrativeBoundary(code: "13201", name: "八王子市", prefectureCode: "13", polygons: [square([(3, 0), (3, 1), (4, 1), (4, 0)])]),
+        ]
+        let wards = try #require(DesignatedCityOutline.tokyoSpecialWardsBoundary(in: boundaries))
+        #expect(wards.code == TokyoSpecialWards.key)
+        #expect(wards.polygons.count == 1)
+        #expect(wards.polygons.first?.boundingBox == GeoBoundingBox(minLongitude: 0, minLatitude: 0, maxLongitude: 2, maxLatitude: 1))
+        #expect(DesignatedCityOutline.tokyoSpecialWardsBoundary(in: [boundaries[2]]) == nil)
+        #expect(TokyoSpecialWards.codes.count == 23)
+    }
+
+    /// 1.8.0 (23): 地図の23区の薄い紫は、まだ訪れていない区だけに塗る(訪れた区のtealに紫を重ねない)。
+    @Test func 東京23区の紫はまだ訪れていない区だけを塗る() {
+        #expect(TokyoSpecialWardsStyle.purpleFilledWardCodes(visitedCodes: ["13201"]).isEmpty)
+        let codes = TokyoSpecialWardsStyle.purpleFilledWardCodes(visitedCodes: ["13113", "13201"], excluding: ["13104"])
+        #expect(codes.count == 21)
+        #expect(!codes.contains("13113"))
+        #expect(!codes.contains("13104"))
+        #expect(!codes.contains("13201"))
+        #expect(codes.contains("13101"))
+    }
+
+    /// 同梱の境界データ(全LOD)で、23区の外周が閉じた輪になり、いちばん大きい輪が23区の本土を囲むこと。
+    @Test func 同梱の境界データから東京23区の外周を作れる() async throws {
+        let repository = BoundaryRepository.bundled()
+        let manifest = try await repository.loadManifest()
+        for lod in manifest.lods.map(\.id) {
+            // 最も粗いLODは全国1ファイルなので、都道府県コードでなく範囲でファイルを選ぶ。
+            let tokyoBox = GeoBoundingBox(minLongitude: 139.5, minLatitude: 35.5, maxLongitude: 139.95, maxLatitude: 35.85)
+            let tokyo = try await repository.boundaries(
+                in: manifest.files(in: .municipalities, lod: lod, intersecting: tokyoBox), pieceFilter: BoundaryPieceFilter(visibleWidthMeters: 0)
+            ).filter { $0.prefectureCode == "13" }
+            #expect(Set(tokyo.map(\.code)).isSuperset(of: TokyoSpecialWards.codes))
+            let wards = try #require(DesignatedCityOutline.tokyoSpecialWardsBoundary(in: tokyo))
+            for ring in wards.polygons.map(\.exterior) {
+                #expect(ring.first?.latitude == ring.last?.latitude && ring.first?.longitude == ring.last?.longitude)
+            }
+            // 本土の23区は東西約25km(経度139.56〜139.92度)、南北約25km(北緯35.52〜35.82度)。
+            let mainland = try #require(wards.polygons.first?.boundingBox)
+            #expect(mainland.minLongitude < 139.6 && mainland.maxLongitude > 139.85, "LOD\(lod)")
+            #expect(mainland.minLatitude < 35.56 && mainland.maxLatitude > 35.78, "LOD\(lod)")
+        }
     }
 
     private func square(_ points: [(Double, Double)]) -> BoundaryPolygon {

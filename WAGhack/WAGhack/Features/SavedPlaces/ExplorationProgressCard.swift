@@ -7,6 +7,8 @@ struct ExplorationProgressCard: View {
     var unit: String = "市区町村"
     /// trueならプログレスバー上の主表示を「訪問数 / 総数」に、割合はサブ表示に回す。都道府県のように総数が少なく、実数の方が伝わりやすい場合に使う。
     var emphasizesCount: Bool = false
+    /// プログレスバーの色。東京23区のページでは地図の23区の紫にそろえる(1.8.0 (32))。
+    var barFill: Color = Pop.theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -19,7 +21,7 @@ struct ExplorationProgressCard: View {
                 .monospacedDigit()
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
-            PopProgressBar(fraction: progress.fraction)
+            PopProgressBar(fraction: progress.fraction, fill: barFill)
                 .accessibilityLabel("\(unit)踏破率")
             Text(emphasizesCount ? "\(progress.percentageText)訪問済み" : "\(progress.visited) / \(progress.total) \(unit)")
                 .font(.subheadline)

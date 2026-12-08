@@ -28,6 +28,14 @@ struct BadgeCollectionView: View {
     /// 絞り込み中のカテゴリ。nilは「すべて」。
     @State private var category: BadgeCategory?
 
+    /// - Parameters:
+    ///   - initialTab: 最初に開くタブ。ふだんは「めざす」。
+    ///   - initialCategory: 最初から絞り込んでおくカテゴリ。ふだんはnil(すべて)。見本の書き出しで使う。
+    init(initialTab: BadgeCollectionTab = .aiming, initialCategory: BadgeCategory? = nil) {
+        _tab = State(initialValue: initialTab)
+        _category = State(initialValue: initialCategory)
+    }
+
     private var statuses: [BadgeStatus] { badgeStore?.statuses ?? [] }
 
     /// 基本は3列。文字を大きくしている時は名前が切れないよう2列にする。
