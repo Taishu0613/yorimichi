@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var masterLoadState: MasterLoadState
     @State private var tutorialGate = TutorialGate()
     @State private var alertAnnouncementGate: NewMunicipalityAlertAnnouncementGate
+    @State private var reviewRequestGate = ReviewRequestGate()
     /// アプリのルートで渡される。プレビューなど渡されない場所では通知のお知らせを出さない。
     @Environment(NewMunicipalityAlertMonitor.self) private var newMunicipalityAlert: NewMunicipalityAlertMonitor?
     @Environment(SoundController.self) private var soundController: SoundController?
@@ -46,8 +47,15 @@ struct ContentView: View {
             // 自動提示を止める(fullScreenCoverで重ねるとそれらの自動提示と競合するため、ZStackで重ねる)。
             MapScreen(
                 isActive: isMapActive,
-                onFirstVisitCelebrationFinished: { alertAnnouncementGate.firstVisitCelebrationDidFinish() }
+                onFirstVisitCelebrationFinished: { visitedMunicipalityCount in
+                    alertAnnouncementGate.firstVisitCelebrationDidFinish()
+                    // 通知の案内を出すときは重ねない(新規の人の最初の記録の後なので、件数の条件もまだ満たさない)。
+                    if !alertAnnouncementGate.isPresented {
+                        reviewRequestGate.firstVisitCelebrationDidFinish(visitedMunicipalityCount: visitedMunicipalityCount)
+                    }
+                }
             )
+                .reviewRequest(reviewRequestGate)
                 .allowsHitTesting(isMapActive)
                 .accessibilityHidden(!isMapActive)
 
