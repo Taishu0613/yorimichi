@@ -1,0 +1,95 @@
+{
+ "t0": 1796810493.151595,
+ "note": "hostLocationSet の後も同じ座標を0.7秒ごとに simctl location set で入れ直している(録画終了まで)",
+ "commands": [
+  {
+   "op": "hostLocationSet",
+   "where": "35.0105,135.7570"
+  },
+  {
+   "op": "sbWaitFor",
+   "label": "初訪問",
+   "timeout": 60
+  },
+  {
+   "op": "wait",
+   "s": 1.0
+  },
+  {
+   "op": "sbTap",
+   "label": "初訪問"
+  },
+  {
+   "op": "waitFor",
+   "label": "初めての街です",
+   "timeout": 30
+  },
+  {
+   "op": "wait",
+   "s": 2.0
+  },
+  {
+   "op": "dump",
+   "name": "tree_c09"
+  }
+ ],
+ "results": [
+  {
+   "op": "hostLocationSet",
+   "where": "35.0105,135.7570",
+   "start": 1796810494.661717,
+   "end": 1796810494.795774,
+   "result": "ok",
+   "t_start": 1.51,
+   "t_end": 1.644
+  },
+  {
+   "result": "found (8.0, 58.66666666666666, 386.0, 66.00000000000001)",
+   "start": 1796810494.845683,
+   "end": 1796810496.002046,
+   "op": "sbWaitFor",
+   "t_start": 1.694,
+   "t_end": 2.85
+  },
+  {
+   "start": 1796810496.002053,
+   "end": 1796810497.0121121,
+   "op": "wait",
+   "result": "ok",
+   "t_start": 2.85,
+   "t_end": 3.861
+  },
+  {
+   "start": 1796810497.012137,
+   "result": "tapped 201.0,91.66666666666666",
+   "end": 1796810499.672871,
+   "op": "sbTap",
+   "t_start": 3.861,
+   "t_end": 6.521
+  },
+  {
+   "result": "found",
+   "op": "waitFor",
+   "end": 1796810501.724011,
+   "start": 1796810499.672884,
+   "t_start": 6.521,
+   "t_end": 8.572
+  },
+  {
+   "result": "ok",
+   "end": 1796810503.7340689,
+   "op": "wait",
+   "start": 1796810501.724015,
+   "t_start": 8.572,
+   "t_end": 10.582
+  },
+  {
+   "start": 1796810503.734134,
+   "op": "dump",
+   "end": 1796810503.914516,
+   "result": "ok",
+   "t_start": 10.583,
+   "t_end": 10.763
+  }
+ ]
+}

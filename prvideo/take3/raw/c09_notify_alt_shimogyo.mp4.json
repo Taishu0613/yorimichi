@@ -1,0 +1,96 @@
+{
+ "t0": 1796810559.20576,
+ "note": "hostLocationSet の後も同じ座標を0.7秒ごとに simctl location set で入れ直している(録画終了まで)",
+ "commands": [
+  {
+   "op": "hostLocationSet",
+   "where": "34.9858,135.7588"
+  },
+  {
+   "op": "sbWaitFor",
+   "label": "初訪問",
+   "timeout": 60
+  },
+  {
+   "op": "wait",
+   "s": 1.0
+  },
+  {
+   "op": "sbTapxy",
+   "x": 201,
+   "y": 92
+  },
+  {
+   "op": "waitFor",
+   "label": "初めての街です",
+   "timeout": 30
+  },
+  {
+   "op": "wait",
+   "s": 2.0
+  },
+  {
+   "op": "dump",
+   "name": "tree_c09b"
+  }
+ ],
+ "results": [
+  {
+   "op": "hostLocationSet",
+   "where": "34.9858,135.7588",
+   "start": 1796810560.71582,
+   "end": 1796810560.837781,
+   "result": "ok",
+   "t_start": 1.51,
+   "t_end": 1.632
+  },
+  {
+   "start": 1796810560.899003,
+   "result": "found (8.0, 58.666666666666664, 386.0, 78.66666666666669)",
+   "end": 1796810562.018445,
+   "op": "sbWaitFor",
+   "t_start": 1.693,
+   "t_end": 2.813
+  },
+  {
+   "result": "ok",
+   "op": "wait",
+   "end": 1796810563.0285249,
+   "start": 1796810562.018455,
+   "t_start": 2.813,
+   "t_end": 3.823
+  },
+  {
+   "result": "ok",
+   "end": 1796810564.6033301,
+   "op": "sbTapxy",
+   "start": 1796810563.0285912,
+   "t_start": 3.823,
+   "t_end": 5.398
+  },
+  {
+   "op": "waitFor",
+   "start": 1796810564.603338,
+   "end": 1796810566.641622,
+   "result": "found",
+   "t_start": 5.398,
+   "t_end": 7.436
+  },
+  {
+   "start": 1796810566.641628,
+   "end": 1796810568.651643,
+   "op": "wait",
+   "result": "ok",
+   "t_start": 7.436,
+   "t_end": 9.446
+  },
+  {
+   "result": "ok",
+   "start": 1796810568.651654,
+   "end": 1796810568.799866,
+   "op": "dump",
+   "t_start": 9.446,
+   "t_end": 9.594
+  }
+ ]
+}
