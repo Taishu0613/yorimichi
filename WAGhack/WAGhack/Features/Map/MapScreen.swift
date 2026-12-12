@@ -535,6 +535,7 @@ struct MapScreen: View {
                     visitedCodes: visitedMunicipalityCodes,
                     designatedCityOutlines: puzzleStore.designatedCityOutlines,
                     designatedCities: designatedCityMapState,
+                    designatedCityWardCodes: puzzleStore.designatedCityWardCodes,
                     frameLines: puzzleStore.frameLines,
                     completedPrefectureCodes: completedPrefectureCodes,
                     currentCode: viewModel.currentVisit?.municipality.code,
