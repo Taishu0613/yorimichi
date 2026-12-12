@@ -43,6 +43,9 @@ struct MunicipalityPuzzleLayer: MapContent {
     let designatedCityOutlines: [BoundaryPiece]
     /// 政令指定都市の訪問状況。訪れた市は外周を縁取り、全区を訪れた市は金色にする。
     let designatedCities: DesignatedCityMapState
+    /// 政令指定都市の区のコード(`MunicipalityPuzzleStore.designatedCityWardCodes`)。網目を描かない縮尺では
+    /// 区のピースを描かない(`visibleMunicipalityPieces`)。空なら区も他の市区町村と同じに描く。
+    var designatedCityWardCodes: Set<String> = []
     /// 東京23区(1.8.0 (22))と政令指定都市の外周の線の区間(`MunicipalityPuzzleStore.frameLines`)。
     /// 23区は区を1つでも訪れたら紫で縁取る(`TokyoSpecialWardsStyle`)。中の塗りは、まだ訪れていない区だけを
     /// 区ごとに薄い紫で塗る(1.8.0 (23)。`tokyoSpecialWardPurplePieces`参照)。
@@ -269,11 +272,18 @@ struct MunicipalityPuzzleLayer: MapContent {
 
     /// ポリゴンで描くピース。縮尺によらず訪問済みと現在地(と演出中の区域)だけ。未訪問の区域は網目の線で示す。
     /// 現在地と演出中の区域は、未訪問でもスタイルの差し替え(演出)や縁取りの下地のためにポリゴンで描く。
+    ///
+    /// 網目を描かない縮尺(引いた地図)では、訪れた政令指定都市の区も描かない。区は小さすぎて見分けられず、
+    /// 1区ずつ塗りと線のポリゴンを載せる分だけ重くなるため。市は外周の線と薄い塗り(`visitedDesignatedCityOutlines`)で示す。
+    /// 現在地と演出中の区は1枚だけで、記録の演出や縁取りに要るので、この縮尺でも描く。
     private var visibleMunicipalityPieces: [BoundaryPiece] {
         guard prefectureConquestLevels == nil else { return [] }
         let emphasizedCode = municipalityEmphasis?.code
+        let hidesWards = !showsMunicipalityMesh
         return municipalityPieces.filter { piece in
-            visitedCodes.contains(piece.code) || piece.code == currentCode || piece.code == emphasizedCode
+            if piece.code == currentCode || piece.code == emphasizedCode { return true }
+            guard visitedCodes.contains(piece.code) else { return false }
+            return !(hidesWards && designatedCityWardCodes.contains(piece.code))
         }
     }
 

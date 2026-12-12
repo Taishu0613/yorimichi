@@ -127,6 +127,9 @@ final class MunicipalityPuzzleStore {
     private(set) var municipalityPieceStrokes: [String: [BoundaryStrokePiece]] = [:]
     /// 未訪問の市区町村(網目)まで描くか。falseのときは訪問済み・現在地のピースだけを描く。
     private(set) var showsUnvisitedMunicipalities = false
+    /// 読み込んだ市区町村のうち、政令指定都市の区のコード。網目を描かない縮尺では区のピースを描かず、
+    /// 市の外周と塗りだけで示すのに使う(`MunicipalityPuzzleLayer.visibleMunicipalityPieces`)。
+    private(set) var designatedCityWardCodes: Set<String> = []
     private(set) var displayMode: BoundaryDisplayMode = .municipalities
     /// 今の縮尺での線の太さ。ピースと同じ更新で書き換える(下の`load`参照)。
     private(set) var lineWidths = BoundaryLineWidths.widest
@@ -360,6 +363,9 @@ final class MunicipalityPuzzleStore {
             municipalityPieceStrokes = [:]
             tappableAreas = []
             pressablePrefectures = []
+            if !designatedCityWardCodes.isEmpty {
+                designatedCityWardCodes = []
+            }
             updateLineWidths(for: scale)
             return
         }
@@ -442,6 +448,10 @@ final class MunicipalityPuzzleStore {
             // 同じ値を書き戻しても観測している地図全体の再評価が走るため、変わったときだけ書き換える。
             if showsUnvisited != showsUnvisitedMunicipalities {
                 showsUnvisitedMunicipalities = showsUnvisited
+            }
+            let wardCodes = Set(municipalities.lazy.filter { DesignatedCity.cityName(ofWard: $0.name) != nil }.map(\.code))
+            if wardCodes != designatedCityWardCodes {
+                designatedCityWardCodes = wardCodes
             }
             updateLineWidths(for: scale)
         } catch is CancellationError {
