@@ -2,6 +2,11 @@
 
 現在地を地図で確認し、訪れた市区町村と地域の豆知識を記録できるiOS 26向けSwiftUIアプリです。
 
+## 起動画面
+
+`LaunchScreen.storyboard` は画面中央に `LaunchBrand` を200pt四方で表示します。ライト・ダーク各1x〜3xは画像セットで切り替えます。シェアカード用の `LaunchLogo` とホーム画面用の `AppIcon` は別管理です。
+
+
 ## 機能
 
 - MapKitによる現在地表示
