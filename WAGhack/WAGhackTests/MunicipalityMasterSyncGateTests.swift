@@ -12,7 +12,7 @@ final class MunicipalityMasterSyncGateTests {
         gate = MunicipalityMasterSyncGate(userDefaults: userDefaults)
     }
 
-    deinit {
+    isolated deinit {
         userDefaults.removePersistentDomain(forName: suiteName)
     }
 

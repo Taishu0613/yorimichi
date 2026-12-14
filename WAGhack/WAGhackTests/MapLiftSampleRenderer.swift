@@ -15,7 +15,7 @@ import UIKit
 /// 訪問記録は架空のもの(千代田区・渋谷区・江戸川区と名古屋市中区)。東京都の制覇率の段階も見本のために決めている。
 @MainActor
 struct MapLiftSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["MAP_LIFT_SAMPLE_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["MAP_LIFT_SAMPLE_DIR"]
     private static let windowSize = CGSize(width: 402, height: 874)
     fileprivate static let visitedCodes: Set<String> = ["13101", "13113", "13123", "23106"]
     fileprivate static let visitedCityKeys: Set<String> = [DesignatedCity.key(prefectureCode: "23", cityName: "名古屋市")]

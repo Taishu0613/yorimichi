@@ -48,12 +48,12 @@ enum Pop {
     }
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
+        Color(uiColor: UIColor { @Sendable traits in
             traits.userInterfaceStyle == .dark ? uiColor(dark) : uiColor(light)
         })
     }
 
-    private static func uiColor(_ hex: UInt32) -> UIColor {
+    private nonisolated static func uiColor(_ hex: UInt32) -> UIColor {
         UIColor(
             red: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,

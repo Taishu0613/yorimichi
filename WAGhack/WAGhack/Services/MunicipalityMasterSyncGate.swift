@@ -17,7 +17,7 @@ import Foundation
 struct MunicipalityMasterSyncGate {
     /// CSVの中身は同じでも、読み込み・変換の仕方(列の対応やMunicipalityへの写し方)を変えた時は
     /// この値を上げること。上げないと、既存ユーザーの端末では同期が飛ばされて変更が反映されない。
-    static let formatVersion = 1
+    nonisolated static let formatVersion = 2
 
     private static let syncedFingerprintKey = "municipalityMaster.syncedFingerprint"
 
@@ -27,7 +27,7 @@ struct MunicipalityMasterSyncGate {
         self.userDefaults = userDefaults
     }
 
-    static func fingerprint(of csvData: Data) -> String {
+    nonisolated static func fingerprint(of csvData: Data) -> String {
         let hash = SHA256.hash(data: csvData)
             .map { String(format: "%02x", $0) }
             .joined()
@@ -41,13 +41,25 @@ struct MunicipalityMasterSyncGate {
     func needsSynchronization(fingerprint: String?, storedMunicipalityCount: Int) -> Bool {
         // CSVを読めない場合は同期に進ませ、そこで出る正式なエラーを読み込み画面に表示させる。
         guard let fingerprint else { return true }
-        // 指紋が一致していても保存済みのマスタが空なら同期する。ストアだけが作り直された場合の保険。
-        guard storedMunicipalityCount > 0 else { return true }
+        // 訪問履歴を持つ旧コードが残るため、現行の件数を下回った場合だけ欠落として扱う。
+        guard storedMunicipalityCount >= MunicipalityMasterImporter.expectedRecordCount else { return true }
         return userDefaults.string(forKey: Self.syncedFingerprintKey) != fingerprint
     }
 
     /// 同期が保存まで成功した後にだけ呼ぶこと。失敗時に記録すると、次回以降も不完全なマスタのまま同期が飛ばされる。
     func markSynchronized(fingerprint: String) {
         userDefaults.set(fingerprint, forKey: Self.syncedFingerprintKey)
+    }
+}
+
+/// 同じバイト列から指紋とレコードを作り、更新時の二重読み込みを防ぐ。
+nonisolated struct MunicipalityMasterSource: Sendable {
+    let data: Data
+    let fingerprint: String
+
+    @concurrent
+    static func read() async throws -> Self {
+        let data = try MunicipalityMasterImporter.sourceData()
+        return Self(data: data, fingerprint: MunicipalityMasterSyncGate.fingerprint(of: data))
     }
 }

@@ -10,7 +10,7 @@ import UIKit
 /// `TEST_RUNNER_HIDDEN_GESTURE_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/HiddenGestureBadgeSampleRenderer ...`
 @MainActor
 struct HiddenGestureBadgeSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["HIDDEN_GESTURE_SAMPLE_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["HIDDEN_GESTURE_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
     func かくし技みっけの段ごとの知らせと詳細と図鑑を書き出す() async throws {

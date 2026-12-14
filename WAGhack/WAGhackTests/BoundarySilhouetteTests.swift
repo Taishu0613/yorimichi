@@ -129,7 +129,7 @@ struct BoundarySilhouetteBuilderTests {
         let map = builder.japanMap(of: boundaries)
 
         let okinawa = map.areas.first { $0.code == "47" }
-        let insetFrame = try? #require(map.insetFrame)
+        let insetFrame = map.insetFrame
         let points = okinawa?.rings.flatMap { $0 } ?? []
         #expect(!points.isEmpty)
         // 小窓は左上の隅にあり、沖縄県の形は小窓の中に収まる。
@@ -149,7 +149,7 @@ struct BoundarySilhouetteBuilderTests {
         let map = builder.japanMunicipalityMap(of: [honshu, naha, nago, ishigaki], okinawaMainIsland: okinawaMainIsland)
 
         #expect(map.areas.map(\.code) == ["13101", "47201", "47209"])
-        let insetFrame = try? #require(map.insetFrame)
+        let insetFrame = map.insetFrame
         let okinawaPoints = map.areas.filter { $0.code.hasPrefix("47") }.flatMap(\.rings).flatMap { $0 }
         #expect(okinawaPoints.allSatisfy { insetFrame?.contains($0) == true })
     }

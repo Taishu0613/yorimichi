@@ -49,6 +49,83 @@ struct WAGhackTests {
         #expect(hokkaido.spotsJSON.isEmpty)
     }
 
+    @MainActor
+    @Test func 同じCSVから指紋と同期データを作れる() async throws {
+        let source = try await MunicipalityMasterSource.read()
+        #expect(source.fingerprint == MunicipalityMasterSyncGate.fingerprint(of: source.data))
+        let container = try ModelContainer(for: Municipality.self, SavedPlace.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        try await MunicipalityMasterStore.importMaster(source, into: container)
+        let count = try ModelContext(container).fetchCount(FetchDescriptor<Municipality>())
+        #expect(count == 1_965)
+    }
+
+    @Test func CSVの破損や途中欠落を同期前に拒否する() throws {
+        let importer = MunicipalityMasterImporter()
+        let data = try MunicipalityMasterImporter.sourceData()
+        let text = try #require(String(data: data, encoding: .utf8))
+        let firstRow = try #require(text.range(of: "\"01000\""))
+        let header = String(text[..<firstRow.lowerBound])
+        let prefecture = "\"01000\",北海道,,ﾎｯｶｲﾄﾞｳ,,TRUE,01,,,\n"
+        let city = "01100,北海道,札幌市,ﾎｯｶｲﾄﾞｳ,ｻｯﾎﾟﾛｼ,FALSE,01,,,\n"
+        #expect(throws: MunicipalityMasterImportError.invalidEncoding) {
+            try importer.records(from: Data([0xFF]))
+        }
+        #expect(throws: MunicipalityMasterImportError.invalidHeader) {
+            try importer.records(from: header.replacingOccurrences(of: "行政区域コード", with: "別の列"))
+        }
+        #expect(throws: MunicipalityMasterImportError.incompleteMaster) {
+            try importer.records(from: header + prefecture + city)
+        }
+        #expect(throws: MunicipalityMasterImportError.duplicateCode("01100")) {
+            try importer.records(from: header + prefecture + city + city)
+        }
+        for invalid in ["A1100", "0110", "02100", "01000"] {
+            let row = city.replacingOccurrences(of: "01100", with: invalid)
+            #expect(throws: MunicipalityMasterImportError.invalidArea(row: 2)) {
+                try importer.records(from: header + row)
+            }
+        }
+    }
+
+    @MainActor
+    @Test func 同件数以上の旧コードと保存済みマスタの欠落を区別する() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = MunicipalityMasterSyncGate(userDefaults: defaults)
+        gate.markSynchronized(fingerprint: "test")
+        #expect(gate.needsSynchronization(fingerprint: "test", storedMunicipalityCount: 1_964))
+        #expect(!gate.needsSynchronization(fingerprint: "test", storedMunicipalityCount: 1_966))
+    }
+
+    @MainActor
+    @Test func 同一コードの重複をまとめても旧コードと両方の訪問記録を維持する() async throws {
+        let container = try ModelContainer(for: Municipality.self, SavedPlace.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        for code in ["01101", "01101", "01102", "01103"] {
+            let area = makeMunicipality(code: code, prefectureName: "北海道", municipalityName: "旧名")
+            context.insert(area)
+            if code != "01103" {
+                context.insert(SavedPlace(address: code, latitude: 43, longitude: 141, municipality: area))
+            }
+        }
+        try context.save()
+        let store = MunicipalityMasterStore(modelContainer: container)
+        let current = makeRecord(code: "01101", municipalityName: "札幌市中央区")
+        try await store.synchronize(records: [current])
+        try await store.synchronize(records: [current])
+        let verification = ModelContext(container)
+        let areas = try verification.fetch(FetchDescriptor<Municipality>())
+        let visits = try verification.fetch(FetchDescriptor<SavedPlace>())
+        #expect(areas.map(\.code).sorted() == ["01101", "01102"])
+        #expect(visits.count == 3)
+        #expect(visits.allSatisfy { $0.municipality?.code == $0.address })
+        let canonical = try #require(areas.first { $0.code == "01101" })
+        #expect(visits.filter { $0.municipality === canonical }.count == 2)
+    }
+
     @Test func みどころのJSONを順位の順に読み知らない区分はotherにする() {
         let spots = YorimichiSpot.spots(fromJSON: """
         [{"name":"千葉ポートタワー","category":"view","action":"港の景色を眺める","reason":"東京湾を一望できる"},

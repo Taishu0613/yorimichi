@@ -487,7 +487,7 @@ enum TokyoSpecialWardsStyle {
 /// 同じ金色にして「制覇」を地図の上で揃えて示す。色はバッジのゴールド(`BadgeRank.gold`)に寄せている。
 /// ライトの地図では明るい金が背景に溶けるので少し濃く、ダークでは明るくする。
 enum CompletedAreaStyle {
-    private static let gold = UIColor { traits in
+    private static let gold = UIColor { @Sendable traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.98, green: 0.78, blue: 0.26, alpha: 1)
             : UIColor(red: 0.86, green: 0.61, blue: 0.04, alpha: 1)
@@ -516,7 +516,7 @@ enum CurrentMunicipalityOutlineStyle {
 enum PrefectureBorderStyle {
     /// 不透明にしておく。県境の線データは1本の県境を1回だけ持つが、線の端どうしはわずかに重なるため、
     /// 半透明だと重なった点だけ濃く見える。灰色にほのかに水色を混ぜ、灰色の市区町村の線と見分けやすくしている。
-    static let stroke = Color(uiColor: UIColor { traits in
+    static let stroke = Color(uiColor: UIColor { @Sendable traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.42, green: 0.56, blue: 0.63, alpha: 1)
             : UIColor(red: 0.50, green: 0.63, blue: 0.70, alpha: 1)
@@ -539,9 +539,10 @@ enum PrefectureBorderStyle {
 /// 地図に重ねる色を、ライト・ダークで透明度だけ変えて作る。
 /// 暗い地図の上では同じ透明度の線や塗りが沈んで見えるため、ダークモードだけ少し濃くしたいときに使う。
 /// 色そのもの(システムカラー)はモードに合わせてiOSが切り替えるので、ここでは透明度だけを決める。
+// MapKit は描画用のキューでも色を解決する。動的な色のクロージャに MainActor を引き継がせない。
 enum MapOverlayColor {
     static func adaptiveOpacity(_ base: UIColor, light: CGFloat, dark: CGFloat) -> Color {
-        Color(uiColor: UIColor { traits in
+        Color(uiColor: UIColor { @Sendable traits in
             let opacity = traits.userInterfaceStyle == .dark ? dark : light
             return base.resolvedColor(with: traits).withAlphaComponent(opacity)
         })

@@ -21,7 +21,7 @@ struct ContentView: View {
 
     init(modelContainer: ModelContainer? = nil) {
         self.modelContainer = modelContainer
-        _masterLoadState = State(initialValue: Self.initialMasterLoadState(modelContainer: modelContainer))
+        _masterLoadState = State(initialValue: modelContainer == nil ? .ready : .idle)
         _alertAnnouncementGate = State(initialValue: NewMunicipalityAlertAnnouncementGate(
             hasRecordedPlaces: Self.hasRecordedPlaces(modelContainer: modelContainer)
         ))
@@ -47,6 +47,7 @@ struct ContentView: View {
             // 自動提示を止める(fullScreenCoverで重ねるとそれらの自動提示と競合するため、ZStackで重ねる)。
             MapScreen(
                 isActive: isMapActive,
+                isMasterReady: masterLoadState.isReady,
                 onFirstVisitCelebrationFinished: { visitedMunicipalityCount in
                     alertAnnouncementGate.firstVisitCelebrationDidFinish()
                     // 通知の案内を出すときは重ねない(新規の人の最初の記録の後なので、件数の条件もまだ満たさない)。
@@ -97,7 +98,10 @@ struct ContentView: View {
         switch masterLoadState {
         case .ready:
             EmptyView()
-        case .idle, .loading:
+        case .idle:
+            // 同期不要の起動では進捗表示を出さず、判定中の地図操作も許可しない。
+            if tutorialGate.isPresented { Pop.night.ignoresSafeArea() }
+        case .loading:
             MasterLoadBackdrop {
                 VStack(spacing: 28) {
                     // 明朝体(serif)は使わず、システム標準のゴシック体(日本語はヒラギノ角ゴ)にする。
@@ -136,23 +140,6 @@ struct ContentView: View {
         }
     }
 
-    /// 初回描画より前に、マスタの同期が必要かどうかを確定させる。`.task`の中で判定すると、
-    /// 同期が不要な起動でも判定が終わるまでの一瞬だけ読み込み画面が出てちらつくため。
-    /// ここで行うのはCSVのハッシュ計算と件数の取得だけで、同期そのもの(全件のパースと比較)より十分軽い。
-    private static func initialMasterLoadState(modelContainer: ModelContainer?) -> MasterLoadState {
-        guard let modelContainer else { return .ready }
-
-        // どちらも失敗時は「同期が必要」側に倒すだけで、エラーの内容は同期処理の中で改めて表示するためtry?にする。
-        let fingerprint = (try? MunicipalityMasterImporter.sourceData()).map(MunicipalityMasterSyncGate.fingerprint(of:))
-        let storedCount = (try? modelContainer.mainContext.fetchCount(FetchDescriptor<Municipality>())) ?? 0
-
-        let needsSynchronization = MunicipalityMasterSyncGate().needsSynchronization(
-            fingerprint: fingerprint,
-            storedMunicipalityCount: storedCount
-        )
-        return needsSynchronization ? .idle : .ready
-    }
-
     /// 通知の案内をいつ出すか(`NewMunicipalityAlertAnnouncementGate.Timing`)を決めるため、記録が既にあるかを調べる。
     /// 件数を数えるだけなので初回描画前に同期で行っても軽い。失敗したら新規扱いにして、最初の記録の後に案内する。
     private static func hasRecordedPlaces(modelContainer: ModelContainer?) -> Bool {
@@ -167,19 +154,23 @@ struct ContentView: View {
             return
         }
 
-        masterLoadState = .loading
-
         do {
-            let csvData = try MunicipalityMasterImporter.sourceData()
-            let records = try MunicipalityMasterImporter().records(from: csvData)
-            let masterStore = MunicipalityMasterStore(modelContainer: modelContainer)
-            try await masterStore.synchronize(records: records)
-            MunicipalityMasterSyncGate().markSynchronized(
-                fingerprint: MunicipalityMasterSyncGate.fingerprint(of: csvData)
-            )
+            let source = try await MunicipalityMasterSource.read()
+            try Task.checkCancellation()
+            let gate = MunicipalityMasterSyncGate()
+            let count = try modelContainer.mainContext.fetchCount(FetchDescriptor<Municipality>())
+            guard gate.needsSynchronization(fingerprint: source.fingerprint, storedMunicipalityCount: count) else {
+                masterLoadState = .ready
+                return
+            }
+            masterLoadState = .loading
+            try await MunicipalityMasterStore.importMaster(source, into: modelContainer)
+            gate.markSynchronized(fingerprint: source.fingerprint)
             withAnimation(.easeOut(duration: 0.4)) {
                 masterLoadState = .ready
             }
+        } catch is CancellationError {
+            masterLoadState = .idle
         } catch {
             masterLoadState = .failed(error.localizedDescription)
         }

@@ -17,7 +17,7 @@ import UserNotifications
 /// - 裏で位置を受け取るには位置情報の「常に」許可が要る。「使用中のみ」では前面にある間しか届かない。
 ///
 /// - ただし「大幅な位置の変化」はおおむね5分に1回までしか届かないため、時速80km以上で動いている間だけは
-///   GPSで位置を追い続け、1分に1回判定する(`HighSpeedTrackingPolicy`)。新幹線で通り抜けた市区町村を取りこぼさないため。
+///   GPSで位置を追い続け、届いた位置で区域を調べる(`HighSpeedTrackingPolicy`)。新幹線で通り抜けた市区町村を取りこぼさないため。
 ///
 /// 却下した案: `CLBackgroundActivitySession`+`CLLocationUpdate.liveUpdates`による常時追跡は、GPSを動かし続け
 /// 電池を大きく使う割に、市区町村の判定には精度が過剰なため採らなかった。
@@ -47,11 +47,6 @@ final class NewMunicipalityAlertMonitor: NSObject {
     private static let prefectureHistoryKey = "newMunicipalityAlert.prefectureHistory"
     private static let autoRecordKey = "autoRecord.isEnabled"
     private static let flightStateKey = "newMunicipalityAlert.flightState"
-    /// 判定に使う位置の精度の上限(m)。大幅な位置の変化は基地局・Wi-Fiによる粗い位置で届くことが多く、
-    /// 地図画面の自動判定(100m)と同じ基準では大半を捨ててしまうため緩めてある。
-    /// これより粗い位置では境界付近で隣の市区町村と取り違えやすい。仮の値で、実機で調整する。
-    private static let maximumHorizontalAccuracy: CLLocationAccuracy = 1_000
-
     /// ユーザーが選んだモード。端末ごとの設定なのでUserDefaultsに保存する。
     private(set) var mode: NewMunicipalityAlertMode
     private(set) var locationAuthorization: CLAuthorizationStatus
@@ -65,21 +60,20 @@ final class NewMunicipalityAlertMonitor: NSObject {
     @ObservationIgnored private let premiumStore: PremiumStore
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "NewMunicipalityAlert")
-    /// 判定中に次の位置が届いても重ねて判定しない。大幅な位置の変化は数分おきにしか届かないため取りこぼしは小さい。
+    @ObservationIgnored private var pendingLocation = AlertLocationBuffer()
     @ObservationIgnored private var isChecking = false
+    /// オフにしてすぐ同じモードへ戻した場合も、切り替え前の位置判定を破棄する。
+    @ObservationIgnored private var modeRevision = 0
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     /// 粗い位置の代わりに精度の良い位置を1回だけ求めている間、元の粗い位置を持つ(取れなかった時に使う)。
     @ObservationIgnored private var coarseLocationAwaitingPrecision: CLLocation?
     @ObservationIgnored private var precisionBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    /// 大幅な位置の変化で届いた位置がこれより古い・粗いときは、判定の前に今の位置を1回だけ求め直す。
-    /// 基地局による粗い位置では自動記録の精度(`AutoRecordPolicy`)を満たさず、記録されないまま次の位置の変化
-    /// (数分後)を待つことになっていたため。
-    private static let maximumLocationAgeForCheck: TimeInterval = 30
     /// 時速80km以上で動いている間、GPSで位置を追い続けているか。
     @ObservationIgnored private var isHighSpeedTracking = false
     @ObservationIgnored private var lastFastAt: Date?
-    /// 追い続けている間に判定を1分に1回へ間引くため、最後に判定を始めた日時を持つ。
-    @ObservationIgnored private var lastCheckStartedAt: Date?
+    @ObservationIgnored private let boundaries = AlertBoundaryLookup()
+    @ObservationIgnored private var checks = AlertCheckPolicy()
+    @ObservationIgnored private var pendingRecord: AlertRecordRetry?
 
     var isEnabled: Bool { mode != .off }
 
@@ -106,6 +100,12 @@ final class NewMunicipalityAlertMonitor: NSObject {
         locationAuthorization = locationManager.authorizationStatus
         super.init()
         locationManager.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(clearBoundaries),
+                                               name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+    }
+
+    @objc private func clearBoundaries() {
+        Task { await boundaries.clear() }
     }
 
     /// オンになっていて許可もあれば監視を始める。裏で起動し直された場合も位置を受け取れるよう、起動直後に呼ぶこと。
@@ -122,6 +122,15 @@ final class NewMunicipalityAlertMonitor: NSObject {
     /// 設定の選択・お知らせのボタンから呼ぶ。オンにしたときは、通知と位置情報(「常に」)の許可をこの時点で求める。
     /// 何のための許可かが分かる操作の直後に求めるため、起動時には求めない。
     func setMode(_ mode: NewMunicipalityAlertMode) {
+        if self.mode != mode {
+            modeRevision += 1
+            checks = AlertCheckPolicy()
+            pendingRecord = nil
+            clearBoundaries()
+            pendingLocation = AlertLocationBuffer()
+            finishPreciseLocationRequest()
+        }
+        let revision = modeRevision
         self.mode = mode
         userDefaults.set(mode.rawValue, forKey: Self.modeKey)
         guard isEnabled else {
@@ -130,7 +139,9 @@ final class NewMunicipalityAlertMonitor: NSObject {
             return
         }
         Task {
+            guard revision == modeRevision else { return }
             await requestNotificationAuthorization()
+            guard revision == modeRevision else { return }
             // 未確認・「使用中のみ」のどちらからでも「常に」を求められる。「使用中のみ」からの格上げの確認は
             // OSが1回しか出さず、断られた後は何も表示されないため、その場合は設定画面へ案内する(`Status`)。
             if locationManager.authorizationStatus == .notDetermined
@@ -143,6 +154,7 @@ final class NewMunicipalityAlertMonitor: NSObject {
 
     /// 「自動で記録」の設定から呼ぶ。有料機能を解放しているかは、記録する直前に確かめる。
     func setAutoRecordEnabled(_ isEnabled: Bool) {
+        if !isEnabled { pendingRecord = nil }
         isAutoRecordEnabled = isEnabled
         userDefaults.set(isEnabled, forKey: Self.autoRecordKey)
     }
@@ -174,64 +186,83 @@ final class NewMunicipalityAlertMonitor: NSObject {
 
     private func check(_ location: CLLocation) async {
         let mode = mode
-        guard mode != .off, !isChecking,
-              location.horizontalAccuracy >= 0, location.horizontalAccuracy <= Self.maximumHorizontalAccuracy
-        else { return }
-        lastCheckStartedAt = .now
+        let revision = modeRevision
+        guard mode != .off, AlertLocationBuffer.isUsable(location, now: .now) else { return }
+        let fullCheck = checks.begin(at: .now, tracking: isHighSpeedTracking)
         // 住所の確認(通信あり)より先に判定し、上空では何もしない。通知の履歴も進めないので、
         // 着陸後に出発前と違う区域にいれば、改めて初訪問として扱われる。
         let reading = FlightDetector.Reading(location)
         let flightState = loadFlightState()
         let flight = FlightDetector().evaluate(reading, state: flightState)
-        saveFlightState(flight.updatedState)
+        if fullCheck || flight.isFlying { saveFlightState(flight.updatedState) }
         guard !flight.isFlying else {
             logger.notice("飛行機に乗っているとみなし、初訪問の判定をしませんでした")
+            pendingRecord = nil
             // 機内でGPSを追い続けても判定しないので、電池を使わないよう止める。
             stopHighSpeedTracking()
             return
         }
-        updateHighSpeedTracking(
-            speed: FlightDetector().movingSpeed(reading, previous: flightState.lastSample), at: location.timestamp
-        )
-
-        isChecking = true
-        // 裏で起こされた場合、位置を渡された後すぐに停止されることがあるため、住所の確認(通信あり)を
-        // 終えるまでの実行時間を願い出る。
-        beginBackgroundTime()
-        defer {
-            isChecking = false
-            endBackgroundTime()
+        if fullCheck {
+            updateHighSpeedTracking(
+                speed: FlightDetector().movingSpeed(reading, previous: flightState.lastSample), at: location.timestamp
+            )
         }
 
         do {
             let context = modelContainer.mainContext
-            let municipalities = try context.fetch(FetchDescriptor<Municipality>(predicate: #Predicate { !$0.isPrefecture }))
-            // マスタの同期前(初回起動の途中など)は判定できない。
-            guard !municipalities.isEmpty else { return }
-
-            let addresses = try await AddressResolver().addresses(for: location)
-            guard let municipality = MunicipalityMatcher().match(
-                japaneseAddress: addresses.japaneseAddressForMatching, municipalities: municipalities
-            ) else {
-                logger.notice("現在地に対応する市区町村がマスタに見つかりませんでした")
+            let result = await boundaries.lookup(location)
+            guard revision == modeRevision, AlertLocationBuffer.isUsable(location, now: .now) else { return }
+            let municipality: Municipality
+            let address: String
+            let history = loadHistory(for: mode)
+            switch result {
+            case .uncertain:
+                if location.horizontalAccuracy > AutoRecordPolicy.maximumHorizontalAccuracy {
+                    requestBetterLocation(location)
+                }
                 return
+            case .inside(let code):
+                let areaCode = mode == .prefecture ? String(code.prefix(2)) : code
+                if history.lastAreaCode == areaCode && pendingRecord == nil { return }
+                var query = Municipality.summaryDescriptor()
+                query.predicate = #Predicate { $0.code == code && !$0.isPrefecture }
+                query.fetchLimit = 1
+                guard let match = try context.fetch(query).first else { return }
+                municipality = match
+                address = match.prefectureName + match.municipalityName
+            case .unavailable:
+                guard fullCheck else { return }
+                let addresses = try await AddressResolver().addresses(for: location)
+                guard revision == modeRevision, AlertLocationBuffer.isUsable(location, now: .now) else { return }
+                var query = Municipality.summaryDescriptor()
+                query.predicate = #Predicate { !$0.isPrefecture }
+                guard let match = MunicipalityMatcher().match(
+                    japaneseAddress: addresses.japaneseAddressForMatching, municipalities: try context.fetch(query)
+                ) else { return }
+                municipality = match
+                address = addresses.localizedAddress
             }
 
-            // 住所の確認を待つ間に記録された場合も反映するため、記録は判定の直前に読む。
             let area = try alertArea(for: municipality, mode: mode, context: context)
+            let background = UIApplication.shared.applicationState != .active
             let decision = NewMunicipalityAlertPolicy().decide(
-                areaCode: area.code,
-                recordedCodes: area.recordedCodes,
-                history: loadHistory(for: mode),
-                canPresentNotification: UIApplication.shared.applicationState != .active,
-                now: .now
+                areaCode: area.code, recordedCodes: area.recordedCodes, history: history,
+                canPresentNotification: background, now: .now
             )
-            saveHistory(decision.updatedHistory, for: mode)
-            if decision.shouldNotify {
-                let recordedName = await autoRecordIfPossible(
-                    municipality: municipality, municipalities: municipalities,
-                    localizedAddress: addresses.localizedAddress, location: location, context: context
+            let retry = pendingRecord?.accepts(code: municipality.code, timestamp: location.timestamp) == true
+            if !retry || !area.recordedCodes.isEmpty || !background { pendingRecord = nil }
+            let coarse = location.horizontalAccuracy > AutoRecordPolicy.maximumHorizontalAccuracy
+            var recordedName: String?
+            if !coarse && (decision.shouldNotify || pendingRecord != nil) {
+                pendingRecord = nil
+                recordedName = await autoRecordIfPossible(
+                    municipality: municipality, localizedAddress: address, location: location,
+                    context: context, revision: revision
                 )
+                guard revision == modeRevision, AlertLocationBuffer.isUsable(location, now: .now) else { return }
+            }
+            if decision.shouldNotify {
+                guard UIApplication.shared.applicationState != .active else { return }
                 let content = NewMunicipalityAlertMessage.content(
                     areaName: area.name,
                     triviaExcerpt: NewMunicipalityAlertMessage.triviaExcerpt(
@@ -240,10 +271,17 @@ final class NewMunicipalityAlertMonitor: NSObject {
                         // 都道府県には豆知識が無いため、いま居る市区町村のものを名前を添えて見せる。
                         placeName: mode == .prefecture ? municipality.municipalityName : nil
                     ),
-                    recordedName: recordedName
+                    recordedName: recordedName, awaitingPrecision: coarse && isAutoRecordEnabled
                 )
                 try await postNotification(identifier: area.notificationIdentifier, content: content)
+                guard revision == modeRevision else { return }
+                if coarse && isAutoRecordEnabled {
+                    pendingRecord = AlertRecordRetry(code: municipality.code, timestamp: location.timestamp)
+                    requestBetterLocation(location)
+                }
             }
+            // 登録に失敗した通知で再通知を抑止しない。前面の案内は従来どおり履歴を進める。
+            if history != decision.updatedHistory { saveHistory(decision.updatedHistory, for: mode) }
         } catch {
             // 裏の処理なのでユーザーには見せない。次に位置が届いたときに判定し直す。
             logger.error("初めての区域の判定に失敗しました: \(error.localizedDescription, privacy: .public)")
@@ -255,19 +293,26 @@ final class NewMunicipalityAlertMonitor: NSObject {
     ///   (記録を誘う通知に戻す)。
     private func autoRecordIfPossible(
         municipality: Municipality,
-        municipalities: [Municipality],
         localizedAddress: String,
         location: CLLocation,
-        context: ModelContext
+        context: ModelContext,
+        revision: Int
     ) async -> String? {
         // 表示用のキャッシュではなく、端末内の購入記録で確かめ直す(期限切れ・返金を反映するため)。
         guard isAutoRecordEnabled else { return nil }
         let isUnlocked = await premiumStore.refreshEntitlements()
+        guard revision == modeRevision, AlertLocationBuffer.isUsable(location, now: .now) else { return nil }
         guard AutoRecordPolicy().shouldRecord(
             isEnabled: isAutoRecordEnabled, isUnlocked: isUnlocked, horizontalAccuracy: location.horizontalAccuracy
         ) else { return nil }
         do {
             // 地図画面の記録ボタンと同じ手順で保存する(初訪問・再訪問の扱いや失敗時の巻き戻しを揃えるため)。
+            guard UIApplication.shared.applicationState != .active,
+                  try !Self.isRecorded(municipality, mode: mode, context: context) else { return nil }
+            let prefecture = municipality.prefectureCode
+            var query = Municipality.summaryDescriptor()
+            query.predicate = #Predicate { $0.prefectureCode == prefecture && !$0.isPrefecture }
+            let municipalities = try context.fetch(query)
             _ = try MapVisitRecorder().record(
                 MunicipalityVisit(localizedAddress: localizedAddress, location: location, municipality: municipality),
                 municipalities: municipalities,
@@ -290,24 +335,44 @@ final class NewMunicipalityAlertMonitor: NSObject {
     /// モードに合わせて、判定する区域と記録済みとみなす区域を決める。
     /// 都道府県は地図画面の「初めての都道府県」と同じく、県内の市区町村の記録か都道府県だけの記録があれば記録済みとする。
     private func alertArea(for municipality: Municipality, mode: NewMunicipalityAlertMode, context: ModelContext) throws -> AlertArea {
-        let savedPlaces = try context.fetch(FetchDescriptor<SavedPlace>())
+        let recorded = try Self.isRecorded(municipality, mode: mode, context: context)
         switch mode {
         case .prefecture:
-            let explicitCodes = try context.fetch(FetchDescriptor<VisitedPrefecture>()).map(\.code)
             return AlertArea(
                 code: municipality.prefectureCode,
                 name: municipality.prefectureName,
-                recordedCodes: Set(savedPlaces.compactMap { $0.municipality?.prefectureCode } + explicitCodes),
+                recordedCodes: recorded ? [municipality.prefectureCode] : [],
                 notificationIdentifier: "newPrefecture.\(municipality.prefectureCode)"
             )
         case .municipality, .off:
             return AlertArea(
                 code: municipality.code,
                 name: municipality.prefectureName + municipality.municipalityName,
-                recordedCodes: Set(savedPlaces.compactMap { $0.municipality?.code }),
+                recordedCodes: recorded ? [municipality.code] : [],
                 notificationIdentifier: "newMunicipality.\(municipality.code)"
             )
         }
+    }
+
+    /// 判定で参照するのは今いる区域だけ。訪問履歴を全件読み込まない。
+    static func isRecorded(_ municipality: Municipality, mode: NewMunicipalityAlertMode, context: ModelContext) throws -> Bool {
+        let predicate: Predicate<SavedPlace>
+        switch mode {
+        case .prefecture:
+            let code = municipality.prefectureCode
+            var visits = FetchDescriptor<VisitedPrefecture>(predicate: #Predicate { $0.code == code })
+            visits.fetchLimit = 1
+            if try !context.fetch(visits).isEmpty { return true }
+            predicate = #Predicate { $0.municipality?.prefectureCode == code }
+        case .municipality:
+            let code = municipality.code
+            predicate = #Predicate { $0.municipality?.code == code }
+        case .off:
+            return false
+        }
+        var places = FetchDescriptor<SavedPlace>(predicate: predicate)
+        places.fetchLimit = 1
+        return try !context.fetch(places).isEmpty
     }
 
     private func postNotification(identifier: String, content message: NewMunicipalityAlertMessage.Content) async throws {
@@ -386,7 +451,7 @@ final class NewMunicipalityAlertMonitor: NSObject {
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.activityType = .otherNavigation
         locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        // 判定は1分に1回(時速80kmで約1.3km)なので、それより細かい位置は要らない。
+        // 端末内照合でも測位の距離条件は従来と同じ。
         locationManager.distanceFilter = 500
         // 長く止まっているとiOSが更新を止める(`locationManagerDidPauseLocationUpdates`で追うのをやめる)。
         locationManager.pausesLocationUpdatesAutomatically = true
@@ -419,29 +484,40 @@ final class NewMunicipalityAlertMonitor: NSObject {
 // delegateはメインスレッドで生成したCLLocationManagerから、メインスレッドで呼ばれる。
 extension NewMunicipalityAlertMonitor: CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager.authorizationStatus != .authorizedAlways {
+            stopHighSpeedTracking()
+            if manager.authorizationStatus != .authorizedWhenInUse {
+                modeRevision += 1
+                pendingRecord = nil
+                pendingLocation = AlertLocationBuffer()
+                finishPreciseLocationRequest()
+                clearBoundaries()
+            }
+        }
         locationAuthorization = manager.authorizationStatus
         startIfEnabled()
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
-        // 速い間は位置が次々届くので、判定は1分に1回へ間引く。
-        if isHighSpeedTracking, let lastCheckStartedAt,
-           Date.now.timeIntervalSince(lastCheckStartedAt) < HighSpeedTrackingPolicy.checkInterval {
-            return
-        }
-        // 位置を追い続けている間は精度の良い位置が届く。求め直しは追跡と同時に使えないため行わない。
-        if !isHighSpeedTracking, coarseLocationAwaitingPrecision == nil, needsPreciseLocation(location) {
-            // 裏で起こされた直後は数秒で停止されることがあるため、求め直す間の実行時間を願い出る。
-            coarseLocationAwaitingPrecision = location
-            precisionBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "NewMunicipalityAlert.precise") { [weak self] in
-                self?.finishPreciseLocationRequest()
-            }
-            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-            manager.requestLocation()
+        guard isEnabled, let latest = locations.last else { return }
+        let now = Date.now
+        let location = locations.last(where: { AlertLocationBuffer.isUsable($0, now: now) }) ?? latest
+        if !AlertLocationBuffer.isUsable(location, now: now), coarseLocationAwaitingPrecision == nil {
+            requestBetterLocation(location)
             return
         }
         checkAfterPreciseLocationRequest(location)
+    }
+
+    private func requestBetterLocation(_ location: CLLocation) {
+        guard coarseLocationAwaitingPrecision == nil,
+              checks.allowPrecision(at: .now, tracking: isHighSpeedTracking) else { return }
+        coarseLocationAwaitingPrecision = location
+        precisionBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "NewMunicipalityAlert.precise") { [weak self] in
+            self?.finishPreciseLocationRequest()
+        }
+        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        locationManager.requestLocation()
     }
 
     func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
@@ -457,18 +533,26 @@ extension NewMunicipalityAlertMonitor: CLLocationManagerDelegate {
         }
     }
 
-    private func needsPreciseLocation(_ location: CLLocation) -> Bool {
-        location.horizontalAccuracy < 0
-            || location.horizontalAccuracy > AutoRecordPolicy.maximumHorizontalAccuracy
-            || Date.now.timeIntervalSince(location.timestamp) > Self.maximumLocationAgeForCheck
-    }
-
-    /// 求め直しの実行時間は、判定(住所の確認を含む)が自分の実行時間を願い出た後に返す。
     private func checkAfterPreciseLocationRequest(_ location: CLLocation) {
-        coarseLocationAwaitingPrecision = nil
+        let now = Date.now
+        if let fallback = coarseLocationAwaitingPrecision {
+            pendingLocation.offer(fallback, now: now)
+        }
+        pendingLocation.offer(location, now: now)
+        // 住所照合の通信は直列化し、待機中に複数届いても新しい1点だけを追加で調べる。
+        // 再測位の実行時間を返す前に、判定用の実行時間を確保する。
+        defer { finishPreciseLocationRequest() }
+        guard !isChecking, pendingLocation.hasPendingLocation else { return }
+        isChecking = true
+        beginBackgroundTime()
         Task {
-            await check(location)
-            finishPreciseLocationRequest()
+            defer {
+                isChecking = false
+                endBackgroundTime()
+            }
+            while let next = pendingLocation.take(now: .now) {
+                await check(next)
+            }
         }
     }
 
@@ -477,5 +561,37 @@ extension NewMunicipalityAlertMonitor: CLLocationManagerDelegate {
         guard precisionBackgroundTaskID != .invalid else { return }
         UIApplication.shared.endBackgroundTask(precisionBackgroundTaskID)
         precisionBackgroundTaskID = .invalid
+    }
+}
+
+/// バックグラウンド判定の待機枠。再測位失敗時の元の位置にも、取り出し時に同じ鮮度条件を適用する。
+struct AlertLocationBuffer {
+    private var pending: CLLocation?
+    private var lastStartedAt: Date?
+
+    var hasPendingLocation: Bool { pending != nil }
+
+    static func isUsable(_ location: CLLocation, now: Date) -> Bool {
+        // 通知は最大1kmまで許容する。保存にはさらに AutoRecordPolicy の精度条件を使う。
+        (0...30).contains(now.timeIntervalSince(location.timestamp))
+            && (0...1_000).contains(location.horizontalAccuracy)
+    }
+
+    mutating func offer(_ location: CLLocation, now: Date) {
+        guard Self.isUsable(location, now: now) else { return }
+        if let lastStartedAt, location.timestamp <= lastStartedAt { return }
+        if let pending {
+            if location.timestamp < pending.timestamp { return }
+            if location.timestamp == pending.timestamp,
+               location.horizontalAccuracy >= pending.horizontalAccuracy { return }
+        }
+        pending = location
+    }
+
+    mutating func take(now: Date) -> CLLocation? {
+        defer { pending = nil }
+        guard let pending, Self.isUsable(pending, now: now) else { return nil }
+        lastStartedAt = pending.timestamp
+        return pending
     }
 }

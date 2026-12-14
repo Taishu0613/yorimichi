@@ -68,8 +68,9 @@ nonisolated enum ShareVideoExporter {
         if let timeRange { session.timeRange = timeRange }
         session.shouldOptimizeForNetworkUse = true
 
+        let states = session.states(updateInterval: 0.1)
         let progressTask = Task {
-            for await state in session.states(updateInterval: 0.1) {
+            for await state in states {
                 if case .exporting(let exporting) = state { progress(exporting.fractionCompleted) }
             }
         }

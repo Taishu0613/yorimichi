@@ -19,3 +19,5 @@ xcuserdata/
 
 # みどころマスタを作る途中の材料と生成物(再生成できる)
 /SpotMaster/work/
+
+/scripts/**/__pycache__/

@@ -11,24 +11,19 @@ final class SavedPlacesStore {
     // 集計の控えは画面の`body`の中で書き換えるので、観測の対象から外す。観測していると、書き換えるたびに
     // その画面の描き直しが起き、描き直しがさらに描き直しを呼ぶ形になりうる(iOS 27の実機で、旅の記録から
     // 県を開くと画面が固まって強制終了された件の対策の1つ)。集計の結果は入力(@Query)から決まるので、見た目は変わらない。
-    @ObservationIgnored private var cachedInputCounts: (municipalities: Int, savedPlaces: Int, visitedPrefectures: Int)?
+    @ObservationIgnored private var cachedInput: ExplorationInput?
     @ObservationIgnored private var cachedSummary: ExplorationSummary?
 
-    /// 件数が前回と同じなら計算をやり直さない。再訪問での上書きのように件数が変わらない更新は
-    /// 集計結果(市区町村コードの集合)に影響しないため、件数の一致だけで十分。
+    /// 訪問先を同件数で入れ替えても更新する。日時・座標だけの変更は踏破率に影響しない。
     func summary(
         municipalities: [Municipality],
         savedPlaces: [SavedPlace],
         visitedPrefectures: [VisitedPrefecture] = []
     ) -> ExplorationSummary {
-        let counts = (municipalities.count, savedPlaces.count, visitedPrefectures.count)
-        if let cachedSummary, cachedInputCounts.map({ $0 == counts }) == true {
-            return cachedSummary
-        }
-        let summary = ExplorationProgressCalculator().summarize(
-            models: municipalities, savedPlaces: savedPlaces, visitedPrefectures: visitedPrefectures
-        )
-        cachedInputCounts = counts
+        let input = ExplorationInput(municipalities: municipalities, savedPlaces: savedPlaces, visitedPrefectures: visitedPrefectures)
+        if let cachedSummary, cachedInput == input { return cachedSummary }
+        let summary = input.summarize()
+        cachedInput = input
         cachedSummary = summary
         return summary
     }

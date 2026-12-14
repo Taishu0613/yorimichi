@@ -281,7 +281,7 @@ struct ShareCardKindsTests {
 /// `TEST_RUNNER_SHARE_CARD_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/ShareCardKindsSampleRenderer ...`
 @MainActor
 struct ShareCardKindsSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
     func バッジの見本の画像を書き出す() throws {

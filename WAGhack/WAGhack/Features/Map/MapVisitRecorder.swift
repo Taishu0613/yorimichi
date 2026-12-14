@@ -46,32 +46,34 @@ struct MapVisitResult {
 @MainActor
 struct MapVisitRecorder {
     func record(_ visit: MunicipalityVisit, municipalities: [Municipality], context: ModelContext) throws -> MapVisitResult {
-        let savedPlaces = try context.fetch(FetchDescriptor<SavedPlace>())
-        let calculator = ExplorationProgressCalculator()
-        let before = calculator.summarize(models: municipalities, savedPlaces: savedPlaces)
-        let existing = savedPlaces.first { $0.municipality?.code == visit.municipality.code }
-        let isFirstVisit = existing == nil
-        var updatedPlaces = savedPlaces
-        if let existing {
-            existing.update(with: visit)
-        } else {
-            let place = SavedPlace(
-                address: visit.localizedAddress,
-                latitude: visit.location.coordinate.latitude,
-                longitude: visit.location.coordinate.longitude,
-                municipality: visit.municipality
-            )
-            context.insert(place)
-            updatedPlaces.append(place)
-        }
-        do {
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
-        }
-        let after = calculator.summarize(models: municipalities, savedPlaces: updatedPlaces)
         let code = visit.municipality.prefectureCode
+        let townCode = visit.municipality.code
+        var query = FetchDescriptor<SavedPlace>(predicate: #Predicate { $0.municipality?.code == townCode })
+        query.fetchLimit = 1
+        if let existing = try context.fetch(query).first {
+            // 再訪では踏破率も初訪問の対象も変わらない。
+            existing.update(with: visit)
+            try save(context)
+            return MapVisitResult(municipalityName: visit.municipality.municipalityName,
+                                  isFirstVisit: false, milestone: nil, recordedAt: existing.savedAt)
+        }
+
+        // 節目と政令市の初訪問はこの県だけで決まる。全国集計は画面側に任せる。
+        let members = municipalities.filter { $0.prefectureCode == code }
+        let savedPlaces = try context.fetch(FetchDescriptor<SavedPlace>(
+            predicate: #Predicate { $0.municipality?.prefectureCode == code }
+        ))
+        let calculator = ExplorationProgressCalculator()
+        let before = calculator.summarize(models: members, savedPlaces: savedPlaces)
+        let place = SavedPlace(
+            address: visit.localizedAddress,
+            latitude: visit.location.coordinate.latitude,
+            longitude: visit.location.coordinate.longitude,
+            municipality: visit.municipality
+        )
+        context.insert(place)
+        try save(context)
+        let after = calculator.summarize(models: members, savedPlaces: savedPlaces + [place])
         let previousProgress = before.prefectures.first { $0.code == code }?.progress
         let currentProgress = after.prefectures.first { $0.code == code }?.progress
         var milestone: Int?
@@ -85,7 +87,17 @@ struct MapVisitRecorder {
             city.isVisited && before.designatedCities.first { $0.code == city.code }?.isVisited != true
         } ?? false
         return MapVisitResult(municipalityName: visit.municipality.municipalityName,
-                              isFirstVisit: isFirstVisit, milestone: milestone,
-                              firstDesignatedCityCode: isFirstCityVisit ? city?.code : nil)
+                              isFirstVisit: true, milestone: milestone,
+                              firstDesignatedCityCode: isFirstCityVisit ? city?.code : nil,
+                              recordedAt: place.savedAt)
+    }
+
+    private func save(_ context: ModelContext) throws {
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
     }
 }

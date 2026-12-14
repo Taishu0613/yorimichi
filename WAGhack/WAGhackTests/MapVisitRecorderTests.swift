@@ -48,6 +48,21 @@ struct MapVisitRecorderTests {
         #expect(result.milestone == nil)
     }
 
+    @Test func 他県を含むマスタでも記録先の県だけで節目を判定する() throws {
+        let container = try ModelContainer(for: Municipality.self, SavedPlace.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let town = makeMunicipality(code: "13101", name: "千代田区")
+        let other = makeMunicipality(code: "14101", name: "横浜市鶴見区")
+        context.insert(town)
+        context.insert(other)
+        let visit = MunicipalityVisit(localizedAddress: "千代田区", location: CLLocation(latitude: 35, longitude: 139), municipality: town)
+        let result = try MapVisitRecorder().record(visit, municipalities: [town, other], context: context)
+        #expect(result.milestone == 100)
+        let stored = try context.fetch(FetchDescriptor<SavedPlace>()).first
+        #expect(result.recordedAt == stored?.savedAt)
+    }
+
     private func makeMunicipality(code: String, name: String) -> Municipality {
         Municipality(code: code, prefectureName: "都道府県", municipalityName: name,
             prefectureKana: "", municipalityKana: "", isPrefecture: false,

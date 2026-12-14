@@ -426,3 +426,44 @@ struct DesignatedCityOutlineTests {
         return BoundaryPolygon(exterior: coordinates, holes: [], boundingBox: GeoBoundingBox(enclosing: coordinates)!)
     }
 }
+
+struct BoundaryOverviewCacheTests {
+    @Test func 広域表示中は通常上限を超えても再読込せず範囲変更時に解放する() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("lines.json")
+        try Data(#"{"type":"FeatureCollection","features":[]}"#.utf8).write(to: url)
+        let repository = BoundaryRepository(baseURL: directory)
+        let files = (0..<90).map { index in
+            BoundaryManifest.File(id: String(index), layer: "prefectureLines", lod: 1,
+                                  prefectureCode: nil, path: "lines.json", bbox: [])
+        }
+        let filter = BoundaryPieceFilter(visibleWidthMeters: 0)
+        try await repository.retainVisibleOverview(files)
+        _ = try await repository.lines(in: files, pieceFilter: filter)
+        // 元ファイルが無いのでキャッシュミスが起きれば失敗する。
+        try FileManager.default.removeItem(at: url)
+        _ = try await repository.lines(in: files, pieceFilter: filter)
+        try await repository.retainVisibleOverview([])
+        do {
+            _ = try await repository.lines(in: files, pieceFilter: filter)
+            Issue.record("広域表示を離れた後も90件すべてが残っている")
+        } catch BoundaryRepository.LoadError.resourceNotFound(_) {
+            // 通常上限に戻ったため、古いファイルの再取得が必要になった。
+        }
+    }
+
+    @Test func キャンセル済みの地図要求では辺の表を返さない() async throws {
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await BoundaryFrameNetwork.build(prefectureLines: [], areas: [], frames: [])
+        }
+        do {
+            _ = try await task.value
+            Issue.record("キャンセルを無視して辺の表が返った")
+        } catch is CancellationError {
+            // 期待した終了。
+        }
+    }
+}

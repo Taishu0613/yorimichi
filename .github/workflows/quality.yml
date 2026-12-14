@@ -1,0 +1,25 @@
+name: Yorimichi quality
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check documentation and municipality master
+        run: python3 scripts/audit.py
+      - name: Check local script syntax
+        run: |
+          bash -n scripts/test.sh
+          bash -n scripts/benchmark.sh
+      - name: Validate audit cases and report code metrics
+        run: |
+          python3 -B -m unittest discover -s scripts/quality
+          python3 -B scripts/quality_report.py --baseline scripts/quality/baseline.json

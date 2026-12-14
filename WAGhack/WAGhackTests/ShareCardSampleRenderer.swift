@@ -15,7 +15,7 @@ import UIKit
 /// それも無ければ空と海を描いた架空の写真。
 @MainActor
 struct ShareCardSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
     func 市の中の位置と23区内の位置の見本を書き出す() async throws {

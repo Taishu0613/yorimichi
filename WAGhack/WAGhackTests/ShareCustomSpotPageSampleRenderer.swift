@@ -12,7 +12,7 @@ import UIKit
 /// テストからは文字を打てないので、1枚目は保存に書き、2枚目の書き換えは開くときに渡す(`initialCustomSpots`)。写真は架空のもの。
 @MainActor
 struct ShareCustomSpotPageSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CUSTOM_SPOT_SAMPLE_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CUSTOM_SPOT_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
     func 写真ごとのカスタムの見本を書き出す() async throws {

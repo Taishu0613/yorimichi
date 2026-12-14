@@ -203,7 +203,7 @@ nonisolated struct MergedSilhouetteShape: Shape {
         let merged = MergedSilhouetteCache.shared.path(for: cacheKey) { Self.merge(rings: rings, aspectRatio: aspectRatio, in: reference, seamWidth: seamWidth) }
         let scale = fitted.width / reference.width
         let transform = CGAffineTransform(translationX: fitted.minX, y: fitted.minY).scaledBy(x: scale, y: scale)
-        return Path(merged).applying(transform)
+        return merged.applying(transform)
     }
 
     /// まとめた形がもう用意できているか。できていなければ、描くと計算が走る。
@@ -269,7 +269,7 @@ nonisolated final class MergedSilhouetteCache: Sendable {
     }
 
     private struct Entry {
-        let path: CGPath
+        let path: Path
         var lastUse: UInt64
     }
 
@@ -287,8 +287,8 @@ nonisolated final class MergedSilhouetteCache: Sendable {
     }
 
     /// `key`の形。無ければ`make`で作って置く。`make`は鍵の外で呼ぶ(重い計算の間、ほかのスレッドを待たせないため)。
-    func path(for key: Key, make: () -> CGPath) -> CGPath {
-        if let cached = storage.withLock({ storage -> CGPath? in
+    func path(for key: Key, make: () -> CGPath) -> Path {
+        if let cached = storage.withLock({ storage -> Path? in
             storage.clock += 1
             guard var entry = storage.entries[key] else { return nil }
             entry.lastUse = storage.clock
@@ -297,7 +297,7 @@ nonisolated final class MergedSilhouetteCache: Sendable {
         }) {
             return cached
         }
-        let path = make()
+        let path = Path(make())
         storage.withLock { storage in
             storage.clock += 1
             storage.entries[key] = Entry(path: path, lastUse: storage.clock)

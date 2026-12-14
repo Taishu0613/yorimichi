@@ -224,3 +224,50 @@ struct HighSpeedTrackingPolicyTests {
         #expect(!policy.decide(isTracking: false, speed: 70 / 3.6, at: now, lastFastAt: nil).shouldTrack)
     }
 }
+
+@MainActor
+struct AlertLocationBufferTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func sample(age: TimeInterval, accuracy: CLLocationAccuracy = 100) -> CLLocation {
+        CLLocation(coordinate: CLLocationCoordinate2D(latitude: 35, longitude: 139),
+                   altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
+                   timestamp: now.addingTimeInterval(-age))
+    }
+
+    @Test func 未来と30秒超過と精度範囲外を除く() {
+        #expect(AlertLocationBuffer.isUsable(sample(age: 30, accuracy: 1_000), now: now))
+        #expect(!AlertLocationBuffer.isUsable(sample(age: 30.1), now: now))
+        #expect(!AlertLocationBuffer.isUsable(sample(age: -0.1), now: now))
+        #expect(!AlertLocationBuffer.isUsable(sample(age: 0, accuracy: -1), now: now))
+        #expect(!AlertLocationBuffer.isUsable(sample(age: 0, accuracy: 1_001), now: now))
+    }
+
+    @Test func 再測位で未来時刻が来ても有効な元の位置だけが残る() {
+        var buffer = AlertLocationBuffer()
+        buffer.offer(sample(age: 24, accuracy: 700), now: now)
+        buffer.offer(sample(age: -1), now: now)
+        #expect(buffer.take(now: now)?.horizontalAccuracy == 700)
+    }
+
+    @Test func 再測位中に30秒を超えた位置は使わない() {
+        var buffer = AlertLocationBuffer()
+        buffer.offer(sample(age: 29, accuracy: 700), now: now)
+        #expect(buffer.take(now: now.addingTimeInterval(2)) == nil)
+        #expect(!buffer.hasPendingLocation)
+    }
+
+    @Test func 判定中に届いた複数の位置は最新の一件だけを再判定する() {
+        var buffer = AlertLocationBuffer()
+        buffer.offer(sample(age: 15), now: now)
+        #expect(buffer.take(now: now) != nil)
+        buffer.offer(sample(age: 15), now: now)
+        #expect(!buffer.hasPendingLocation)
+        buffer.offer(sample(age: 10), now: now)
+        buffer.offer(sample(age: 1), now: now)
+        buffer.offer(sample(age: 7), now: now)
+        buffer.offer(sample(age: 1, accuracy: 20), now: now)
+        #expect(buffer.take(now: now)?.horizontalAccuracy == 20)
+        #expect(buffer.take(now: now) == nil)
+    }
+}
