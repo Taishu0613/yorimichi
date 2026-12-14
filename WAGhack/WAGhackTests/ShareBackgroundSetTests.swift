@@ -84,3 +84,32 @@ struct ShareBackgroundSetTests {
         #expect(set.items.allSatisfy { set.customSpot(of: $0.id, first: first) == first })
     }
 }
+
+@MainActor
+struct SharePhotoDecodeTests {
+    let card = CGSize(width: 1080, height: 1920)
+
+    @Test func パノラマを制限して通常の写真は必要な解像度を維持する() {
+        #expect(ShareCardPhotoLoader.maximumDimension(size: CGSize(width: 30_000, height: 900), cardSize: card) == 3_840)
+        #expect(ShareCardPhotoLoader.maximumDimension(size: CGSize(width: 4_000, height: 3_000), cardSize: card) == 2_560)
+        #expect(ShareCardPhotoLoader.maximumDimension(size: CGSize(width: 320, height: 200), cardSize: card) == 320)
+    }
+
+    @Test func 横長の実画像を縮小して読み込む() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 8_000, height: 100)
+        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let thumbnail = try await ShareCardPhotoLoader.decode(data, cardSize: card)
+        #expect(thumbnail.width <= 3_840)
+        #expect(thumbnail.height > 0)
+    }
+
+    @Test func 壊れた画像は読み込み失敗として扱う() async {
+        await #expect(throws: ShareCardPhotoLoader.LoadError.self) {
+            _ = try await ShareCardPhotoLoader.decode(Data([0, 1]), cardSize: card)
+        }
+    }
+}

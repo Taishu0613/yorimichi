@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import SwiftData
 @testable import WAGhack
 
 @MainActor
@@ -208,5 +209,33 @@ struct NewMunicipalityAlertPolicyTests {
         let gate = NewMunicipalityAlertAnnouncementGate(userDefaults: userDefaults, hasRecordedPlaces: false)
         gate.firstVisitCelebrationDidFinish()
         #expect(!gate.isPresented)
+    }
+}
+
+@MainActor
+struct NewMunicipalityAlertLookupTests {
+    @Test func 市区町村と県単独の記録を区別して判定する() throws {
+        let container = try ModelContainer(
+            for: Municipality.self, SavedPlace.self, VisitedPrefecture.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let town = Municipality(
+            code: "13101", prefectureName: "東京都", municipalityName: "千代田区",
+            prefectureKana: "", municipalityKana: "", isPrefecture: false,
+            prefectureCode: "13", historyTrivia: "", famousThingsTrivia: ""
+        )
+        context.insert(town)
+        context.insert(SavedPlace(address: "", latitude: 0, longitude: 0))
+        let visit = VisitedPrefecture(code: "13", name: "東京都")
+        context.insert(visit)
+        try context.save()
+        #expect(try NewMunicipalityAlertMonitor.isRecorded(town, mode: .prefecture, context: context))
+        #expect(try !NewMunicipalityAlertMonitor.isRecorded(town, mode: .municipality, context: context))
+        context.delete(visit)
+        context.insert(SavedPlace(address: "", latitude: 0, longitude: 0, municipality: town))
+        try context.save()
+        #expect(try NewMunicipalityAlertMonitor.isRecorded(town, mode: .municipality, context: context))
+        #expect(try NewMunicipalityAlertMonitor.isRecorded(town, mode: .prefecture, context: context))
     }
 }

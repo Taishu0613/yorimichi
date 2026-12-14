@@ -14,7 +14,7 @@ import UIKit
 /// `SHARE_CARD_PERF_RECORD_SECONDS`を渡すと、その秒数だけ窓に出したままポリゴンを左右に動かし続ける(画面の録画用)。
 @MainActor
 struct ShareCardEditorPerformanceTests {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_PERF_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_PERF_DIR"]
 
     @Observable
     final class Driver {
@@ -171,7 +171,7 @@ struct ShareCardEditorPerformanceTests {
     private static func show(_ view: some View) throws -> (UIWindow, UIHostingController<AnyView>) {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = scene.coordinateSpace.bounds
+        window.frame = scene.effectiveGeometry.coordinateSpace.bounds
         let host = UIHostingController(rootView: AnyView(view))
         window.rootViewController = host
         window.makeKeyAndVisible()

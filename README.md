@@ -1,5 +1,7 @@
 # WAGhack
 
+開発時は [調査索引](docs/ARCHITECTURE.md) から対象のデータフローと関連テストを確認し、変更した経路の資料を同時に更新してください。
+
 現在地を地図で確認し、訪れた市区町村と地域の豆知識を記録できるiOS 26向けSwiftUIアプリです。
 
 ## 起動画面
@@ -19,7 +21,7 @@
 - 都道府県別の図鑑で、訪問済み・未訪問を絞り込み
 - 市区町村の訪問削除、未訪問も含む豆知識詳細の表示
 - 豆知識の空欄は補完せず空欄のまま表示
-- iOS 26のネイティブタブバーとLiquid Glass表現
+- 地図下の常駐シートとLiquid Glass表現
 - BGMと記録時の効果音(音量は設定画面でBGM・効果音ごとに調整)
 
 ## 画面構成
@@ -31,7 +33,7 @@
 
 ```text
 WAGhack/WAGhack/
-├── ContentView.swift                 # 2タブのルート画面
+├── ContentView.swift                 # マスタ同期と案内画面の制御
 ├── WAGhackApp.swift                  # SwiftDataコンテナの生成
 ├── Models/
 │   ├── Municipality.swift            # 市区町村マスタモデル
@@ -48,7 +50,14 @@ WAGhack/WAGhack/
 │   └── Sounds/                       # BGM・効果音(numpyで合成したWAV)
 └── Features/
     ├── Map/
-    │   ├── MapScreen.swift           # 地図画面
+    │   ├── MapScreen.swift           # 地図の状態・画面構成・タスク管理
+    │   ├── MapScreen+*.swift         # 操作ごとの処理（docs/ARCHITECTURE.md 参照）
+    │   ├── MapSheetRoute.swift       # 旅の記録と詳細画面の遷移経路
+    │   ├── MapProgressHeader.swift   # 踏破率と表示ページ
+    │   ├── MapOverlayControls.swift  # 現在地・ピン・地図スタイル
+    │   ├── MapCurrentPlaceCard.swift # 旅の記録・位置取得・再記録ボタン
+    │   ├── MapRerecordCallout.swift  # 再記録後の吹き出し
+    │   ├── FirstVisit/               # 日本・都道府県・市区町村の初訪問案内
     │   └── MapViewModel.swift        # 地図画面の状態と処理
     └── SavedPlaces/
         └── SavedPlacesScreen.swift   # 市区町村一覧と豆知識詳細
@@ -115,9 +124,10 @@ SwiftDataのQueryを取得層として維持し、単一実装だけのRepositor
 
 ### MAPの責務分離
 
-`MapScreen`はQueryと選択・カメラを所有し、`MapViewModel`が位置取得・住所照合・処理状態を管理。
+`MapScreen`はQueryと選択を管理し、カメラ・旅の記録・初訪問の表示状態を`MapPresentationState.swift`の3つの型に分ける。`MapViewModel`が位置取得・住所照合・処理状態を管理。
 `MapVisitRecorder`が保存と再訪問更新、保存失敗時のrollback、節目判定を担当する。
-`MapExplorationCards`は状態と操作クロージャを受け取って描画する。
+`MapProgressHeader` と `MapCurrentPlaceCard` は地図から受け取った状態を描画し、操作を地図へ返す。
+初訪問の案内は `Features/Map/FirstVisit/` にまとめ、市区町村の記録前後の表示条件は `MunicipalityFirstVisitMode` で判定する。
 共有集計と豆知識画面は`Shared/Exploration`へ移し、図鑑とマップから利用する。
 進捗は永続化せず、SwiftDataの最新記録から導出する。永続モデルや外部依存は変更しない。
 
@@ -241,7 +251,7 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 | `Models/BoundaryPieceFilter.swift` | 縮尺に対して小さすぎる島を省く規則 |
 | `Data/BoundaryGeoJSONDecoder.swift` | ポリゴンのGeoJSON → 値型への変換（市区町村`{c,n,p}`・都道府県`{p,n}`） |
 | `Data/BoundaryLineGeoJSONDecoder.swift` | 県境線・市区町村境の線のGeoJSON → `BoundaryLine`（`{p,k}`、kは`border`/`coast`/`municipal`） |
-| `Data/BoundaryRepository.swift` | バンドルからの読み込み（メインスレッド外）とファイル単位のLRUキャッシュ（48件） |
+| `Data/BoundaryRepository.swift` | バンドルからの読み込み（メインスレッド外）とファイル単位のLRUキャッシュ（通常48件、広域LOD1は表示対象を保護） |
 | `MunicipalityPuzzleStore.swift` | 表示範囲・モード → LOD → ファイル → 描くピースと網目の線。未訪問の網目を描くかと線の太さも決め、まとめて書き換える。古い読み込みは取り消す |
 | `MunicipalityPuzzleLayer.swift` | 塗り分けと重なり順（`MunicipalityPieceStyle` / `PrefectureBorderStyle`） |
 | `BoundaryDisplayMode.swift` | 読み込む境界の種類。ユーザーは直接選ばず、`MapScreen`が踏破率ヘッダーのページから決める |
@@ -307,12 +317,12 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 - 裏で位置を受け取るには位置情報の「常に」許可が要る（`NSLocationAlwaysAndWhenInUseUsageDescription`）。トグルをオンにした時に通知と「常に」の許可を求め、起動時には求めない。足りない許可は脚注で伝え、設定アプリへの導線を出す。
 - 前面にある間は地図画面が自前の誘いシートを出すため通知しない。その場合も「知らせた」ものとして履歴に残し、裏へ回った後に同じ市区町村を通知しない。
 - 同じ市区町村の中で位置が変わっただけでは通知しない。境界を行き来しても、一度知らせた市区町村は12時間通知しない（`NewMunicipalityAlertPolicy.renotifyInterval`）。
-- 判定に使う位置の精度の上限は1,000m（`NewMunicipalityAlertMonitor.maximumHorizontalAccuracy`）。大幅な位置の変化は基地局・Wi-Fiの粗い位置で届くことが多いため、地図画面の自動判定（100m）より緩い。12時間・1,000mとも仮の値で、実機で調整する。
+- 判定に使う位置の精度の上限は1,000m（`AlertLocationBuffer.isUsable`）。大幅な位置の変化は基地局・Wi-Fiの粗い位置で届くことが多いため、地図画面の自動判定（100m）より緩い。12時間・1,000mとも仮の値で、実機で調整する。
 - 通知をタップするとアプリが開き、地図画面が現在地を確認して従来の誘いシートを出す（通知専用の画面遷移は持たない）。
 
 ### 責務とデータフロー
 
-`大幅な位置の変化 → NewMunicipalityAlertMonitor → AddressResolver + MunicipalityMatcher → SavedPlaceの記録コード → NewMunicipalityAlertPolicy → UNUserNotificationCenter`
+`大幅な位置の変化 → NewMunicipalityAlertMonitor → AlertBoundaryLookup（読込不可時に AddressResolver + MunicipalityMatcher） → SavedPlaceの記録コード → NewMunicipalityAlertPolicy → UNUserNotificationCenter`
 
 `Features/NewMunicipalityAlert/`にまとめてあり、フォルダと`WAGhackApp`・`SettingsScreen`・`ContentView`（お知らせ）・`TutorialContent`（1ページ）の該当箇所を消せば機能を外せる。
 
@@ -334,7 +344,7 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 - 「設定」画面の通知の設定の下にある「自動で記録」から購入画面を開く。購入済みならスイッチになる。購入・復元するとスイッチは自動でオンになる。
 - 通知がオフの間は動かない。アプリを閉じている間に通知が届く場面だけで記録する（前面にある間は従来どおり地図画面の誘いシートに任せる）。
 - 都道府県モードでは、初めての都道府県で通知するときに、そのとき居る市区町村を記録する。
-- 位置の精度が500mより粗いときは記録せず、従来の「記録しませんか？」の通知にする（`AutoRecordPolicy.maximumHorizontalAccuracy`）。
+- 精度500m超で通知した場合、自動記録がオンなら同じ町で120秒以内の新しい位置で記録を再判定する。二重通知しない（`AutoRecordPolicy.maximumHorizontalAccuracy`）。
 - 飛行機に乗っているらしいときは、通知も記録もせず、通知の判定の履歴も進めない（`FlightDetector`）。この判定は無料の通知にも効く。根拠は次のいずれかで、どれも仮の値。
   - 端末が測った速度が時速360km以上（新幹線の時速320kmは地上扱い）
   - 標高4,000m以上（富士山頂3,776mは地上扱い）
@@ -436,7 +446,7 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 | `BadgeStore.swift` | 状態の唯一の持ち主（`MapScreen`の`@State`）。獲得記録はUserDefaults（`badges.ledger`）にJSONで保存 |
 | `BadgeStampView.swift` / `BadgeCollectionView.swift` / `BadgeDetailView.swift` / `BadgeUnlockOverlay.swift` | スタンプ・一覧・詳細・獲得の知らせ |
 
-- 進み具合は保存せず、`summary`が変わる時（記録の件数が変わった時）だけ評価し直す。地図の再描画や位置の更新では評価しない。
+- 進み具合は保存せず、訪問先・記録座標・日時・共有回数・長押しの進捗が変わった時に再評価する。現在地の移動だけでは再評価しない。
 - 獲得記録はSwiftDataではなくUserDefaultsに置いた。10件ほどの小さな値で訪問記録とのつながりも無く、訪問記録のストアのスキーマを変えるほどの理由が無いため。消えても訪問記録から獲得は取り戻せる（日時と知らせ済みかどうかだけが失われる）。
 - 一度獲得したランクは、記録を消しても下げない（`BadgeStatus.earnedTierCount`）。
 - マスタの読み込み前（対象の市区町村が0件）には評価しない。その時点で「最初の評価」を済ませると、既存の獲得を取りこぼすため。
@@ -800,3 +810,6 @@ iPhone 13で「ポリゴンを動かす・選択肢を変えると固まる」�
 - 対象は30駅の所在地の区: 千代田区・港区・品川区・渋谷区・新宿区・豊島区・北区・荒川区・台東区。線路が通るだけで駅の無い区（中央区・文京区・目黒区など）は含めない。目黒駅は品川区、品川駅は港区、駒込駅は豊島区の住所。
 - 詳細の「地図で探す」は9区が収まる範囲（`BadgeCatalog.yamanoteWards`）。
 - 「次のよりみち」: 1つの地域にまとまったバッジは、まだ1つも訪れていなければ「あと少し」として選ばない（`BadgeStatus.isNearNextGoal`）。最初の段が1区なので、遠くに住む人にもずっと「あと1区」と出てしまうため。
+
+## 訪問記録の移行
+設定で「JSONを書き出す」を選び、ファイルを安全な場所に保存します。住所・座標・訪問日時を含む暗号化されていないファイルです。移行先で「ファイルから復元」を選び、追加件数を確認してから取り込みます。既存の記録は上書きしません。設定・購入情報・写真は対象外です。

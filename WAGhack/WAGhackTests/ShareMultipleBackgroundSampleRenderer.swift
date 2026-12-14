@@ -13,7 +13,7 @@ import UIKit
 /// 写真は架空のもの(空と海の色違い)、動画はこのテストで作る3秒の動画。
 @MainActor
 struct ShareMultipleBackgroundSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_SAMPLE_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
     func 写真3つと動画1つのシェアの見本を書き出す() async throws {

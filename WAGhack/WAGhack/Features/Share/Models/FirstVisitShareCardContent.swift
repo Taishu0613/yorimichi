@@ -50,7 +50,7 @@ struct FirstVisitShareCardContent: Hashable {
         totalMunicipalityCount = progress.total
         percentageText = progress.percentageText
         self.firstVisitDate = firstVisitDate
-        prefectureCount = prefectureProgress.map(Count.init)
+        prefectureCount = prefectureProgress.map { Count($0) }
         self.shareDate = shareDate
         self.infoLine = infoLine
     }

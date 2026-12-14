@@ -14,7 +14,7 @@ import Testing
 /// 動画の中身は細かい模様を動かしたもので、本物の映像と同じ重さではない(シミュレータはMacで動くので、実機の時間の目安にもならない)。
 @MainActor
 struct ShareVideoExportPerformanceTests {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_VIDEO_PERF_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_VIDEO_PERF_DIR"]
     private static let durationSeconds = Int(ProcessInfo.processInfo.environment["SHARE_VIDEO_PERF_SECONDS"] ?? "") ?? 120
 
     struct Result: Encodable {

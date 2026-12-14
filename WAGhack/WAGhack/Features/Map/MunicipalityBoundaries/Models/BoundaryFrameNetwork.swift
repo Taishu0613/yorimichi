@@ -37,13 +37,31 @@ nonisolated struct BoundaryFrameNetwork: Sendable {
     ///   - areas: 県境に面する都道府県を調べるための区域(市区町村か都道府県)。`prefectureCode`を使う。
     ///   - frames: 23区・政令指定都市の外周(`DesignatedCityOutline`で作ったもの。`code`が枠のキー)。
     init(prefectureLines: [BoundaryLine], areas: [AdministrativeBoundary], frames: [AdministrativeBoundary]) {
+        self.init(prefectureLines: prefectureLines, areas: areas, frames: frames, checkCancellation: {})
+    }
+
+    /// 同じタスクのままメインアクターを離れ、地図の移動で不要になった計算を途中で止める。
+    @concurrent
+    static func build(prefectureLines: [BoundaryLine], areas: [AdministrativeBoundary], frames: [AdministrativeBoundary]) async throws -> Self {
+        try Task.checkCancellation()
+        return try Self(prefectureLines: prefectureLines, areas: areas, frames: frames, checkCancellation: {
+            try Task.checkCancellation()
+        })
+    }
+
+    private init(
+        prefectureLines: [BoundaryLine], areas: [AdministrativeBoundary], frames: [AdministrativeBoundary],
+        checkCancellation: () throws -> Void
+    ) rethrows {
         var prefectureOwners: [BoundaryEdgeKey: Set<String>] = [:]
         for line in prefectureLines {
+            try checkCancellation()
             for edge in BoundaryEdgeKey.edges(of: line.coordinates) {
                 prefectureOwners[edge] = []
             }
         }
         for area in areas {
+            try checkCancellation()
             for polygon in area.polygons {
                 for ring in [polygon.exterior] + polygon.holes {
                     for edge in BoundaryEdgeKey.edges(of: ring) where prefectureOwners[edge] != nil {
@@ -55,6 +73,7 @@ nonisolated struct BoundaryFrameNetwork: Sendable {
         var frameOwners: [BoundaryEdgeKey: Set<String>] = [:]
         var tokyoPrefectureEdges: Set<BoundaryEdgeKey> = []
         for frame in frames {
+            try checkCancellation()
             for polygon in frame.polygons {
                 for ring in [polygon.exterior] + polygon.holes {
                     for edge in BoundaryEdgeKey.edges(of: ring) {

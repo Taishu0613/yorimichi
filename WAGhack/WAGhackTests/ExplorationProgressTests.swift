@@ -6,6 +6,32 @@ import SwiftData
 struct ExplorationProgressTests {
     private let calculator = ExplorationProgressCalculator()
 
+    @MainActor
+    @Test func 同件数で訪問先と県を置換してもキャッシュを更新する() {
+        let tokyo = Municipality(code: "13101", prefectureName: "東京都", municipalityName: "千代田区",
+            prefectureKana: "", municipalityKana: "", isPrefecture: false, prefectureCode: "13",
+            historyTrivia: "", famousThingsTrivia: "")
+        let aichi = Municipality(code: "23201", prefectureName: "愛知県", municipalityName: "豊橋市",
+            prefectureKana: "", municipalityKana: "", isPrefecture: false, prefectureCode: "23",
+            historyTrivia: "", famousThingsTrivia: "")
+        let visit = SavedPlace(address: "", latitude: 35, longitude: 139, municipality: tokyo)
+        let store = SavedPlacesStore()
+        let master = [tokyo, aichi]
+        let first = store.summary(municipalities: master, savedPlaces: [visit],
+                                  visitedPrefectures: [VisitedPrefecture(code: "13", name: "東京都")])
+        #expect(first.visitedPrefectures.map(\.code) == ["13"])
+        visit.municipality = aichi
+        let updated = store.summary(municipalities: master, savedPlaces: [visit],
+                                    visitedPrefectures: [VisitedPrefecture(code: "23", name: "愛知県")])
+        #expect(updated.visitedPrefectures.map(\.code) == ["23"])
+        #expect(updated.visitedPrefectures.first?.visitedCodes == Set(["23201"]))
+        let before = MapProgressSnapshot(municipalities: master, savedPlaces: [visit], visitedPrefectures: [])
+        visit.latitude = 36
+        let after = MapProgressSnapshot(municipalities: master, savedPlaces: [visit], visitedPrefectures: [])
+        #expect(before.input == after.input)
+        #expect(before != after)
+    }
+
     @Test func 空のマスタでもゼロ除算しない() {
         let summary = calculator.summarize(municipalities: [], visitedCodes: ["13101"])
         #expect(summary.progress.fraction == 0)
@@ -142,7 +168,7 @@ struct ExplorationProgressTests {
         let summary = calculator.summarize(municipalities: [
             entry("13101", "千代田区"), entry("13113", "渋谷区"), entry("13201", "八王子市")
         ], visitedCodes: ["13113", "13201"])
-        let wards = try? #require(summary.tokyoSpecialWards)
+        let wards = summary.tokyoSpecialWards
         #expect(wards?.code == TokyoSpecialWards.key)
         #expect(wards?.wards.map(\.code) == ["13101", "13113"])
         #expect(wards?.progress.visited == 1)

@@ -1,0 +1,11 @@
+{
+  "source": "2026-12-14 phases 1-7 local",
+  "metrics": {
+    "files": 142,
+    "lines": 26490,
+    "large_files": 2,
+    "detached_candidates": 10,
+    "tests": 409,
+    "warnings_seen": 7
+  }
+}

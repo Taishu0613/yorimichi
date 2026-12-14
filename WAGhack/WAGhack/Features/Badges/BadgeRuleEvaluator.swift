@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// 記録した場所1つ。市区町村ごとに最後に記録した場所と日時(再訪すると上書きされる`SavedPlace`の値)。
-struct BadgeVisitPoint {
+struct BadgeVisitPoint: Equatable {
     let code: String
     let latitude: Double
     let longitude: Double

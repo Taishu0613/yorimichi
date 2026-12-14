@@ -39,9 +39,12 @@ enum NewMunicipalityAlertMessage {
     ///     無ければ記録を誘う一文にする。
     ///   - recordedName: 有料機能「自動で記録」で記録した市区町村の、都道府県名から続けた名前。記録しなかった場合はnil。
     ///     都道府県モードでは区域と異なるため書き添える。
-    static func content(areaName: String, triviaExcerpt: String?, recordedName: String?) -> Content {
+    static func content(areaName: String, triviaExcerpt: String?, recordedName: String?, awaitingPrecision: Bool = false) -> Content {
         let title = "\(areaName)に初訪問"
         let recordedNote = recordedName.map { $0 == areaName ? "よりみちに記録しました" : "\($0)をよりみちに記録しました" }
+        if awaitingPrecision {
+            return Content(title: title, subtitle: "", body: "位置の精度が上がると自動で記録できます。記録状況はよりみちで確認できます。")
+        }
         guard let triviaExcerpt else {
             return Content(title: title, subtitle: "", body: recordedNote.map { "\($0)。" } ?? "よりみちを開いて記録しませんか？")
         }
@@ -67,7 +70,7 @@ enum NewMunicipalityAlertMessage {
 /// 開発者のサーバーは無く、SwiftDataはCloudKitで同期していないので、下の2文は実装と一致している。
 /// 通信先やデータの保存先を変えるときは、この文言も見直すこと。
 enum LocationUsageAssurance {
-    static let battery = "ふだんはGPSを動かし続けず、大まかな位置の変化だけを受け取るので、電池への負担はわずかです。新幹線など時速80km以上で移動している間だけ、1分に1回位置を確かめます。"
+    static let battery = "ふだんは大まかな位置の変化を受け取り、必要なときだけ位置を確かめ直します。高速移動を検知すると一時的に位置を追い、移動が落ち着くと通常の監視に戻ります。"
     static let privacy = "位置情報は開発者に送りません。記録はこのiPhoneの中だけに保存します。"
 }
 

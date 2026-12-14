@@ -37,6 +37,7 @@ final class SavedPlace {
         municipality?.municipalityName ?? address
     }
 
+    @MainActor
     func update(with visit: MunicipalityVisit) {
         address = visit.localizedAddress
         latitude = visit.location.coordinate.latitude

@@ -306,7 +306,7 @@ struct ShareCardPhotoControls: View {
     }
 
     /// 4つまで、選んだ順に選べる写真ライブラリ。
-    private func picker(matching filter: PHPickerFilter, @ViewBuilder label: () -> some View) -> some View {
+    private func picker(matching filter: PHPickerFilter, @ViewBuilder label: @Sendable () -> some View) -> some View {
         PhotosPicker(
             selection: $pickerItems, maxSelectionCount: ShareBackgroundSet.maximumCount, selectionBehavior: .ordered,
             matching: filter, label: label

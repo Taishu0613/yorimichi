@@ -83,6 +83,7 @@ struct ShareCardSheet: View {
     @State private var size: ShareCardSize = .story
     /// 写真ライブラリで選んだもの(4つまで、選んだ順)。読み込んだら`backgrounds`に置き換える。
     @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var backgroundLoadID = UUID()
     /// 背景に敷く写真・動画と、今プレビューで見ているもの(1.8.0 (25))。位置も1つずつここに持つ。
     @State private var backgrounds: ShareBackgroundSet
     /// 写真・動画を読み込めなかったときの案内。
@@ -671,16 +672,28 @@ struct ShareCardSheet: View {
     /// 選んだ写真・動画を、選んだ順に読み込む(写真は`ShareCardPhotoLoader`、動画は1.8.0 (14)から)。
     /// 読み込めたものだけで背景を置き換え、動画が入っていればサイズを縦長にする。1つも読めなければ今の背景のまま案内を出す。
     private func loadBackgrounds() async {
+        guard !Task.isCancelled else { return }
+        let loadID = UUID()
+        backgroundLoadID = loadID
         let items = Array(pickerItems.prefix(ShareBackgroundSet.maximumCount))
         // 「外す」で空にしたときは、外す処理(`removeBackgrounds`)が片付けている。
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else {
+            isLoadingVideo = false
+            return
+        }
         photoErrorMessage = nil
         let includesVideo = items.contains { !Self.isPhoto($0) }
         isLoadingVideo = includesVideo
-        defer { isLoadingVideo = false }
+        // この要求で作った写しだけを管理する。次の要求や共有用の書き出しを消さない。
+        var unclaimedVideos: [URL] = []
+        defer {
+            if backgroundLoadID == loadID { isLoadingVideo = false }
+            for url in unclaimedVideos { removeVideoFile(url) }
+        }
         var media: [ShareBackgroundItem.Media] = []
         var failedCount = 0
         for item in items {
+            guard !Task.isCancelled, backgroundLoadID == loadID else { return }
             do {
                 if Self.isPhoto(item) {
                     media.append(.photo(try await ShareCardPhotoLoader.load(item)))
@@ -688,7 +701,10 @@ struct ShareCardSheet: View {
                     guard let file = try await item.loadTransferable(type: ShareVideoFile.self) else {
                         throw ShareVideoExporter.ExportError.noVideoTrack
                     }
+                    unclaimedVideos.append(file.url)
+                    try Task.checkCancellation()
                     let clip = try await ShareVideoClip.load(url: file.url)
+                    try Task.checkCancellation()
                     media.append(.video(clip, poster: await ShareVideoPoster.make(for: clip)))
                 }
             } catch {
@@ -697,7 +713,7 @@ struct ShareCardSheet: View {
                 failedCount += 1
             }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, backgroundLoadID == loadID, items == pickerItems else { return }
         guard !media.isEmpty else {
             photoErrorMessage = includesVideo ? "動画を読み込めませんでした" : "写真を読み込めませんでした"
             return
@@ -706,6 +722,8 @@ struct ShareCardSheet: View {
             photoErrorMessage = "読み込めなかった\(failedCount)つを除きました"
         }
         replaceBackgrounds(with: media)
+        let adopted = Set(backgrounds.items.compactMap(\.video?.url))
+        unclaimedVideos.removeAll { adopted.contains($0) }
     }
 
     /// 写真として読むか。Live Photosは写真(静止画)として扱う。写真でなければ動画。
@@ -736,11 +754,19 @@ struct ShareCardSheet: View {
     /// 今の背景の動画の写し(一時ファイル)を消す。書き出した動画は、共有し終えるまで残すため消さない(画面を閉じたらまとめて消す)。
     private func removeVideoFiles() {
         for url in backgrounds.items.compactMap(\.video?.url) {
-            do {
-                try FileManager.default.removeItem(at: url)
-            } catch {
-                logger.error("動画の一時ファイルを消せませんでした: \(String(describing: error), privacy: .public)")
-            }
+            removeVideoFile(url)
+        }
+    }
+
+    private func removeVideoFile(_ url: URL) {
+        guard url.deletingLastPathComponent().standardizedFileURL.path == ShareVideoStorage.directory.standardizedFileURL.path else { return }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {
+            // シートを閉じたときに既に消えている。
+            return
+        } catch {
+            logger.error("動画の一時ファイルを消せませんでした: \(String(describing: error), privacy: .public)")
         }
     }
 

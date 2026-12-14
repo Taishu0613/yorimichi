@@ -10,11 +10,16 @@ actor BoundaryRepository {
         case unsupportedSchemaVersion(Int)
     }
 
-    /// LOD1で広域(〜900km)を見たときに重なる都道府県数(十数件)を市区町村・県境線の2レイヤぶん収め、
-    /// 行き来しても読み直さずに済む数。網目を描く縮尺(〜150km)では市区町村境の線のファイルも加わるが、
-    /// 重なる都道府県は10件前後なので3レイヤぶんでも収まる。
-    /// 1ファイルは数百KB〜数MB。
+    /// 通常は48件。LOD1の広域では3レイヤ合計が上限を超え、順に読むだけで全件が
+    /// 追い出されることがある。表示中の低精細ファイルのみ次の範囲変更まで保護する。
     static let maximumCachedFileCount = 48
+    private var visibleOverviewIDs: Set<String> = []
+
+    func retainVisibleOverview(_ files: [BoundaryManifest.File]) throws {
+        try Task.checkCancellation()
+        visibleOverviewIDs = Set(files.lazy.filter { $0.lod == 1 }.map(\.id))
+        evictIfNeeded()
+    }
 
     /// manifest.json と、そこから相対パスで参照される各GeoJSONが置かれたフォルダ。
     private let baseURL: URL
@@ -103,6 +108,14 @@ actor BoundaryRepository {
         return try Data(contentsOf: url, options: .mappedIfSafe)
     }
 
+    /// 表示中の領域はストアが保持する。メモリ警告時は再生成できるデコード結果だけを手放す。
+    func discardDecodedFiles() {
+        cachedBoundaries = [:]
+        cachedLines = [:]
+        recentlyUsedFileIDs = []
+        visibleOverviewIDs = []
+    }
+
     private func markAsRecentlyUsed(_ fileID: String) {
         recentlyUsedFileIDs.removeAll { $0 == fileID }
         recentlyUsedFileIDs.append(fileID)
@@ -111,7 +124,8 @@ actor BoundaryRepository {
     private func evictIfNeeded() {
         while recentlyUsedFileIDs.count > Self.maximumCachedFileCount {
             // ファイルidはレイヤをまたいで一意なので、どちらのキャッシュにあっても消せる。
-            let oldest = recentlyUsedFileIDs.removeFirst()
+            guard let index = recentlyUsedFileIDs.firstIndex(where: { !visibleOverviewIDs.contains($0) }) else { break }
+            let oldest = recentlyUsedFileIDs.remove(at: index)
             cachedBoundaries[oldest] = nil
             cachedLines[oldest] = nil
         }

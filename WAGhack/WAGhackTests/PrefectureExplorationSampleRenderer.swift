@@ -12,7 +12,7 @@ import UIKit
 /// 訪問記録は架空のもの(23区の3区と多摩の2市)をメモリ上のデータベースに入れる。
 @MainActor
 struct PrefectureExplorationSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["PREFECTURE_SAMPLE_DIR"]
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["PREFECTURE_SAMPLE_DIR"]
     private static let windowSize = CGSize(width: 402, height: 1_200)
 
     @Test(.enabled(if: outputDirectory != nil))

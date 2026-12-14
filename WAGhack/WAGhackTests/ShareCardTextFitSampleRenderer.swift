@@ -11,8 +11,8 @@ import UIKit
 /// `SHARE_CARD_FIT_SAMPLE_SHEET_WAIT`(秒)を付けると、共有シートを開いてその秒数だけ待つ(外から`xcrun simctl io booted screenshot`で撮る)。
 @MainActor
 struct ShareCardTextFitSampleRenderer {
-    private static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_FIT_SAMPLE_DIR"]
-    private static let sheetWait = Double(ProcessInfo.processInfo.environment["SHARE_CARD_FIT_SAMPLE_SHEET_WAIT"] ?? "")
+    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["SHARE_CARD_FIT_SAMPLE_DIR"]
+    private nonisolated static let sheetWait = Double(ProcessInfo.processInfo.environment["SHARE_CARD_FIT_SAMPLE_SHEET_WAIT"] ?? "")
 
     /// マスタでいちばん長い都市伝説(留寿都村、187字)。
     private static let longLegend = "「赤い靴 はいてた 女の子」――あの童謡の少女の母が開拓に入ったのが、留寿都村だといわれる。少女のモデルとされる岩崎きみの母かよは、夫とともに北海道の開拓農場に入るため、きみをアメリカ人宣教師夫妻に預けたという。作詞した野口雨情は、かよからこの話を聞いて詞を書いたとされる。この説には異論もあるが、村には母子の像「母思像」が立ち、毎年9月に「赤い靴のふる里祭り」が開かれる。"

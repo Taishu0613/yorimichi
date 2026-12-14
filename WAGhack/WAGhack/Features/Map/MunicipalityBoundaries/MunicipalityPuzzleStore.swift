@@ -147,8 +147,16 @@ final class MunicipalityPuzzleStore {
     /// 最後にカメラが止まったときの縮尺。線の太さを決めるのに使う。レイアウト前(地図の横幅が0)はnil。
     @ObservationIgnored private var lastScale: BoundaryMapScale?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
-    /// `MKPolygon`(と穴のあるピースの輪郭)を作り直すと地図側で同じ形の再描画が走るため、LODが変わるまで使い回す。
-    /// 同じLODのまま全国を見て回るとピース数ぶん増えるが、1つあたりは座標の参照程度なので上限は設けていない。
+    /// 表示中の図形と少量の画面外の図形だけを残す。近距離の往復では同じMapKitオブジェクトを使う。
+    static let offscreenAllowance = 64
+    @ObservationIgnored private var requested: LoadRequest?
+
+    private struct LoadRequest: Equatable {
+        let box: GeoBoundingBox
+        let mode: BoundaryDisplayMode
+        let scale: BoundaryMapScale?
+    }
+
     @ObservationIgnored private var pieceCache: [String: BoundaryPiece] = [:]
     @ObservationIgnored private var polylineCache: [String: MKPolyline] = [:]
     @ObservationIgnored private var strokePolygonCache: [String: MKPolygon] = [:]
@@ -161,6 +169,7 @@ final class MunicipalityPuzzleStore {
     @ObservationIgnored private var pieceChainCache: [String: [BoundaryRingChain]?] = [:]
     /// 長押しした場所の区域名を調べるための、読み込み済みの区域の形(市区町村モードなら市区町村、県境のみなら都道府県)。
     /// 描画には使わないので観測しない(書き換えても地図の再評価が走らないように)。
+    @ObservationIgnored private var tappableLOD: Int?
     @ObservationIgnored private var tappableAreas: [AdministrativeBoundary] = []
     /// 市区町村モードで引いているとき、長押しで都道府県から浮かせるための都道府県の形(`AreaPressLevels`、1.8.0 (31))。
     /// 市区町村モードでは都道府県の面を読み込まないので、県から始める縮尺のときだけ別に読む(それ以外は空)。
@@ -267,10 +276,12 @@ final class MunicipalityPuzzleStore {
     /// 東京23区の区なら23区まるごとの形(`code`は`TokyoSpecialWards.key`、1.8.0 (29))。
     /// 区でなければ(または区が読み込まれていなければ)nil。区は都道府県単位で読み込まれるので、市の区はそろっている。
     func designatedCity(ofWard ward: AdministrativeBoundary) -> AdministrativeBoundary? {
+        // 新しい縮尺の境界を構築中は、まだ画面にある旧縮尺の外周を新しいキャッシュに混ぜない。
+        let canCache = tappableLOD == currentLOD
         if TokyoSpecialWards.contains(code: ward.code) {
-            return tokyoSpecialWards(from: tappableAreas).first
+            return tokyoSpecialWards(from: tappableAreas, canCache: canCache).first
         }
-        return designatedCities(from: wards(inSameCityAs: ward)).first
+        return designatedCities(from: wards(inSameCityAs: ward), canCache: canCache).first
     }
 
     /// 政令指定都市の区(東京23区の区)と同じ市(23区)の、読み込み済みの区すべて。区でなければ空。
@@ -342,8 +353,15 @@ final class MunicipalityPuzzleStore {
         guard let region = lastRegion else { return }
         let mode = displayMode
         let scale = lastScale
+        let request = LoadRequest(box: region.boundingBox, mode: mode, scale: scale)
+        // 同一のカメラ停止通知は読み込み中でも共有する。失敗した時だけ再試行を許可する。
+        guard requested != request else { return }
+        requested = request
         loadTask?.cancel()
-        loadTask = Task { await load(region: region, mode: mode, scale: scale) }
+        loadTask = Task {
+            guard !Task.isCancelled else { return }
+            await load(region: region, mode: mode, scale: scale)
+        }
     }
 
     /// 読み込みが終わってから、ピース・線・太さをまとめて書き換える。
@@ -366,7 +384,9 @@ final class MunicipalityPuzzleStore {
             if !designatedCityWardCodes.isEmpty {
                 designatedCityWardCodes = []
             }
+            discardGeometry()
             updateLineWidths(for: scale)
+            try? await repository.retainVisibleOverview([]) // 失敗は新しい範囲への切り替えによるキャンセルのみ。
             return
         }
         do {
@@ -378,6 +398,12 @@ final class MunicipalityPuzzleStore {
             let loadFilter = BoundaryPieceFilter(visibleWidthMeters: selector.minimumVisibleWidthMeters(of: lod))
 
             let borderFiles = manifest.files(in: .prefectureLines, lod: lod, intersecting: searchBox)
+            let areaLayer: BoundaryLayer = mode == .municipalities ? .municipalities : .prefectures
+            let areaFiles = manifest.files(in: areaLayer, lod: lod, intersecting: searchBox)
+            let needsPressable = mode == .municipalities &&
+                visibleWidth >= AreaPressLevels.prefectureFirstMinimumWidthMeters * Self.pressablePrefectureLoadRatio
+            let pressFiles = needsPressable ? manifest.files(in: .prefectures, lod: lod, intersecting: searchBox) : []
+            try await repository.retainVisibleOverview(lod == 1 ? borderFiles + areaFiles + pressFiles : [])
             let borderLines = try await repository.lines(in: borderFiles, pieceFilter: loadFilter)
             // 広域では網目が細かすぎて見分けられず重いだけなので、県境と訪問済みの市区町村だけを描く。
             let showsUnvisited = UnvisitedMunicipalityVisibility.isVisible(
@@ -394,8 +420,6 @@ final class MunicipalityPuzzleStore {
                     pieceFilter: Self.keepsEveryLine
                 )
             }
-            let areaLayer: BoundaryLayer = mode == .municipalities ? .municipalities : .prefectures
-            let areaFiles = manifest.files(in: areaLayer, lod: lod, intersecting: searchBox)
             // 県境のみのモードでは、重い市区町村ファイルはそもそも読まない。
             // 代わりに都道府県の面を読む(都道府県の制覇率を塗る表示で使う。47件なので軽い)。
             var municipalities: [AdministrativeBoundary] = []
@@ -408,22 +432,11 @@ final class MunicipalityPuzzleStore {
             }
             // 県から浮かせる縮尺に近づいたら、浮かせる県の形も用意しておく(長押しの瞬間に待たずに浮かせるため)。
             // 1県あたり数十KB程度で、リポジトリがファイルごとにキャッシュするので、行き来しても読み直さない。
-            var pressable: [AdministrativeBoundary] = []
-            if mode == .municipalities,
-               visibleWidth >= AreaPressLevels.prefectureFirstMinimumWidthMeters * Self.pressablePrefectureLoadRatio {
-                pressable = try await repository.boundaries(
-                    in: manifest.files(in: .prefectures, lod: lod, intersecting: searchBox), pieceFilter: loadFilter
-                )
-            }
+            let pressable = try await repository.boundaries(in: pressFiles, pieceFilter: loadFilter)
             try Task.checkCancellation()
 
             if lod != currentLOD {
-                pieceCache = [:]
-                polylineCache = [:]
-                strokePolygonCache = [:]
-                designatedCityCache = [:]
-                pieceChainCache = [:]
-                frameNetwork = nil
+                discardGeometry()
                 currentLOD = lod
             }
             let cities = designatedCities(from: municipalities)
@@ -443,6 +456,8 @@ final class MunicipalityPuzzleStore {
             municipalityPieceStrokes = makePieceStrokes(for: pieces, from: municipalities, network: network)
             designatedCityOutlines = makePieces("designatedCity", lod: lod, from: cities, within: searchBox, filter: drawFilter)
             frameLines = makeFrameLines(lod: lod, from: frames, network: network, within: searchBox, filter: drawFilter)
+            trimGeometry()
+            tappableLOD = lod
             tappableAreas = mode == .municipalities ? municipalities : prefectures
             pressablePrefectures = mode == .municipalities ? pressable : prefectures
             // 同じ値を書き戻しても観測している地図全体の再評価が走るため、変わったときだけ書き換える。
@@ -458,6 +473,8 @@ final class MunicipalityPuzzleStore {
             // 新しい範囲・モードの読み込みに置き換わっただけなので何もしない。
         } catch {
             // 境界は地図の装飾で、無くても記録機能は使える。ユーザーには出さず開発者向けに残す。
+            guard !Task.isCancelled else { return }
+            requested = nil
             logger.error("行政区域の境界を読み込めませんでした: \(String(describing: error), privacy: .public)")
             // 形は前のままでも、太さは今の縮尺に合わせる。
             updateLineWidths(for: scale)
@@ -471,6 +488,49 @@ final class MunicipalityPuzzleStore {
     /// 何も省かないフィルタ。網目の線に使う(理由は`load`の読み込み箇所のコメント参照)。
     /// リポジトリはファイルごとに最初のフィルタの結果をキャッシュするので、網目の線には常にこれを渡す。
     private static let keepsEveryLine = BoundaryPieceFilter(visibleWidthMeters: 0)
+
+    /// 読み込み中に警告が来ても、表示配列と長押しの判定に必要なデータは残す。
+    func releaseUnusedMemory() async {
+        discardGeometry()
+        await repository.discardDecodedFiles()
+    }
+
+    private func discardGeometry() {
+        pieceCache = [:]
+        polylineCache = [:]
+        strokePolygonCache = [:]
+        designatedCityCache = [:]
+        pieceChainCache = [:]
+        frameNetwork = nil
+    }
+
+    /// 表示候補には画面の周囲20%も含む。移動のたびに辞書を作り直さず、余剰が増えた時だけ整理する。
+    private func trimGeometry() {
+        let spare = Self.offscreenAllowance
+        let pieces = municipalityPieces.count + prefectureAreas.count + designatedCityOutlines.count
+        if pieceCache.count > pieces + spare {
+            var ids = Set(municipalityPieces.map(\.id))
+            ids.formUnion(prefectureAreas.map(\.id))
+            ids.formUnion(designatedCityOutlines.map(\.id))
+            pieceCache = pieceCache.filter { ids.contains($0.key) }
+        }
+        if pieceChainCache.count > municipalityPieces.count + spare {
+            let ids = Set(municipalityPieces.map(\.id))
+            pieceChainCache = pieceChainCache.filter { ids.contains($0.key) }
+        }
+        if polylineCache.count > municipalityMeshLines.count + frameLines.count + spare {
+            var ids = Set(municipalityMeshLines.map(\.id))
+            ids.formUnion(frameLines.map(\.id))
+            polylineCache = polylineCache.filter { ids.contains($0.key) }
+        }
+        let strokeCount = municipalityPieceStrokes.values.reduce(0) { $0 + $1.count }
+        if strokePolygonCache.count > prefectureBorders.count + frameLines.count + strokeCount + spare {
+            var ids = Set(prefectureBorders.map(\.id))
+            ids.formUnion(frameLines.map(\.id))
+            for strokes in municipalityPieceStrokes.values { ids.formUnion(strokes.map(\.id)) }
+            strokePolygonCache = strokePolygonCache.filter { ids.contains($0.key) }
+        }
+    }
 
     private func updateLineWidths(for scale: BoundaryMapScale?) {
         guard let scale else { return }
@@ -490,28 +550,28 @@ final class MunicipalityPuzzleStore {
 
     /// 読み込んだ区から、政令指定都市ごとの外周を作る。区は都道府県単位のファイルにまとまっているので、
     /// 1つの市の区は全部読み込まれているか、1つも読み込まれていないかのどちらかになる。
-    private func designatedCities(from municipalities: [AdministrativeBoundary]) -> [AdministrativeBoundary] {
+    private func designatedCities(from municipalities: [AdministrativeBoundary], canCache: Bool = true) -> [AdministrativeBoundary] {
         let wardsByCity = Dictionary(grouping: municipalities.compactMap { boundary in
             DesignatedCity.cityName(ofWard: boundary.name).map { (name: $0, ward: boundary) }
         }) { DesignatedCity.key(prefectureCode: $0.ward.prefectureCode, cityName: $0.name) }
         return wardsByCity.keys.sorted().compactMap { key in
-            if let cached = designatedCityCache[key] { return cached }
+            if canCache, let cached = designatedCityCache[key] { return cached }
             guard let wards = wardsByCity[key], let first = wards.first else { return nil }
             let city = AdministrativeBoundary(
                 code: key, name: first.name, prefectureCode: first.ward.prefectureCode,
                 polygons: DesignatedCityOutline.rings(of: wards.flatMap { $0.ward.polygons })
             )
-            designatedCityCache[key] = city
+            if canCache { designatedCityCache[key] = city }
             return city
         }
     }
 
     /// 読み込んだ区から、東京23区をまとめた外周を作る(1.8.0 (22))。キャッシュは政令指定都市と共有する(キーが重ならないため)。
-    private func tokyoSpecialWards(from municipalities: [AdministrativeBoundary]) -> [AdministrativeBoundary] {
+    private func tokyoSpecialWards(from municipalities: [AdministrativeBoundary], canCache: Bool = true) -> [AdministrativeBoundary] {
         guard municipalities.contains(where: { TokyoSpecialWards.contains(code: $0.code) }) else { return [] }
-        if let cached = designatedCityCache[TokyoSpecialWards.key] { return [cached] }
+        if canCache, let cached = designatedCityCache[TokyoSpecialWards.key] { return [cached] }
         guard let wards = DesignatedCityOutline.tokyoSpecialWardsBoundary(in: municipalities) else { return [] }
-        designatedCityCache[TokyoSpecialWards.key] = wards
+        if canCache { designatedCityCache[TokyoSpecialWards.key] = wards }
         return [wards]
     }
 
@@ -552,9 +612,7 @@ final class MunicipalityPuzzleStore {
         key: String, prefectureLines: [BoundaryLine], areas: [AdministrativeBoundary], frames: [AdministrativeBoundary]
     ) async throws -> BoundaryFrameNetwork {
         if let frameNetwork, frameNetwork.key == key { return frameNetwork.network }
-        let network = await Task.detached(priority: .userInitiated) {
-            BoundaryFrameNetwork(prefectureLines: prefectureLines, areas: areas, frames: frames)
-        }.value
+        let network = try await BoundaryFrameNetwork.build(prefectureLines: prefectureLines, areas: areas, frames: frames)
         try Task.checkCancellation()
         frameNetwork = (key, network)
         pieceChainCache = [:]
@@ -702,3 +760,13 @@ private extension MKCoordinateRegion {
         )
     }
 }
+
+#if DEBUG
+extension MunicipalityPuzzleStore {
+    func waitForBoundaryLoad() async { await loadTask?.value }
+
+    var retainedGeometryCount: Int {
+        pieceCache.count + polylineCache.count + strokePolygonCache.count
+    }
+}
+#endif

@@ -29,7 +29,9 @@ nonisolated enum ShareCardBoxStyle: String, CaseIterable, Identifiable, Hashable
     /// 初めてシェアするときの見た目。
     static let defaultStyle: ShareCardBoxStyle = .app
 
+    // 選択値はどこでも扱えるようにし、Popの配色を参照する処理だけを描画側に合わせる。
     /// 箱の中の主な文字の色。`app`のときは呼び出し側の色(ふだんは`Pop.ink`)。
+    @MainActor
     func primary(_ appColor: Color = Pop.ink) -> Color {
         switch self {
         case .app: appColor
@@ -39,6 +41,7 @@ nonisolated enum ShareCardBoxStyle: String, CaseIterable, Identifiable, Hashable
     }
 
     /// 箱の中の小さな見出し・単位の色。
+    @MainActor
     func secondary(_ appColor: Color = Pop.muted) -> Color {
         switch self {
         case .app: appColor
@@ -48,12 +51,15 @@ nonisolated enum ShareCardBoxStyle: String, CaseIterable, Identifiable, Hashable
     }
 
     /// 見出しの蛍光ペン。線の版は箱を透明にするので、塗りの帯も引かない(白い字に黄色の帯は読めないため)。
+    @MainActor
     func marker(_ appColor: Color = Pop.yellow) -> Color {
         self == .app ? appColor : .clear
     }
 
     /// 踏破率のバーの塗りと地。
+    @MainActor
     var progressFill: Color { primary(Pop.theme) }
+    @MainActor
     var progressTrack: Color {
         switch self {
         case .app: Pop.themeTint.opacity(0.8)
