@@ -46,10 +46,17 @@ extension MapScreen {
         saveVisit(trigger: .rerecordButton)
     }
 
+    /// ピンを選んで、その詳細をシートで見ているか。シートを閉じるとピンの選択も外れ、そこで儀式・誘いを回収する
+    /// (`handleExpansionChange`)。地図の横の欄に出しているときはシートが無く、ピンを選んだまま地図を見続けられるので、
+    /// 選択中でも待たせない(待たせると、未訪問の場所を記録する唯一の入口である誘いがいつまでも出ない)。
+    private var isReadingSelectedPlaceInSheet: Bool {
+        selectedPlace != nil && !sheets.usesSidePanel
+    }
+
     /// 現在地が初めての都道府県に変わったら、記録ボタンを待たずに真っ先にこのシートを見せる。
     /// ピン選択中や旅の記録を広げている最中、設定を開いている最中は、そちらの表示を優先して割り込まない。
     func handlePrefectureVisitChange() {
-        guard !sheets.isSheetExpanded, !sheets.isSettingsPresented, selectedPlace == nil, isFirstPrefectureVisit else { return }
+        guard !sheets.isSheetExpanded, !sheets.isSettingsPresented, !isReadingSelectedPlaceInSheet, isFirstPrefectureVisit else { return }
         performAfterJapanIntro { presentPrefectureIntro() }
     }
 
@@ -64,7 +71,7 @@ extension MapScreen {
     ///   先に地図の縁取りの脈打ちで見せ、終わってから誘う。脈打ちを見送った場合はすぐに戻るので、従来どおりすぐに誘う。
     ///   シートを折りたたんだ時の回収(handleExpansionChange)では脈打たず、すぐに誘う。
     func handleMunicipalityVisitChange(pulsesFirst: Bool = false) {
-        guard !sheets.isSheetExpanded, !sheets.isSettingsPresented, selectedPlace == nil,
+        guard !sheets.isSheetExpanded, !sheets.isSettingsPresented, !isReadingSelectedPlaceInSheet,
               let code = viewModel.currentVisit?.municipality.code,
               !isCurrentPlaceVisited, !isFirstPrefectureVisit
         else { return }

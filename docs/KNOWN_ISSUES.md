@@ -11,3 +11,4 @@
 | 地図・旅の記録 | 同件数の置換と再訪時の距離バッジ。県を開いた際のiOS 27実機フリーズ再発有無 |
 | Swift移行 | 本体と単体テストはSwift 6。UIテストはSwift 5のまま。次回は実機とRelease構成で検証する |
 | バックアップ | 別端末でのファイル選択と復元、復元保存の瞬間に自動記録が重なる場合、旧自治体コードを持たない端末への移行を確認する |
+| 旅の記録の横並び | iPhone Duoの内側・iPad横向きで地図の左に欄を出す(MapSidePanelLayout)。Duoの折り目をよける配置(ArrangementView・ReservedRegion)はXcode 27.1以降が必要で未対応。Duoの開閉・半分折り、iPadの回転とSplit Viewで階層が残ること |
