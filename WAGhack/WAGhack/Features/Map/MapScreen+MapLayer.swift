@@ -70,7 +70,9 @@ extension MapScreen {
     /// フッターを出していない間(「日本」の儀式が済むまで)は地図を全面に使う。
     var mapBottomInset: CGFloat {
         guard isFooterVisible else { return 0 }
-        if isShowingDetailRoute { return camera.mapHeight / 2 }
+        // 詳細のシートは中段(画面の半分)で開くので、その上に区域が収まるよう下半分を空ける。
+        // 地図の横の欄に出しているときは地図を覆わないので空けない。
+        if isShowingDetailRoute, !sheets.usesSidePanel { return camera.mapHeight / 2 }
         return camera.footerHeight + Self.footerBottomPadding
     }
 

@@ -43,6 +43,10 @@ final class MapSheetState {
     /// Apple Musicのタブバーのように旅の記録と設定を別々のガラスに分けられないため、閉じたときはフッターに任せる。
     var isSheetExpanded = false
     var sheetPath: [MapSheetRoute] = []
+    /// 旅の記録をシートではなく地図の横の欄に出しているか(横に広い大きな画面。iPhone Duoを開いたとき・iPadの横向き)。
+    /// 欄は常に見えているので、並べている間は`isSheetExpanded`をfalseのままにし、`sheetPath`をそのまま欄に見せる。
+    /// 儀式・誘い・知らせは「シートを広げている間は待つ」判定(`isSheetExpanded`)を見ているので、欄を見ていても待たずに出る。
+    private(set) var usesSidePanel = false
     /// フッター右端の歯車から開く設定画面。開いている間は儀式・誘いのシートを出さず、閉じた時に回収する。
     var isSettingsPresented = false {
         didSet { if isSettingsPresented { cancelPending() } }
@@ -52,14 +56,32 @@ final class MapSheetState {
 
     @ObservationIgnored private var delayedPresentation: Task<Void, Never>?
 
+    /// 欄に並べている間は、呼び出し側が先に確定させた`sheetPath`がそのまま欄に出るので、シートは開かない。
     func present(at detent: PresentationDetent) {
         stopWaiting()
         sheetDetent = detent
+        guard !usesSidePanel else { return }
         isSheetExpanded = true
+    }
+
+    /// 欄とシートを切り替える。画面の広さが変わったとき(iPhone Duoを開く・閉じる、iPadを回す)に呼ぶ。
+    /// 見ていた階層は切り替えても捨てない。シートで見ていた階層は欄へ移し、欄で奥の階層を見ていたら同じ階層をシートで見せ続ける。
+    /// 欄で一覧(旅の記録の最初の画面)を見ていただけなら、狭い画面では地図だけに戻す。
+    func setUsesSidePanel(_ newValue: Bool) {
+        guard usesSidePanel != newValue else { return }
+        stopWaiting()
+        usesSidePanel = newValue
+        if newValue {
+            isSheetExpanded = false
+        } else if !sheetPath.isEmpty {
+            isSheetExpanded = true
+        }
     }
 
     func presentAfterDismissal() {
         stopWaiting()
+        // 欄に並べている間は、積んだ経路がもう欄に見えているので待たない。
+        guard !usesSidePanel else { return }
         let expected = sheetPath
         pendingPath = expected
         delayedPresentation = Task { [weak self] in

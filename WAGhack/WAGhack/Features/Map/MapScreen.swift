@@ -28,6 +28,9 @@ struct MapScreen: View {
     @Environment(\.modelContext) var modelContext
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// 旅の記録を地図の横に並べる広さのときの欄の幅。並べられない広さならnil(`MapSidePanelLayout`)。
+    @State private var sidePanelWidth: CGFloat?
     @Query(sort: \SavedPlace.savedAt, order: .reverse) var savedPlaces: [SavedPlace]
     @Query(Municipality.summaryDescriptor()) var municipalities: [Municipality]
     @Query var visitedPrefectures: [VisitedPrefecture]
@@ -166,6 +169,33 @@ struct MapScreen: View {
     }
 
     var body: some View {
+        // 横に広い画面では旅の記録を地図の左に並べる(`MapSidePanelLayout`)。欄の有無で地図の位置(子の並び)が
+        // 変わらないよう、地図は常にHStackの2番目に置く。地図が作り直されると区域のポリゴンを読み込み直すため。
+        HStack(spacing: 0) {
+            if sheets.usesSidePanel, let sidePanelWidth {
+                recordsSidePanel
+                    .frame(width: sidePanelWidth)
+                    .transition(.move(edge: .leading))
+            }
+            mapContent
+        }
+        // 幅と向きだけで決まる値にしてあるので、キーボードの出入りで高さが変わっても描き直さない。
+        .onGeometryChange(for: CGFloat?.self) { proxy in
+            MapSidePanelLayout.panelWidth(forContainer: proxy.size)
+        } action: { width in
+            sidePanelWidth = width
+        }
+        .onChange(of: usesSidePanel, initial: true) { _, usesSidePanel in
+            sheets.setUsesSidePanel(usesSidePanel)
+        }
+    }
+
+    /// 旅の記録を地図の横の欄に出す広さか。iPhone Duoの開閉やiPadの回転で切り替わる。
+    private var usesSidePanel: Bool {
+        MapSidePanelLayout.usesSidePanel(horizontalSizeClass: horizontalSizeClass, panelWidth: sidePanelWidth)
+    }
+
+    private var mapContent: some View {
         mapLayer(prefecture: headerPrefecture, summary: summary)
             .task { await silhouetteStore.loadJapanMapIfNeeded() }
             // 現在地の都道府県が変わったら、その県の市区町村の地図を用意する。
