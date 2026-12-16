@@ -37,6 +37,49 @@ struct MapPresentationStateTests {
         #expect(sheet.sheetPath == [.badgeCollection])
     }
 
+    @Test func 地図の横の欄に並べている間はシートを開かず経路だけ切り替える() async throws {
+        let sheet = MapSheetState()
+        sheet.setUsesSidePanel(true)
+        sheet.sheetPath = [.prefecture(code: "13", name: "東京都")]
+        sheet.present(at: .medium)
+        #expect(!sheet.isSheetExpanded)
+        #expect(sheet.sheetDetent == .medium)
+        sheet.presentAfterDismissal()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(!sheet.isSheetExpanded)
+        #expect(sheet.sheetPath == [.prefecture(code: "13", name: "東京都")])
+    }
+
+    @Test func 欄とシートを切り替えても見ていた階層を残す() {
+        let sheet = MapSheetState()
+        sheet.sheetPath = [.prefecture(code: "13", name: "東京都")]
+        sheet.present(at: .large)
+        // 開く(広がる): シートを閉じて同じ階層を欄に出す。
+        sheet.setUsesSidePanel(true)
+        #expect(!sheet.isSheetExpanded)
+        #expect(sheet.sheetPath == [.prefecture(code: "13", name: "東京都")])
+        // 閉じる(狭まる): 奥の階層を見ていたらシートで見せ続ける。
+        sheet.setUsesSidePanel(false)
+        #expect(sheet.isSheetExpanded)
+        // 一覧だけなら地図だけに戻す。
+        sheet.isSheetExpanded = false
+        sheet.sheetPath = []
+        sheet.setUsesSidePanel(true)
+        sheet.setUsesSidePanel(false)
+        #expect(!sheet.isSheetExpanded)
+    }
+
+    @Test func 横長で広い画面だけ旅の記録を横に並べる() {
+        // iPhone Duoを開いた内側の画面(横向き)・iPadの横向き
+        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 951, height: 669)) == 361)
+        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 1366, height: 1024)) == 400)
+        // 縦長(iPadの縦向き)と、並べると地図が狭すぎる幅
+        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 834, height: 1194)) == nil)
+        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 700, height: 500)) == nil)
+        #expect(!MapSidePanelLayout.usesSidePanel(horizontalSizeClass: .compact, panelWidth: 361))
+        #expect(MapSidePanelLayout.usesSidePanel(horizontalSizeClass: .regular, panelWidth: 361))
+    }
+
     @Test func 記録前の誘いとお祝いの表示状態を区別する() {
         let state = MapVisitPresentation()
         #expect(!state.isPresentingVisit)

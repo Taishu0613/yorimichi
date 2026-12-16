@@ -137,8 +137,12 @@ extension MapScreen {
             ceremony.rerecordConfirmation = nil
             return
         }
-        sheets.reset()
-        selectedPlaceID = nil
+        // 画面が広がって地図の横の欄へ移したとき(`MapSheetState.setUsesSidePanel`)は、見ていた階層とピンの選択を残す。
+        // 見送っていた儀式・誘いの回収だけ行う。
+        if !sheets.usesSidePanel {
+            sheets.reset()
+            selectedPlaceID = nil
+        }
         // ピン選択中・旅の記録展開中(「みどころを見る」からの遷移含む)は儀式シートの表示を
         // 保留するため、フッターに戻った時に再判定する。本人が見送った街では再表示しない。
         handlePrefectureVisitChange()
@@ -153,6 +157,16 @@ extension MapScreen {
             .presentationBackground(Pop.paper)
             .presentationBackgroundInteraction(backgroundInteraction)
             .presentationDragIndicator(.visible)
+    }
+
+    /// 横に広い画面で地図の左に並べる旅の記録。中身と階層はシートと同じ(`MapRecordsNavigation`)なので、
+    /// ピン・長押し・ヘッダーなど、シートを開いていた操作はそのままこの欄の表示を切り替える。
+    var recordsSidePanel: some View {
+        expandedSheetContent
+            .background(Pop.paper.ignoresSafeArea())
+            .overlay(alignment: .trailing) {
+                Divider().ignoresSafeArea()
+            }
     }
 
     private var expandedSheetContent: some View {
