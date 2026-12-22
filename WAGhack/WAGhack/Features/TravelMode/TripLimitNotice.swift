@@ -21,6 +21,11 @@ final class TripLimitNotice {
         systemEnded || startedAt.map { now.timeIntervalSince($0) >= duration - 60 } == true
     }
 
+    /// 翌朝などに通知を開いただけで、位置情報の利用が始まらないようにする。
+    static func resumes(deliveredAt: Date, now: Date) -> Bool {
+        now.timeIntervalSince(deliveredAt) <= 30 * 60
+    }
+
     func begin(requestsPermission: Bool) {
         cancel()
         center.removeDeliveredNotifications(withIdentifiers: [Self.identifier])
@@ -55,7 +60,7 @@ final class TripLimitNotice {
     private static func request(trigger: UNNotificationTrigger?) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "旅行モードが終了しました"
-        content.body = "旅行モードは最長8時間で自動的に終わります。続けるときは、この通知をタップしてください。"
+        content.body = "旅行モードは最長8時間で自動的に終わります。30分以内にこの通知をタップすると、そのまま続けられます。"
         content.sound = .default
         content.threadIdentifier = "travel.border"
         return UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)

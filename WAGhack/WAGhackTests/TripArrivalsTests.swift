@@ -71,5 +71,7 @@ extension TripArrivalsTests {
         #expect(TripLimitNotice.isLimit(systemEnded: false, startedAt: now - 8 * 3600, now: now))
         #expect(!TripLimitNotice.isLimit(systemEnded: false, startedAt: now - 3600, now: now))
         #expect(!TripLimitNotice.isLimit(systemEnded: false, startedAt: nil, now: now))
+        #expect(TripLimitNotice.resumes(deliveredAt: now - 1800, now: now))
+        #expect(!TripLimitNotice.resumes(deliveredAt: now - 1801, now: now))
     }
 }

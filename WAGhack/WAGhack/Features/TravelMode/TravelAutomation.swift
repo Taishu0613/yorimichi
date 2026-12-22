@@ -280,6 +280,7 @@ extension TravelAutomation: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping @Sendable () -> Void
     ) {
         let identifier = response.notification.request.identifier
+        let delivered = response.notification.date
         let isDefault = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         Task { @MainActor in
             defer { completionHandler() }
@@ -288,7 +289,7 @@ extension TravelAutomation: UNUserNotificationCenterDelegate {
             if identifier == Key.notice {
                 self.tapped = true
                 if ready { self.acceptOffer() }
-            } else {
+            } else if TripLimitNotice.resumes(deliveredAt: delivered, now: .now) {
                 self.resumes = true
                 if ready { self.resumeTrip() }
             }
