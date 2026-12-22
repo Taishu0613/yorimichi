@@ -104,13 +104,27 @@ final class NewMunicipalityAlertMonitor: NSObject {
                                                name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
     }
 
+    @ObservationIgnored weak var wrist: WristBridge?
+    @ObservationIgnored weak var travelNotices: BorderNotice?
+    @ObservationIgnored private weak var travelObserver: TravelAutomation?
+
+    func setTravelObserver(_ observer: TravelAutomation?) {
+        guard travelObserver !== observer else { return }
+        travelObserver = observer
+        if observer == nil && !isEnabled {
+            locationManager.stopMonitoringSignificantLocationChanges()
+        } else {
+            startIfEnabled()
+        }
+    }
+
     @objc private func clearBoundaries() {
         Task { await boundaries.clear() }
     }
 
     /// オンになっていて許可もあれば監視を始める。裏で起動し直された場合も位置を受け取れるよう、起動直後に呼ぶこと。
     func startIfEnabled() {
-        guard isEnabled, CLLocationManager.significantLocationChangeMonitoringAvailable() else { return }
+        guard isEnabled || travelObserver != nil, CLLocationManager.significantLocationChangeMonitoringAvailable() else { return }
         switch locationManager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             locationManager.startMonitoringSignificantLocationChanges()
@@ -134,7 +148,7 @@ final class NewMunicipalityAlertMonitor: NSObject {
         self.mode = mode
         userDefaults.set(mode.rawValue, forKey: Self.modeKey)
         guard isEnabled else {
-            locationManager.stopMonitoringSignificantLocationChanges()
+            if travelObserver == nil { locationManager.stopMonitoringSignificantLocationChanges() }
             stopHighSpeedTracking()
             return
         }
@@ -243,6 +257,7 @@ final class NewMunicipalityAlertMonitor: NSObject {
                 address = addresses.localizedAddress
             }
 
+            wrist?.publish(code: municipality.code, at: location.timestamp)
             let area = try alertArea(for: municipality, mode: mode, context: context)
             let background = UIApplication.shared.applicationState != .active
             let decision = NewMunicipalityAlertPolicy().decide(
@@ -273,7 +288,7 @@ final class NewMunicipalityAlertMonitor: NSObject {
                     ),
                     recordedName: recordedName, awaitingPrecision: coarse && isAutoRecordEnabled
                 )
-                try await postNotification(identifier: area.notificationIdentifier, content: content)
+                try await postNotification(identifier: area.notificationIdentifier, code: municipality.code, content: content)
                 guard revision == modeRevision else { return }
                 if coarse && isAutoRecordEnabled {
                     pendingRecord = AlertRecordRetry(code: municipality.code, timestamp: location.timestamp)
@@ -375,7 +390,7 @@ final class NewMunicipalityAlertMonitor: NSObject {
         return try !context.fetch(places).isEmpty
     }
 
-    private func postNotification(identifier: String, content message: NewMunicipalityAlertMessage.Content) async throws {
+    private func postNotification(identifier: String, code: String, content message: NewMunicipalityAlertMessage.Content) async throws {
         let content = UNMutableNotificationContent()
         // アプリ名(よりみち)はOSが添えるため、タイトルには区域名を入れる。
         content.title = message.title
@@ -384,9 +399,17 @@ final class NewMunicipalityAlertMonitor: NSObject {
         // アプリを閉じている間も鳴らす通知音は、OSが鳴らすため`SoundController`の音量は効かない。
         content.sound = UNNotificationSound(named: UNNotificationSoundName("sfx_first_visit.wav"))
         content.threadIdentifier = "newMunicipality"
+        content.userInfo = ["wristTown": code]
         // 同じ区域の通知が残っていれば置き換える。タップするとアプリが開き、地図画面が現在地を確認して誘いシートを出す。
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-        try await UNUserNotificationCenter.current().add(request)
+        // 自動記録と精度の再確認は続け、同じ街への二重通知だけを省く。
+        if let delivery = travelNotices?.delivery {
+            try await delivery.enqueue(code: code) {
+                try await UNUserNotificationCenter.current().add(request)
+            }.value
+        } else {
+            try await UNUserNotificationCenter.current().add(request)
+        }
     }
 
     private static func historyKey(for mode: NewMunicipalityAlertMode) -> String {
@@ -499,6 +522,7 @@ extension NewMunicipalityAlertMonitor: CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if let latest = locations.last { travelObserver?.observe(latest) }
         guard isEnabled, let latest = locations.last else { return }
         let now = Date.now
         let location = locations.last(where: { AlertLocationBuffer.isUsable($0, now: now) }) ?? latest

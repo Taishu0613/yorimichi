@@ -36,8 +36,12 @@ extension MapScreen {
     }
 
     func requestCurrentAreaFocus(_ municipality: Municipality) {
-        guard let location = viewModel.currentLocation else { return }
-        requestAreaFocus(on: municipality, at: location.coordinate)
+        if let travel = mapTravel, travel.place?.matchesTown(municipality.code) == true,
+           let coordinate = travel.confirmedCoordinate {
+            requestAreaFocus(on: municipality, at: coordinate)
+        } else if viewModel.currentVisit?.municipality.code == municipality.code, let location = viewModel.currentLocation {
+            requestAreaFocus(on: municipality, at: location.coordinate)
+        }
     }
 
     /// 区域全体の範囲を(まだ無ければ)読み込んでから、その区域へ地図を寄せる。

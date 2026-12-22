@@ -5,6 +5,7 @@ import SwiftUI
 /// 都道府県・市区町村どちらの初訪問儀式よりも先に一度だけ挟む(表示可否はMapScreen側で
 /// バージョンに依存しないUserDefaultsフラグとして管理し、チュートリアルの表示有無とは独立させる)。
 struct JapanFirstVisitSheet: View {
+    let locationIssue: LocationAccessIssue?
     let confirm: () -> Void
 
     @State private var showsIcon = false
@@ -18,6 +19,7 @@ struct JapanFirstVisitSheet: View {
     @State private var imageURLs: [URL] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// 位置情報の案内時は写真と副題を省き、同じ高さを使う。
     /// シートの固定の高さ。画像の帯の場所を最初から確保しているため、画像の到着で変わらない。
     /// 標準の文字サイズで、幅375〜440ptのどのiPhoneでも内容がちょうど収まる実測値(副題は1行に収まる)。
     /// 文字サイズを大きくしてこれを超えた分は、本体のScrollViewでスクロールできる。
@@ -44,9 +46,9 @@ struct JapanFirstVisitSheet: View {
     }
 
     private var content: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: locationIssue == nil ? 20 : 12) {
             ZStack {
-                if !reduceMotion {
+                if !reduceMotion && locationIssue == nil {
                     ParticleBurstView(
                         trigger: showsIcon, symbol: "sparkle", color: .red,
                         count: 16, distanceRange: 44...90, sizeRange: 10...18
@@ -55,34 +57,40 @@ struct JapanFirstVisitSheet: View {
                 // 国そのものを記録する儀式なので、国旗の絵文字をそのままアイコンにする。
                 // 1文字のグリフで多層の合成が無いため、以前の円の意匠で必要だったdrawingGroupは付けない。
                 Text("🇯🇵")
-                    .font(.system(size: 56))
+                    .font(.system(size: locationIssue == nil ? 56 : 36))
                     // 直後のタイトル「日本」と読み上げが重複するため、装飾として扱う。
                     .accessibilityHidden(true)
                     .scaleEffect(showsIcon ? 1 : 0.3)
                     .opacity(showsIcon ? 1 : 0)
             }
-            .frame(height: 70)
+            .frame(height: locationIssue == nil ? 70 : 42)
             VStack(spacing: 6) {
                 Text("日本")
                     .font(.system(.title2, weight: .black))
                     .scaleEffect(showsTitle ? 1 : 0.7)
                     .opacity(showsTitle ? 1 : 0)
-                Text("ようこそ美しい日本へ。よりみちをはじめましょう")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .opacity(showsSubtitle ? 1 : 0)
-            }
-            // 画像が届く前から帯の高さを確保しておく。後から差し込んで伸ばすとシートの高さも
-            // 変える必要があり、表示中にシートが動いて重くなるため(presentationHeightはこの確保が前提)。
-            // 取得に失敗した場合は、この高さの余白だけが残る。
-            ZStack {
-                if !imageURLs.isEmpty {
-                    WikipediaImageStrip(urls: imageURLs)
+                if locationIssue == nil {
+                    Text("ようこそ美しい日本へ。よりみちをはじめましょう")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .opacity(showsSubtitle ? 1 : 0)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: WikipediaImageStrip.imageHeight)
+            if let locationIssue {
+                LocationAccessGuide(issue: locationIssue)
+            } else {
+                // 画像が届く前から帯の高さを確保しておく。後から差し込んで伸ばすとシートの高さも
+                // 変える必要があり、表示中にシートが動いて重くなるため(presentationHeightはこの確保が前提)。
+                // 取得に失敗した場合は、この高さの余白だけが残る。
+                ZStack {
+                    if !imageURLs.isEmpty {
+                        WikipediaImageStrip(urls: imageURLs)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: WikipediaImageStrip.imageHeight)
+            }
             Button(action: confirm) {
                 Label("日本を記録する", systemImage: "checkmark.seal.fill")
                     .frame(maxWidth: .infinity)
@@ -94,8 +102,16 @@ struct JapanFirstVisitSheet: View {
         .padding(24)
         .padding(.top, 12)
         .frame(maxWidth: .infinity)
-        .task {
+        .task(id: locationIssue) {
             guard !Task.isCancelled else { return }
+            guard locationIssue == nil else {
+                // 設定で許可して戻ったときにだけ、写真の取得を始める。
+                showsIcon = true
+                showsTitle = true
+                showsSubtitle = true
+                showsButton = true
+                return
+            }
             // 画像URLの取得(軽い通信)だけは先に並行して始めておき、画像が出るまでの待ち時間を増やさない。
             // めっちゃ雪の降った富士山、鳥居が映える伏見稲荷、東京の大都市感が伝わる上空写真、
             // の3枚を狙って選定済み(Wikimedia Commonsで実在確認済みのファイル名)。

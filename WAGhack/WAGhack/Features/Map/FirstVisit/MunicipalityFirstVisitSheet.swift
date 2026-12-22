@@ -14,6 +14,7 @@ struct MunicipalityFirstVisitSheet: View {
     /// このシート自身では遷移を持たず、常に呼び出し元(MapScreen)に委ねる。
     let showDetail: () -> Void
 
+    @Environment(SilhouetteMapStore.self) private var silhouetteStore: SilhouetteMapStore?
     @State private var showsIcon = false
     @State private var showsTitle = false
     @State private var showsSubtitle = false
@@ -43,16 +44,17 @@ struct MunicipalityFirstVisitSheet: View {
                         sizeRange: mode.isMilestone ? 10...18 : 8...14
                     )
                 }
-                Image(systemName: icon)
-                    .font(.system(size: 52))
-                    .foregroundStyle(
-                        LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-                    // symbolEffect(.bounce)は下のscaleEffect/opacityのspringと同じ「ポンと出る」動きを
-                    // 二重に(グラデーション付きベクターの再描画で)行っていただけなので外す。
-                    // 見た目はspringだけでほぼ変わらず、モーションの負荷だけ下がる。
-                    .scaleEffect(showsIcon ? 1 : 0.3)
-                    .opacity(showsIcon ? 1 : 0)
+                if case .celebration(let result, let municipality?, _) = mode, result.isFirstVisit {
+                    VisitStamp(code: municipality.code, store: silhouetteStore, size: 64)
+                        .scaleEffect(showsIcon || reduceMotion ? 1 : 1.6)
+                        .opacity(showsIcon ? 1 : 0)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 52))
+                        .foregroundStyle(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .scaleEffect(showsIcon ? 1 : 0.3)
+                        .opacity(showsIcon ? 1 : 0)
+                }
             }
             .frame(height: 70)
             VStack(spacing: 6) {
@@ -60,6 +62,12 @@ struct MunicipalityFirstVisitSheet: View {
                     .font(.system(.title2, weight: .black))
                     .scaleEffect(showsTitle ? 1 : 0.7)
                     .opacity(showsTitle ? 1 : 0)
+                if case .celebration(let result, _, _) = mode, result.isFirstVisit {
+                    Text(result.recordedAt, style: .date)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .opacity(showsSubtitle ? 1 : 0)
+                }
                 Text(mode.subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -87,6 +95,11 @@ struct MunicipalityFirstVisitSheet: View {
             }
             VStack(spacing: 10) {
                 primaryButton
+                if case .invitation = mode {
+                    Button("今は記録しない", action: dismiss)
+                        .frame(minHeight: 44)
+                        .accessibilityHint("今いる街は地図からもう一度記録できます")
+                }
                 if mode.showsDetailLink {
                     // 主役は「みどころを見る」(primaryButton)なので、閉じるは控えめな二番手にする。
                     Button(action: dismiss) {

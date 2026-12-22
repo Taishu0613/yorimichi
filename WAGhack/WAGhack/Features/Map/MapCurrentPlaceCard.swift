@@ -1,10 +1,13 @@
 import SwiftUI
+import UIKit
 
-/// 地図の下に浮かせるフッター。初めての場所を記録する入口は`MunicipalityFirstVisitSheet`
-/// (誘いシート)だけに一本化しているため、ここでは常に旅の記録そのものの見出しを主役にする。
-/// 未訪問時にこのカード自身から記録する手段は持たない(誘いシートが唯一の入口)。
+/// 地図の下に浮かせるフッター。見送った街では記録画面を開き直せる。
 /// みどころはここでは出さない(図鑑・詳細で見る)。
 struct MapCurrentPlaceCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let locationIssue: LocationAccessIssue?
+    let deferredTown: String?
+    let resumeVisit: () -> Void
     let isVisited: Bool
     let statusText: String?
     let errorMessage: String?
@@ -24,6 +27,35 @@ struct MapCurrentPlaceCard: View {
     private static let spacing: CGFloat = 12
 
     var body: some View {
+        VStack(spacing: Self.spacing) {
+            if let locationIssue {
+                // 大きな文字でも地図の下に「旅の記録」と歯車を残し、長い説明だけをスクロールする。
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        ScrollView {
+                            LocationAccessGuide(issue: locationIssue)
+                        }
+                        .frame(maxHeight: 220)
+                    } else {
+                        LocationAccessGuide(issue: locationIssue)
+                    }
+                }
+                .padding(16)
+                .popCard()
+            }
+            if let deferredTown, locationIssue == nil, statusText == nil {
+                Button(action: resumeVisit) {
+                    Label("\(deferredTown)の記録に戻る", systemImage: "plus.circle.fill")
+                        .frame(minHeight: 36)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Pop.theme)
+            }
+            controls
+        }
+    }
+
+    private var controls: some View {
         // Apple Musicのタブバー(主役のタブのバー+右端に離して置いた丸い検索ボタン)にならい、
         // 主役の「旅の記録」のバーと、右端の設定ボタンを別々のガラスにする。設定ボタンは現在地の状態によらず常に出す。
         // GlassEffectContainerで包むのは、近接したガラスを1回でまとめて描かせ、互いの映り込みを自然にするため。
@@ -37,14 +69,14 @@ struct MapCurrentPlaceCard: View {
 
     private var recordsBar: some View {
         Group {
-                if let statusText {
+                if locationIssue == nil, let statusText {
                     MapLocationStatusRow(status: .locating(statusText), retry: refresh)
-                } else if let errorMessage {
+                } else if locationIssue == nil, let errorMessage {
                     MapLocationStatusRow(status: .failed(errorMessage), retry: refresh)
                 } else {
                     MapRecordsSummaryRow(
                         latestPlace: latestPlace,
-                        isVisited: isVisited,
+                        isVisited: locationIssue == nil && isVisited,
                         recordButtonPhase: recordButtonPhase,
                         onRecord: save,
                         onExpand: showRecords
@@ -55,6 +87,41 @@ struct MapCurrentPlaceCard: View {
         .padding(.trailing, 10)
         .frame(maxWidth: .infinity, minHeight: Self.barHeight, alignment: .leading)
         .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+/// 日本の初回シートと通常の地図で、同じ原因には同じ手順を案内する。
+struct LocationAccessGuide: View {
+    let issue: LocationAccessIssue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch issue {
+            case .denied:
+                Text("今いる街を記録するには")
+                    .font(.headline)
+                Text("「よりみち」の「位置情報」で「このAppの使用中」を選んでください。")
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    Link("iPhoneの設定を開く", destination: url)
+                        .font(.headline)
+                        .buttonStyle(.bordered)
+                    Text("設定のトップが開いたら「アプリ」→「よりみち」へ。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            case .disabled:
+                Text("位置情報サービスがオフです")
+                    .font(.headline)
+                Text("iPhoneの「設定」→「プライバシーとセキュリティ」→「位置情報サービス」でオンにしてください。")
+            case .restricted:
+                Text("位置情報の利用が制限されています")
+                    .font(.headline)
+                Text("位置情報を使うには、保護者または端末の管理者にご相談ください。")
+            }
+        }
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

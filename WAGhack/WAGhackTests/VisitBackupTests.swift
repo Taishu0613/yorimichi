@@ -41,6 +41,8 @@ struct VisitBackupTests {
         let context = ModelContext(target)
         let place = try #require(context.fetch(FetchDescriptor<SavedPlace>()).first)
         #expect(place.savedAt == timestamp)
+        #expect(place.firstVisitedAt == nil)
+        #expect(place.visitCount == nil)
         #expect(place.municipality?.code == "13101")
         #expect(place.latitude == 35 && place.longitude == 139)
         let prefecture = try #require(context.fetch(FetchDescriptor<VisitedPrefecture>()).first)
@@ -49,6 +51,21 @@ struct VisitBackupTests {
         let second = try VisitBackup.preview(data: data, in: target)
         #expect(second.count == 0)
         #expect(second.skipped == 2)
+    }
+
+    @Test func 既存の形式で初訪問日と記録回数を復元できる() async throws {
+        let source = try container(withVisits: true)
+        let original = try #require(source.mainContext.fetch(FetchDescriptor<SavedPlace>()).first)
+        original.firstVisitedAt = timestamp.addingTimeInterval(-3600)
+        original.visitCount = 3
+        try source.mainContext.save()
+        let data = try await VisitBackup.export(from: source)
+        let target = try container()
+        let preview = try VisitBackup.preview(data: data, in: target)
+        _ = try await VisitBackup.restore(preview, in: target)
+        let restored = try #require(target.mainContext.fetch(FetchDescriptor<SavedPlace>()).first)
+        #expect(restored.firstVisitedAt == original.firstVisitedAt)
+        #expect(restored.visitCount == 3)
     }
 
     @Test func 破損と未対応形式と不正な記録は全件中止する() throws {
@@ -62,6 +79,9 @@ struct VisitBackupTests {
         #expect(plan.skipped == 1)
         let invalid = [
             "broken",
+            json.replacingOccurrences(of: #""savedAt""#, with: #""visitCount":0,"savedAt""#),
+            json.replacingOccurrences(of: #""savedAt""#, with: #""visitCount":2147483648,"savedAt""#),
+            json.replacingOccurrences(of: #""savedAt""#, with: #""firstVisitedAt":1700000010,"visitCount":2,"savedAt""#),
             json.replacingOccurrences(of: "yorimichi-visits", with: "other"),
             json.replacingOccurrences(of: #""version":1"#, with: #""version":2"#),
             json.replacingOccurrences(of: "13101", with: "00000"),

@@ -71,6 +71,8 @@ struct MapVisitRecorder {
             longitude: visit.location.coordinate.longitude,
             municipality: visit.municipality
         )
+        place.firstVisitedAt = place.savedAt
+        place.visitCount = 1
         context.insert(place)
         try save(context)
         let after = calculator.summarize(models: members, savedPlaces: savedPlaces + [place])

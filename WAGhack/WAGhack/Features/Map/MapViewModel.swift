@@ -4,6 +4,34 @@ import Observation
 import os
 import SwiftData
 
+/// 設定を変える必要がある場合だけ案内する。測位や通信の一時的な失敗は通常の再確認に任せる。
+enum LocationAccessIssue: Equatable {
+    case denied, disabled, restricted
+
+    init?(_ error: Error) {
+        switch error as? LocationServiceError {
+        case .authorizationDenied: self = .denied
+        case .servicesDisabled: self = .disabled
+        case .authorizationRestricted: self = .restricted
+        case .locationUnavailable, nil: return nil
+        }
+    }
+
+    /// 端末全体がオフでもCore Locationの状態はdeniedになる。復帰時はサービス側で再判定する。
+    static func needsRefresh(previous: Self?, status: CLAuthorizationStatus) -> Bool {
+        switch status {
+        case .authorizedWhenInUse, .authorizedAlways, .notDetermined:
+            return previous != nil
+        case .denied:
+            return true
+        case .restricted:
+            return previous != .restricted
+        @unknown default:
+            return false
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class MapViewModel {
@@ -41,6 +69,26 @@ final class MapViewModel {
     private(set) var successFeedback = 0
     private(set) var errorFeedback = 0
     private(set) var errorMessage: String?
+    private(set) var locationIssue: LocationAccessIssue?
+
+    var needsLocationRefreshOnReturn: Bool {
+        !isBusy && (locationIssue != nil || currentLocation != nil)
+            && LocationAccessIssue.needsRefresh(previous: locationIssue, status: locationService.authorizationStatus)
+    }
+
+    private func handleFailure(_ error: Error) {
+        if let issue = LocationAccessIssue(error) {
+            currentLocation = nil
+            currentVisit = nil
+            // 設定から変更せず戻っただけのときに、同じエラーの触覚を繰り返さない。
+            if locationIssue != issue { errorFeedback += 1 }
+            locationIssue = issue
+        } else {
+            locationIssue = nil
+            errorMessage = error.localizedDescription
+            errorFeedback += 1
+        }
+    }
 
     enum Operation: Equatable {
         case idle, locating
@@ -71,6 +119,13 @@ final class MapViewModel {
         guard !isBusy else { return }
         locationRequestGeneration += 1
         operation = .locating
+        // 許可済みなら測位に時間がかかっていても設定への誘導はすぐに終える。
+        if locationIssue != nil {
+            let status = locationService.authorizationStatus
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                locationIssue = nil
+            }
+        }
         errorMessage = nil
         result = nil
         currentVisit = nil
@@ -81,8 +136,7 @@ final class MapViewModel {
             // 画面が閉じられた場合のキャンセルはユーザー向けエラーにしない。
             return
         } catch {
-            errorMessage = error.localizedDescription
-            errorFeedback += 1
+            handleFailure(error)
         }
     }
 
@@ -126,8 +180,7 @@ final class MapViewModel {
             // タブ移動などで中断した操作には失敗通知を出さない。
             return nil
         } catch {
-            errorMessage = error.localizedDescription
-            errorFeedback += 1
+            handleFailure(error)
             return nil
         }
     }
@@ -199,6 +252,7 @@ final class MapViewModel {
     ) async throws -> MunicipalityVisit {
         let location = try await locationService.currentLocation()
         try Task.checkCancellation()
+        locationIssue = nil
         currentLocation = location
         onLocationResolved(location)
         return try await resolveVisit(at: location, municipalities: municipalities)

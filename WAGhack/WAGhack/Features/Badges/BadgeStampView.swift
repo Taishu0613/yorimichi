@@ -12,8 +12,8 @@ import UIKit
 struct BadgeStampView: View {
     let definition: BadgeDefinition
     let earnedTierCount: Int
-    /// 未獲得の時に外側へ描く、最初の段階までの進み具合(0...1)。
-    var progressFraction: Double = 0
+    /// 次の段階までの進み具合。シェアや通知など、進捗を渡さない用途ではリングを省く。
+    var progressFraction: Double? = nil
     var size: CGFloat = 88
 
     private var isEarned: Bool { earnedTierCount > 0 }
@@ -26,7 +26,14 @@ struct BadgeStampView: View {
 
     var body: some View {
         ZStack {
-            if !isEarned, definition.isAvailable {
+            if isEarned && earnedTierCount >= definition.tiers.count {
+                // プラチナなどランク固有の内枠は残し、外周を金色で飾る。
+                Circle()
+                    .stroke(LinearGradient(
+                        colors: [BadgeRank.gold.ringColor, Pop.yellow, Color(red: 0.82, green: 0.54, blue: 0.08)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ), lineWidth: ringWidth)
+            } else if let progressFraction, definition.isAvailable {
                 Circle()
                     .stroke(Pop.themeTint, lineWidth: ringWidth)
                 Circle()

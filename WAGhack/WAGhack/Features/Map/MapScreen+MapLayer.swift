@@ -12,9 +12,9 @@ extension MapScreen {
     /// 誘いシートからの保存中は現在地が一旦nilになるため、記録しようとしている市区町村の都道府県を見せ続ける
     /// (`MapViewModel.municipalityBeingSaved`参照)。
     var headerPrefecture: PrefectureExploration? {
-        let municipality = selectedPlace?.municipality ?? viewModel.currentVisit?.municipality
-            ?? viewModel.municipalityBeingSaved
-        return summary.prefectures.first { $0.code == municipality?.prefectureCode }
+        let code = selectedPlace?.municipality?.prefectureCode ?? mapTravel?.place?.confirmedPrefecture
+            ?? viewModel.currentVisit?.municipality.prefectureCode ?? viewModel.municipalityBeingSaved?.prefectureCode
+        return summary.prefectures.first { $0.code == code }
     }
 
     /// 実際に表示するページ。都道府県が不明な間(起動直後の現在地取得中など)は市区町村ページが無いので
@@ -34,6 +34,9 @@ extension MapScreen {
                 // ピンを選んでいればそのピンの区域、そうでなければ現在地の区域を基準にする(ヘッダーの表示と同じ基準)。
                 if let selectedPlace, let municipality = selectedPlace.municipality {
                     requestAreaFocus(on: municipality, at: selectedPlace.coordinate)
+                } else if selectedPlaceID == nil, let code = mapTravel?.place?.guide?.code,
+                          let town = municipalities.first(where: { $0.code == code }) {
+                    requestCurrentAreaFocus(town)
                 } else if selectedPlaceID == nil, let municipality = viewModel.currentVisit?.municipality {
                     requestCurrentAreaFocus(municipality)
                 }
@@ -106,13 +109,13 @@ extension MapScreen {
                 )
                 UserAnnotation()
                 if showsPlacePins {
-                    ForEach(savedPlaces) { place in
-                        Marker(place.displayName, systemImage: "checkmark", coordinate: place.coordinate)
-                            .tint(selectedPlaceID == place.persistentModelID ? .teal : .orange)
-                            .tag(place.persistentModelID)
-                    }
+                    VisitMarkers(
+                        places: savedPlaces, selection: selectedPlaceID,
+                        store: silhouetteStore, stampRegion: stampRegion,
+                        collapsedCities: progressPage == .municipalities && puzzleStore.showsUnvisitedMunicipalities ? [] : mapColors.cities.visitedKeys
+                    )
                 }
-                // Markerとは別に、再記録した場所の上に吹き出しを重ねる。Marker自体の見た目は変えない。
+                // 再記録した場所の上に吹き出しを重ねる。
                 // 選択用のtagを付けないので、地図の選択(selectedPlaceID)には関わらない。
                 // 記録した直後の手応えなので、ピンを隠していても出す。
                 if let confirmation = ceremony.rerecordConfirmation, confirmation.stage != .updated,
@@ -207,7 +210,12 @@ extension MapScreen {
                         showNationwide: showNationwideProgress
                     )
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let currentLocationName {
+                    if let travel = mapTravel, let place = travel.place {
+                        // 地図の高さ計測で、非表示の旅行標識の状態までSwiftUIがコピーしないようにする。
+                        AnyView(MapTripBadge(place: place, travel: travel, open: openTripTown)
+                            .id(travel.activityID)
+                            .frame(maxWidth: .infinity, alignment: .center))
+                    } else if let currentLocationName {
                         MapCurrentLocationBadge(
                             name: currentLocationName, isRecorded: isCurrentPlaceVisited, onTap: handleCurrentLocationBadgeTap
                         )
@@ -221,6 +229,16 @@ extension MapScreen {
                     proxy.size.height
                 } action: { height in
                     camera.headerOverlayHeight = height
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let travel = mapTravel, isFooterVisible, !sheets.isSheetExpanded,
+                   badgeAnnouncement == nil, !isShowingDetailRoute,
+                   viewModel.locationIssue == nil || travel.place != nil {
+                    MapTripControl(travel: travel)
+                        .padding(.leading, 16)
+                        .padding(.trailing, 88)
+                        .padding(.bottom, mapBottomInset + 20)
                 }
             }
             .overlay(alignment: .bottomTrailing) {

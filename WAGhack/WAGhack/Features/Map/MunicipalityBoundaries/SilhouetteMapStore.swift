@@ -274,6 +274,34 @@ final class SilhouetteMapStore {
         }
     }
 
+    private(set) var stampMaps: [String: SilhouetteMap] = [:]
+    @ObservationIgnored private var loadedStampPrefectures: Set<String> = []
+
+    /// ピンごとに詳細用の県ファイルを読むと同じ県を何度もデコードする。
+    /// 小さな区でも湾や角が残る50m境界を県単位で一度だけ読み、消印用の形をまとめて保持する。
+    func loadStampsIfNeeded(prefecture: String) async {
+        guard !loadedStampPrefectures.contains(prefecture) else { return }
+        await load(key: "stamps-\(prefecture)") { repository, manifest in
+            let boundaries = try await repository.boundaries(
+                in: manifest.files(in: .municipalities, lod: 3, prefectureCode: prefecture),
+                pieceFilter: BoundaryPieceFilter(visibleWidthMeters: 10_000)
+            )
+            let maps = await Self.makeStamps(boundaries)
+            self.stampMaps.merge(maps) { current, _ in current }
+            self.loadedStampPrefectures.insert(prefecture)
+        }
+    }
+
+    @concurrent
+    private static func makeStamps(_ boundaries: [AdministrativeBoundary]) async -> [String: SilhouetteMap] {
+        let builder = BoundarySilhouetteBuilder(targetPoints: 96)
+        var maps: [String: SilhouetteMap] = [:]
+        for boundary in boundaries {
+            maps[boundary.code] = builder.municipalityMap(of: boundary)
+        }
+        return maps
+    }
+
     /// 市区町村単体の地図を用意する。読み込み済み・読み込み中なら何もしない。
     func loadMunicipalityMapIfNeeded(code: String) async {
         guard municipalityMaps[code] == nil else { return }

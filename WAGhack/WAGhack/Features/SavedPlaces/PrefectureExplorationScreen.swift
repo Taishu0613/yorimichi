@@ -75,7 +75,7 @@ struct PrefectureExplorationScreen: View {
                     }
                     let entries = prefecture.visitedMunicipalitiesOutsideTokyoSpecialWards
                     if entries.isEmpty {
-                        Text("マップの「この場所を記録する」から旅をはじめよう")
+                        Text("地図で今いる街の名前を確認して、最初の街を記録しましょう。")
                             .font(.subheadline)
                             .foregroundStyle(Pop.muted)
                     }
@@ -101,6 +101,7 @@ struct PrefectureExplorationScreen: View {
         .sheet(isPresented: $isPresentingShare) {
             ShareCardSheet(entry: .region(.prefecture(code: prefectureCode)), silhouetteStore: silhouetteStore)
         }
+        .confirmVisitDeletion(store: store, context: modelContext)
         .alert("削除できませんでした", isPresented: Binding(
             get: { store.deletionErrorMessage != nil },
             set: { if !$0 { store.deletionErrorMessage = nil } }
@@ -126,7 +127,7 @@ extension PrefectureExplorationScreen {
             .contextMenu {
                 Button("訪問を削除", systemImage: "trash", role: .destructive) {
                     let visits = savedPlaces.filter { $0.municipality?.code == entry.code }
-                    store.delete(visits, from: modelContext)
+                    store.requestDeletion(visits)
                 }
             }
         }

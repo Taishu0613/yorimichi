@@ -11,6 +11,7 @@ struct AutoRecordSettingsSection: View {
     @Environment(NewMunicipalityAlertMonitor.self) private var monitor: NewMunicipalityAlertMonitor?
     @Environment(PremiumStore.self) private var premiumStore: PremiumStore?
     @Binding var isPurchasePresented: Bool
+    @Binding var isWatchPurchasePresented: Bool
 
     var body: some View {
         if let monitor, let premiumStore {
@@ -42,6 +43,15 @@ struct AutoRecordSettingsSection: View {
                         }
                     }
                 }
+                if premiumStore.isUnlocked {
+                    Label("Apple Watchで街を確認", systemImage: "applewatch")
+                    Text("Watchでよりみちを開くと、今いる街と記録状態が分かります。県の形をタップすると街の形に切り替わります。初訪問の通知はiPhoneの通知設定に従います。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Button { isWatchPurchasePresented = true } label: {
+                        Label("Apple Watchで使う（有料）", systemImage: "applewatch")
+                    }
+                }
             } header: {
                 PopSectionHeader(title: "有料機能", marker: Pop.themeSoft)
             } footer: {
@@ -55,7 +65,7 @@ struct AutoRecordSettingsSection: View {
             return "初訪問の通知と一緒に、その場所を自動で記録します。飛行機に乗っている間は記録しません。"
         }
         if !isAlertEnabled {
-            return "初訪問の通知をオンにすると使えます。"
+            return "「自動で記録」は初訪問の通知をオンにすると使えます。"
         }
         return "アプリを閉じている間に初訪問の通知が届くとき、その場所も記録します。位置が大まかなときは記録せず、通知だけお知らせします。飛行機に乗っている間は通知も記録もしません。"
     }

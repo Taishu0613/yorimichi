@@ -10,21 +10,21 @@ struct MapScreen: View {
     /// 同期前のマスタから集計した結果をキャッシュしない。
     let isMasterReady: Bool
     /// 市区町村の初訪問のお祝いシートを閉じたとき(みどころへ進んだときを除く)に呼ぶ。
-    /// 最初の記録を終えた区切りで、ContentViewが通知の案内や星評価のお願いを出すために使う。
-    /// 渡すのは閉じた時点で記録している市区町村の数。
-    let onFirstVisitCelebrationFinished: (_ visitedMunicipalityCount: Int) -> Void
+    let onFirstVisitCelebrationFinished: () -> Void
+    @State private(set) var reviewRequestGate = ReviewRequestGate()
 
     // 分割先のextensionとは同じ状態を共有する。呼び出し側が渡すのは画面の入力だけ。
     init(
         isActive: Bool = true,
         isMasterReady: Bool = true,
-        onFirstVisitCelebrationFinished: @escaping (Int) -> Void = { _ in }
+        onFirstVisitCelebrationFinished: @escaping () -> Void = {}
     ) {
         self.isActive = isActive
         self.isMasterReady = isMasterReady
         self.onFirstVisitCelebrationFinished = onFirstVisitCelebrationFinished
     }
 
+    @Environment(TravelModeStore.self) var mapTravel: TravelModeStore?
     @Environment(\.modelContext) var modelContext
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -165,8 +165,21 @@ struct MapScreen: View {
             && !ceremony.isPresentingVisit
     }
 
+    var canOpenTravelDetail: Bool {
+        sheets.pendingTravelCode != nil && scenePhase == .active && isFooterVisible
+            && isMasterReady && !municipalities.isEmpty && !ceremony.isPresentingVisit
+            && sharingBadge == nil && shareMilestoneScope == nil && areaEffect.phase != .placing
+    }
+
     var body: some View {
         mapLayer(prefecture: headerPrefecture, summary: summary)
+            .onOpenURL { url in
+                guard let code = TravelDetailLink.code(from: url) else { return }
+                sheets.pendingTravelCode = code
+            }
+            .onChange(of: canOpenTravelDetail) { _, ready in
+                if ready { openTravelDetailIfReady() }
+            }
             .task { await silhouetteStore.loadJapanMapIfNeeded() }
             // 現在地の都道府県が変わったら、その県の市区町村の地図を用意する。
             .task(id: headerPrefecture?.code) {
@@ -225,6 +238,15 @@ struct MapScreen: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .reviewRequest(
+                reviewRequestGate,
+                isAvailable: isActive && !sheets.isSheetExpanded && !sheets.isSettingsPresented
+                    && !ceremony.isPresentingVisit && sharingBadge == nil && shareMilestoneScope == nil
+                    && selectedPlaceID == nil && areaLift.liftedArea == nil && !viewModel.isBusy
+                    && viewModel.locationIssue == nil,
+                hasAnnouncement: badgeAnnouncement != nil || badgeStore.pendingAnnouncement != nil
+                    || shareMilestone != nil || shareMilestoneStore.nextAnnouncement != nil
+            )
             .task(id: BadgeAnnouncementTrigger(
                 canPresent: canPresentBadgeAnnouncement, pending: badgeStore.pendingAnnouncement
             )) {
@@ -248,7 +270,7 @@ struct MapScreen: View {
             }
             // 「日本」の儀式だけはフッターより先に出るため、フッターではなくここに付ける。
             .sheet(isPresented: $ceremony.isJapanIntroPresented) {
-                JapanFirstVisitSheet(confirm: confirmJapanIntro)
+                JapanFirstVisitSheet(locationIssue: viewModel.locationIssue, confirm: confirmJapanIntro)
                     // 実測して追従させると、表示アニメーション中の高さ補正と画像到着時の伸長でシートが
                     // 2回動き、そのたびに地図を含むMapScreen全体が再評価されて表示が重くなるため固定にする。
                     .presentationDetents([.height(JapanFirstVisitSheet.presentationHeight)])
@@ -278,10 +300,11 @@ struct MapScreen: View {
             .onChange(of: completedShareCount) { _, _ in refreshBadges() }
             // 長押しを終えると上がる。かくし技、みっけ！の知らせは、地図が落ち着いてから(詳細を開いたならシートを閉じてから)出る。
             .onChange(of: hiddenGestureLevel) { _, _ in refreshBadges() }
-            .onChange(of: viewModel.currentVisit?.municipality.prefectureCode) { _, _ in
+            .onChange(of: viewModel.currentVisit?.municipality.code) { _, code in
+                // 県の記録を見送って同じ県内の別の街へ移ると、県コードは変化しない。
+                // 街が確定した時点で見送りを更新し、県と街の両方を再判定する。
+                ceremony.updateDestination(code)
                 handlePrefectureVisitChange()
-            }
-            .onChange(of: viewModel.currentVisit?.municipality.code) { _, _ in
                 handleMunicipalityVisitChange(pulsesFirst: true)
             }
             .onChange(of: pulseEnvironment, initial: true) { _, environment in
@@ -292,6 +315,13 @@ struct MapScreen: View {
                 // お祝いシートは演出を待っている側(saveVisit)がこの後に出す。
                 if phase == .background {
                     areaEffect.settleImmediately()
+                } else if phase == .active, isActive, !municipalities.isEmpty,
+                          viewModel.needsLocationRefreshOnReturn {
+                    // 再取得でcurrentVisitとresultが消えると、表示中の誘いやお祝いが空になる。
+                    // 日本のシートは権限の案内から復帰したときだけ、そのまま再取得できる。
+                    guard !ceremony.isPresentingVisit ||
+                            (ceremony.isJapanIntroPresented && viewModel.locationIssue != nil) else { return }
+                    refreshLocation()
                 }
             }
             // 再記録の「更新済み」→吹き出し→消える、の段階を1本のタスクで進める。確認が置き換わった(idが変わった)・

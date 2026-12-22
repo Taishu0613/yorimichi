@@ -5,7 +5,10 @@ import SwiftUI
 /// 要素を1つずつ間を置いて出す「儀式感」のある演出にして、都道府県という単位の大きさを体験としても伝える。
 struct PrefectureFirstVisitSheet: View {
     let prefectureName: String
+    let townName: String
+    let recordTown: () -> Void
     let confirm: () -> Void
+    let deferVisit: () -> Void
 
     @State private var showsIcon = false
     @State private var showsTitle = false
@@ -41,7 +44,7 @@ struct PrefectureFirstVisitSheet: View {
                     .font(.system(.title2, weight: .black))
                     .scaleEffect(showsTitle ? 1 : 0.7)
                     .opacity(showsTitle ? 1 : 0)
-                Text("\(prefectureName)を記録して、旅の記録に加えましょう")
+                Text("\(townName)を記録すると、\(prefectureName)も訪問済みになります。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -51,11 +54,18 @@ struct PrefectureFirstVisitSheet: View {
             if !imageURLs.isEmpty {
                 WikipediaImageStrip(urls: imageURLs)
             }
-            Button(action: confirm) {
-                Label("\(prefectureName)を記録する", systemImage: "checkmark.seal.fill")
-                    .frame(maxWidth: .infinity)
+            VStack(spacing: 4) {
+                Button(action: recordTown) {
+                    Label("\(townName)を記録する", systemImage: "checkmark.seal.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .popPrimaryButton()
+                Button("\(prefectureName)から順に記録する", action: confirm)
+                    .frame(minHeight: 44)
+                Button("今は記録しない", action: deferVisit)
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
             }
-            .popPrimaryButton()
             .opacity(showsButton ? 1 : 0)
             .offset(y: showsButton ? 0 : 12)
         }

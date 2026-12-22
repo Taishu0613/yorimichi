@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A2FC00000000000000000056 /* Shapes.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2FC00000000000000000005; };
+		A2FC00000000000000000057 /* Highlights in Resources */ = {isa = PBXBuildFile; fileRef = A2FC00000000000000000006; };
 		C0DEC0DE0000000000000001 /* LocalGovernmentCodeJapan_Knowledge.csv in Resources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE0000000000000002 /* LocalGovernmentCodeJapan_Knowledge.csv */; };
 		C0DEC0DE0000000000000003 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE0000000000000004 /* manifest.json */; };
 		C0DEC0DE0000000000000005 /* attribution.txt in Resources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE0000000000000006 /* attribution.txt */; };
@@ -14,6 +16,12 @@
 		C0DEC0DE0000000000000009 /* prefectures in Resources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE0000000000000010 /* prefectures */; };
 		C0DEC0DE0000000000000011 /* prefectureLines in Resources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE0000000000000012 /* prefectureLines */; };
 		C0DEC0DE0000000000000013 /* municipalityLines in Resources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE0000000000000014 /* municipalityLines */; };
+		A20B00000000000000000001 /* TravelWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A20B00000000000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A2FC00000000000000000012 = {isa = PBXBuildFile; fileRef = A2FC00000000000000000011; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A2FC00000000000000000016 = {isa = PBXBuildFile; fileRef = A2FC00000000000000000005; };
+		A2FC00000000000000000017 = {isa = PBXBuildFile; fileRef = A2FC00000000000000000006; };
+		A2FC00000000000000000032 = {isa = PBXBuildFile; fileRef = A2FC00000000000000000031; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A2FC00000000000000000036 = {isa = PBXBuildFile; fileRef = A2FC00000000000000000005; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -31,7 +39,24 @@
 			remoteGlobalIDString = 94AD8098303A88710016FA7C;
 			remoteInfo = WAGhack;
 		};
+		A20B00000000000000000008 = {isa = PBXContainerItemProxy; containerPortal = 94AD8091303A88710016FA7C; proxyType = 1; remoteGlobalIDString = A20B00000000000000000004; remoteInfo = TravelWidget; };
+		A2FC00000000000000000013 = {isa = PBXContainerItemProxy; containerPortal = 94AD8091303A88710016FA7C; proxyType = 1; remoteGlobalIDString = A2FC00000000000000000010; remoteInfo = YorimichiWatch; };
+		A2FC00000000000000000033 = {isa = PBXContainerItemProxy; containerPortal = 94AD8091303A88710016FA7C; proxyType = 1; remoteGlobalIDString = A2FC00000000000000000030; remoteInfo = WatchFace; };
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A20B00000000000000000007 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (A20B00000000000000000001 /* TravelWidget.appex in Embed App Extensions */, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A2FC00000000000000000015 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "$(CONTENTS_FOLDER_PATH)/Watch"; dstSubfolderSpec = 16; name = "Embed Watch Content"; files = (A2FC00000000000000000012, ); runOnlyForDeploymentPostprocessing = 0; };
+		A2FC00000000000000000035 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; name = "Embed App Extensions"; files = (A2FC00000000000000000032, ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		94AD8099303A88720016FA7C /* WAGhack.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WAGhack.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -44,6 +69,11 @@
 		C0DEC0DE0000000000000010 /* prefectures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = prefectures; path = ../BoundaryData/generated/BoundaryData/prefectures; sourceTree = "<group>"; };
 		C0DEC0DE0000000000000012 /* prefectureLines */ = {isa = PBXFileReference; lastKnownFileType = folder; name = prefectureLines; path = ../BoundaryData/generated/BoundaryData/prefectureLines; sourceTree = "<group>"; };
 		C0DEC0DE0000000000000014 /* municipalityLines */ = {isa = PBXFileReference; lastKnownFileType = folder; name = municipalityLines; path = ../BoundaryData/generated/BoundaryData/municipalityLines; sourceTree = "<group>"; };
+		A20B00000000000000000002 /* TravelWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = TravelWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2FC00000000000000000005 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = TravelWidget/Shapes.xcassets; sourceTree = SOURCE_ROOT; };
+		A2FC00000000000000000006 = {isa = PBXFileReference; lastKnownFileType = folder; path = TravelWidget/Highlights; sourceTree = SOURCE_ROOT; };
+		A2FC00000000000000000011 = {isa = PBXFileReference; explicitFileType = "wrapper.application"; path = YorimichiWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2FC00000000000000000031 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = WatchFace.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -54,6 +84,7 @@
 			);
 			target = 94AD8098303A88710016FA7C /* WAGhack */;
 		};
+		A20B00000000000000000003 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = A20B00000000000000000004; };
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -75,6 +106,12 @@
 			path = WAGhackUITests;
 			sourceTree = "<group>";
 		};
+		A20B00000000000000000005 /* TravelWidget */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A20B00000000000000000003, ); path = TravelWidget; sourceTree = "<group>"; };
+		A20B00000000000000000006 /* TravelShared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TravelShared; sourceTree = "<group>"; };
+		A2FC00000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchShared; sourceTree = "<group>"; };
+		A2FC00000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchStorage; sourceTree = "<group>"; };
+		A2FC00000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = YorimichiWatch; sourceTree = "<group>"; };
+		A2FC00000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = WatchFace; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -99,6 +136,9 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A20B00000000000000000011 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A2FC00000000000000000019 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A2FC00000000000000000039 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -113,6 +153,14 @@
 				C0DEC0DE0000000000000012 /* prefectureLines */,
 				C0DEC0DE0000000000000014 /* municipalityLines */,
 				94AD809B303A88720016FA7C /* WAGhack */,
+				A2FC00000000000000000001,
+				A2FC00000000000000000002,
+				A2FC00000000000000000003,
+				A2FC00000000000000000004,
+				A2FC00000000000000000005,
+				A2FC00000000000000000006,
+				A20B00000000000000000005 /* TravelWidget */,
+				A20B00000000000000000006 /* TravelShared */,
 				94AD80AB303A88740016FA7C /* WAGhackTests */,
 				94AD80B5303A88740016FA7C /* WAGhackUITests */,
 				94AD809A303A88720016FA7C /* Products */,
@@ -123,6 +171,9 @@
 			isa = PBXGroup;
 			children = (
 				94AD8099303A88720016FA7C /* WAGhack.app */,
+				A2FC00000000000000000011,
+				A2FC00000000000000000031,
+				A20B00000000000000000002 /* TravelWidget.appex */,
 				94AD80A8303A88740016FA7C /* WAGhackTests.xctest */,
 				94AD80B2303A88740016FA7C /* WAGhackUITests.xctest */,
 			);
@@ -139,12 +190,18 @@
 				94AD8095303A88710016FA7C /* Sources */,
 				94AD8096303A88710016FA7C /* Frameworks */,
 				94AD8097303A88710016FA7C /* Resources */,
+				A2FC00000000000000000015,
+				A20B00000000000000000007 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A2FC00000000000000000014,
+				A20B00000000000000000009 /* TravelWidget */,
 			);
 			fileSystemSynchronizedGroups = (
+				A2FC00000000000000000001,
+				A20B00000000000000000006 /* TravelShared */,
 				94AD809B303A88720016FA7C /* WAGhack */,
 			);
 			name = WAGhack;
@@ -200,6 +257,20 @@
 			productReference = 94AD80B2303A88740016FA7C /* WAGhackUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A20B00000000000000000004 /* TravelWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A20B00000000000000000013;
+			buildPhases = (A20B00000000000000000010, A20B00000000000000000011, A20B00000000000000000012, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A20B00000000000000000005 /* TravelWidget */, A20B00000000000000000006 /* TravelShared */, );
+			name = TravelWidget;
+			productName = TravelWidget;
+			productReference = A20B00000000000000000002 /* TravelWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A2FC00000000000000000010 = {isa = PBXNativeTarget; buildConfigurationList = A2FC00000000000000000021; buildPhases = (A2FC00000000000000000018, A2FC00000000000000000019, A2FC00000000000000000020, A2FC00000000000000000035, ); buildRules = (); dependencies = (A2FC00000000000000000034, ); fileSystemSynchronizedGroups = (A2FC00000000000000000001, A2FC00000000000000000002, A2FC00000000000000000003, ); name = YorimichiWatch; productName = YorimichiWatch; productReference = A2FC00000000000000000011; productType = "com.apple.product-type.application"; };
+		A2FC00000000000000000030 = {isa = PBXNativeTarget; buildConfigurationList = A2FC00000000000000000041; buildPhases = (A2FC00000000000000000038, A2FC00000000000000000039, A2FC00000000000000000040, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A2FC00000000000000000001, A2FC00000000000000000002, A2FC00000000000000000004, ); name = WatchFace; productName = WatchFace; productReference = A2FC00000000000000000031; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -237,6 +308,9 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				A2FC00000000000000000010,
+				A2FC00000000000000000030,
+				A20B00000000000000000004 /* TravelWidget */,
 				94AD8098303A88710016FA7C /* WAGhack */,
 				94AD80A7303A88740016FA7C /* WAGhackTests */,
 				94AD80B1303A88740016FA7C /* WAGhackUITests */,
@@ -249,6 +323,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A2FC00000000000000000056 /* Shapes.xcassets in Resources */,
+				A2FC00000000000000000057 /* Highlights in Resources */,
 				C0DEC0DE0000000000000001 /* LocalGovernmentCodeJapan_Knowledge.csv in Resources */,
 				C0DEC0DE0000000000000003 /* manifest.json in Resources */,
 				C0DEC0DE0000000000000005 /* attribution.txt in Resources */,
@@ -273,6 +349,9 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A20B00000000000000000012 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A2FC00000000000000000020 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A2FC00000000000000000016, A2FC00000000000000000017, ); runOnlyForDeploymentPostprocessing = 0; };
+		A2FC00000000000000000040 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A2FC00000000000000000036, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -297,6 +376,9 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A20B00000000000000000010 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A2FC00000000000000000018 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A2FC00000000000000000038 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -310,6 +392,9 @@
 			target = 94AD8098303A88710016FA7C /* WAGhack */;
 			targetProxy = 94AD80B3303A88740016FA7C /* PBXContainerItemProxy */;
 		};
+		A20B00000000000000000009 = {isa = PBXTargetDependency; target = A20B00000000000000000004 /* TravelWidget */; targetProxy = A20B00000000000000000008; };
+		A2FC00000000000000000014 = {isa = PBXTargetDependency; target = A2FC00000000000000000010; targetProxy = A2FC00000000000000000013; };
+		A2FC00000000000000000034 = {isa = PBXTargetDependency; target = A2FC00000000000000000030; targetProxy = A2FC00000000000000000033; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -447,8 +532,8 @@
 				INFOPLIST_FILE = WAGhack/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "「初訪問の通知」や「自動で記録」をオンにしたとき、アプリを閉じている間も、まだ記録していない市区町村や都道府県に入ったかを判定するために使用します。ふだんはGPSを動かし続けず大まかな位置だけを使います。新幹線や高速道路など時速80km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "現在地を地図に表示し、住所として保存するために使用します。";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "初訪問の通知・自動記録・旅行モードの自動開始を設定したとき、アプリを閉じている間も未記録の街への到着や高速移動を検知します。ふだんはGPSを動かし続けず大まかな位置だけを使います。新幹線や高速道路など時速80km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "現在地の地図表示と訪問記録に使います。旅行モード中は画面をロックしても位置情報を使い、今いる街を表示します。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "シェア用の画像や動画を写真に保存するために使います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -460,7 +545,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.8.4;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -486,8 +571,8 @@
 				INFOPLIST_FILE = WAGhack/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "「初訪問の通知」や「自動で記録」をオンにしたとき、アプリを閉じている間も、まだ記録していない市区町村や都道府県に入ったかを判定するために使用します。ふだんはGPSを動かし続けず大まかな位置だけを使います。新幹線や高速道路など時速80km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "現在地を地図に表示し、住所として保存するために使用します。";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "初訪問の通知・自動記録・旅行モードの自動開始を設定したとき、アプリを閉じている間も未記録の街への到着や高速移動を検知します。ふだんはGPSを動かし続けず大まかな位置だけを使います。新幹線や高速道路など時速80km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "現在地の地図表示と訪問記録に使います。旅行モード中は画面をロックしても位置情報を使い、今いる街を表示します。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "シェア用の画像や動画を写真に保存するために使います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -499,7 +584,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.8.4;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -598,6 +683,132 @@
 			};
 			name = Release;
 		};
+		A20B00000000000000000014 /* TravelWidget Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = X7PH6497P8;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TravelWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "よりみち 旅行モード";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi.TravelWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A20B00000000000000000015 /* TravelWidget Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = X7PH6497P8;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TravelWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "よりみち 旅行モード";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi.TravelWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A2FC00000000000000000022 = {isa = XCBuildConfiguration; buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = WatchKeychain.entitlements;
+                CURRENT_PROJECT_VERSION = 1;
+                DEVELOPMENT_TEAM = X7PH6497P8;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+                MARKETING_VERSION = 2.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi.watchkitapp;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SDKROOT = watchos;
+                SUPPORTED_PLATFORMS = "watchos watchsimulator";
+                TARGETED_DEVICE_FAMILY = 4;
+                WATCHOS_DEPLOYMENT_TARGET = 26.0;
+                SWIFT_VERSION = 6.0;
+                ASSETCATALOG_COMPILER_APPICON_NAME = WatchIcon;
+                INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.wakasugi.yorimichi;
+                INFOPLIST_KEY_WKApplication = YES;
+                INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "今いる街を表示するため、Apple Watchの現在地をペアリング済みのiPhoneに渡し、市区町村を判定します。開発者には送信しません。";
+            }; name = Debug; };
+		A2FC00000000000000000023 = {isa = XCBuildConfiguration; buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = WatchKeychain.entitlements;
+                CURRENT_PROJECT_VERSION = 1;
+                DEVELOPMENT_TEAM = X7PH6497P8;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+                MARKETING_VERSION = 2.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi.watchkitapp;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SDKROOT = watchos;
+                SUPPORTED_PLATFORMS = "watchos watchsimulator";
+                TARGETED_DEVICE_FAMILY = 4;
+                WATCHOS_DEPLOYMENT_TARGET = 26.0;
+                SWIFT_VERSION = 6.0;
+                ASSETCATALOG_COMPILER_APPICON_NAME = WatchIcon;
+                INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.wakasugi.yorimichi;
+                INFOPLIST_KEY_WKApplication = YES;
+                INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "今いる街を表示するため、Apple Watchの現在地をペアリング済みのiPhoneに渡し、市区町村を判定します。開発者には送信しません。";
+            }; name = Release; };
+		A2FC00000000000000000042 = {isa = XCBuildConfiguration; buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = WatchKeychain.entitlements;
+                CURRENT_PROJECT_VERSION = 1;
+                DEVELOPMENT_TEAM = X7PH6497P8;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+                MARKETING_VERSION = 2.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi.watchkitapp.face;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SDKROOT = watchos;
+                SUPPORTED_PLATFORMS = "watchos watchsimulator";
+                TARGETED_DEVICE_FAMILY = 4;
+                WATCHOS_DEPLOYMENT_TARGET = 26.0;
+                SWIFT_VERSION = 6.0;
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                INFOPLIST_FILE = WatchFace-Info.plist;
+            }; name = Debug; };
+		A2FC00000000000000000043 = {isa = XCBuildConfiguration; buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = WatchKeychain.entitlements;
+                CURRENT_PROJECT_VERSION = 1;
+                DEVELOPMENT_TEAM = X7PH6497P8;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+                MARKETING_VERSION = 2.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.wakasugi.yorimichi.watchkitapp.face;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SDKROOT = watchos;
+                SUPPORTED_PLATFORMS = "watchos watchsimulator";
+                TARGETED_DEVICE_FAMILY = 4;
+                WATCHOS_DEPLOYMENT_TARGET = 26.0;
+                SWIFT_VERSION = 6.0;
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                INFOPLIST_FILE = WatchFace-Info.plist;
+            }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -637,6 +848,9 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A20B00000000000000000013 /* TravelWidget */ = {isa = XCConfigurationList; buildConfigurations = (A20B00000000000000000014, A20B00000000000000000015, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A2FC00000000000000000021 = {isa = XCConfigurationList; buildConfigurations = (A2FC00000000000000000022, A2FC00000000000000000023, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A2FC00000000000000000041 = {isa = XCConfigurationList; buildConfigurations = (A2FC00000000000000000042, A2FC00000000000000000043, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = 94AD8091303A88710016FA7C /* Project object */;

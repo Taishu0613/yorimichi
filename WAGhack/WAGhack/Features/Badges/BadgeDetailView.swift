@@ -32,6 +32,7 @@ struct BadgeDetailView: View {
             if let status = badgeStore?.status(for: badgeID) {
                 VStack(alignment: .leading, spacing: 16) {
                     header(status)
+                        .onAppear { badgeStore?.markViewed(badgeID) }
                     statusCard(status)
                     patternSection(status)
                     conditionCard(status)

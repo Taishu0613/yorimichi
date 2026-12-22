@@ -2,37 +2,43 @@ import Foundation
 import Testing
 @testable import WAGhack
 
-/// アプリ内の星評価のお願い。記録した市区町村が5つ以上になった後のお祝いの後に、1回だけ出す。
 @MainActor
 struct ReviewRequestGateTests {
-    private func makeUserDefaults() throws -> UserDefaults {
+    @Test func お祝い後に5市区町村以上なら案内が終わるまで待ち一度だけ依頼する() throws {
         let name = "ReviewRequestGateTests-\(UUID().uuidString)"
-        let userDefaults = try #require(UserDefaults(suiteName: name))
-        userDefaults.removePersistentDomain(forName: name)
-        return userDefaults
-    }
-
-    @Test func 記録が4つまでならお願いしない() throws {
-        let gate = ReviewRequestGate(userDefaults: try makeUserDefaults())
-        for count in 1...4 {
-            gate.firstVisitCelebrationDidFinish(visitedMunicipalityCount: count)
-        }
-        #expect(!gate.isPresented)
-    }
-
-    @Test func 記録が5つになったらお願いし_二度と出さない() throws {
-        let userDefaults = try makeUserDefaults()
-        let gate = ReviewRequestGate(userDefaults: userDefaults)
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let gate = ReviewRequestGate(userDefaults: defaults)
+        gate.firstVisitCelebrationDidFinish(visitedMunicipalityCount: 4)
+        #expect(gate.phase(isAvailable: true, hasAnnouncement: false) == .idle)
         gate.firstVisitCelebrationDidFinish(visitedMunicipalityCount: 5)
-        #expect(gate.isPresented)
-
-        gate.dismiss()
-        gate.firstVisitCelebrationDidFinish(visitedMunicipalityCount: 6)
-        #expect(!gate.isPresented)
-
-        // アプリを起動し直しても出さない。
-        let relaunched = ReviewRequestGate(userDefaults: userDefaults)
+        #expect(gate.phase(isAvailable: true, hasAnnouncement: true) == .waiting)
+        #expect(gate.phase(isAvailable: true, hasAnnouncement: false) == .ready)
+        var calls = 0
+        gate.requestIfPending { calls += 1 }
+        gate.requestIfPending { calls += 1 }
+        #expect(calls == 1)
+        let relaunched = ReviewRequestGate(userDefaults: defaults)
         relaunched.firstVisitCelebrationDidFinish(visitedMunicipalityCount: 30)
-        #expect(!relaunched.isPresented)
+        #expect(!relaunched.isPending)
+    }
+
+    @Test func 中断したら次の初訪問まで依頼せず再起動後も機会を残す() throws {
+        let name = "ReviewRequestGateTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let gate = ReviewRequestGate(userDefaults: defaults)
+        gate.firstVisitCelebrationDidFinish(visitedMunicipalityCount: 5)
+        #expect(gate.phase(isAvailable: false, hasAnnouncement: true) == .cancel)
+        gate.cancel()
+        gate.requestIfPending { Issue.record("中断後に依頼された") }
+        #expect(gate.phase(isAvailable: true, hasAnnouncement: false) == .idle)
+        let relaunched = ReviewRequestGate(userDefaults: defaults)
+        relaunched.firstVisitCelebrationDidFinish(visitedMunicipalityCount: 6)
+        #expect(relaunched.isPending)
+    }
+
+    @Test func 星だけで評価できるよう記入フォームを指定せず商品ページを開く() {
+        #expect(ReviewRequestGate.ratingURL.absoluteString == "https://apps.apple.com/jp/app/id6805073599")
     }
 }

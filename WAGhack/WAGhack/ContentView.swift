@@ -14,7 +14,6 @@ struct ContentView: View {
     @State private var masterLoadState: MasterLoadState
     @State private var tutorialGate = TutorialGate()
     @State private var alertAnnouncementGate: NewMunicipalityAlertAnnouncementGate
-    @State private var reviewRequestGate = ReviewRequestGate()
     /// アプリのルートで渡される。プレビューなど渡されない場所では通知のお知らせを出さない。
     @Environment(NewMunicipalityAlertMonitor.self) private var newMunicipalityAlert: NewMunicipalityAlertMonitor?
     @Environment(SoundController.self) private var soundController: SoundController?
@@ -48,26 +47,17 @@ struct ContentView: View {
             MapScreen(
                 isActive: isMapActive,
                 isMasterReady: masterLoadState.isReady,
-                onFirstVisitCelebrationFinished: { visitedMunicipalityCount in
-                    alertAnnouncementGate.firstVisitCelebrationDidFinish()
-                    // 通知の案内を出すときは重ねない(新規の人の最初の記録の後なので、件数の条件もまだ満たさない)。
-                    if !alertAnnouncementGate.isPresented {
-                        reviewRequestGate.firstVisitCelebrationDidFinish(visitedMunicipalityCount: visitedMunicipalityCount)
-                    }
-                }
+                onFirstVisitCelebrationFinished: { alertAnnouncementGate.firstVisitCelebrationDidFinish() }
             )
-                .reviewRequest(reviewRequestGate)
                 .allowsHitTesting(isMapActive)
                 .accessibilityHidden(!isMapActive)
 
             if !masterLoadState.isReady {
-                // 初期データ構築が終わるまではチュートリアルを出さない。構築中はメイン
-                // スレッドが一時的にブロックされうるため、詩のフェード演出と同時に走らせると
-                // アニメーションが固まって見えてしまう。ロード完了後にチュートリアルへ進む。
+                // 初期データ構築中に操作が止まって見えないよう、完了後に案内を始める。
                 masterLoadOverlay
                     .transition(.opacity)
                     // フェードアウト中も、入れ替わりで出てくるチュートリアル(zIndex 1)より手前に描く。
-                    // 背景色が同じなので、読み込み画面が溶けて詩が浮かび上がるように見える。
+                    // 背景色が同じなので、読み込み画面が溶けて最初のページが現れるように見える。
                     .zIndex(2)
             } else if tutorialGate.isPresented {
                 TutorialScreen(onFinish: { withAnimation { tutorialGate.markSeen() } })
@@ -111,7 +101,6 @@ struct ContentView: View {
                     VStack(spacing: 8) {
                         Text("旅の支度をしています")
                             .font(.title3)
-                        // 詩の1連目(「47の都道府県と、1,700を超える市区町村」)と数字をそろえる。
                         Text("47の都道府県と、1,700を超える街を用意しています")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -177,7 +166,7 @@ struct ContentView: View {
     }
 }
 
-/// 読み込み画面の背景。完了後に続くチュートリアルの詩のページ(TutorialStoryPage)と同じ夜色にそろえ、
+/// 読み込み画面の背景。完了後に続くチュートリアルの最初のページと同じ夜色にそろえ、
 /// 読み込み画面から詩へ切り替わる時に、別の画面へ飛んだように見せない。
 private struct MasterLoadBackdrop<Content: View>: View {
     @ViewBuilder let content: Content

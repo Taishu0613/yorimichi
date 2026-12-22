@@ -43,6 +43,29 @@ extension MapScreen {
         }
     }
 
+    /// ロック画面の表示後に記録が消えていたら画面を変えない。設定とは同時に提示しない。
+    @discardableResult
+    func openTravelDetailIfReady() -> Bool {
+        guard canOpenTravelDetail else { return false }
+        guard let municipality = sheets.recordedDestination(in: savedPlaces) else {
+            sheets.pendingTravelCode = nil
+            return false
+        }
+        if sheets.isSettingsPresented {
+            sheets.isSettingsPresented = false
+            return true
+        }
+        sheets.pendingTravelCode = nil
+        showMunicipalityDetail(municipality, detent: .large)
+        return true
+    }
+
+    func openTripTown(_ code: String) {
+        guard let town = municipalities.first(where: { $0.code == code }) else { return }
+        showMunicipalityDetail(town, detent: .medium)
+        requestCurrentAreaFocus(town)
+    }
+
     /// ヘッダー下の現在地バッジをタップしたら、選択中のピンを解除して現在地自身の詳細を見せる。
     func handleCurrentLocationBadgeTap() {
         guard let municipality = viewModel.currentVisit?.municipality else { return }
@@ -104,8 +127,7 @@ extension MapScreen {
         sheets.reset()
         selectedPlaceID = nil
         // ピン選択中・旅の記録展開中(「みどころを見る」からの遷移含む)は儀式シートの表示を
-        // 見送っているため、フッターに戻った直後に改めて提示し直す。誘いシートを記録の
-        // 唯一の入口にするには、見送った分をここで必ず回収する必要がある。
+        // 保留するため、フッターに戻った時に再判定する。本人が見送った街では再表示しない。
         handlePrefectureVisitChange()
         handleMunicipalityVisitChange()
     }

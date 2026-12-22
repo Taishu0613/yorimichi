@@ -12,6 +12,22 @@ import OSLog
 final class BadgeStore {
     private static let ledgerKey = "badges.ledger"
 
+    /// 地図の獲得バナーとは別に、図鑑でまだ詳細を見ていないバッジだけを記憶する。
+    private static let newKey = "badges.unread"
+    private var unread: Set<BadgeID>
+
+    var hasNew: Bool { !unread.isEmpty }
+    func isNew(_ id: BadgeID) -> Bool { unread.contains(id) }
+
+    func markViewed(_ id: BadgeID) {
+        guard unread.remove(id) != nil else { return }
+        saveUnread()
+    }
+
+    private func saveUnread() {
+        userDefaults.set(unread.map(\.rawValue).sorted(), forKey: Self.newKey)
+    }
+
     /// 定義の順(コレクション帳の並び)。訪問記録を評価するまでは空。
     private(set) var statuses: [BadgeStatus] = []
     private(set) var pendingAnnouncement: BadgeAnnouncement?
@@ -23,7 +39,11 @@ final class BadgeStore {
 
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
-        ledger = Self.loadLedger(from: userDefaults)
+        let saved = Self.loadLedger(from: userDefaults)
+        ledger = saved
+        // 旧版には未読の記録がない。既存の獲得分に一斉に印を付けない。
+        let ids = userDefaults.stringArray(forKey: Self.newKey) ?? []
+        unread = Set(ids.compactMap(BadgeID.init(rawValue:)).filter { saved.achievement(for: $0)?.tierAchievedAt != nil })
         pendingAnnouncement = reconciler.pendingAnnouncement(in: ledger)
     }
 
@@ -53,7 +73,16 @@ final class BadgeStore {
         )
         let reconciled = reconciler.reconcile(ledger, with: progresses, now: now)
         if reconciled != ledger {
+            // 初回評価で復元した過去の獲得は日時なし。新規獲得・昇格だけを通知する。
+            let additions = BadgeID.allCases.filter { id in
+                guard let next = reconciled.achievement(for: id), next.tierAchievedAt != nil else { return false }
+                return next.tierCount > (ledger.achievement(for: id)?.tierCount ?? 0)
+            }
             ledger = reconciled
+            if !additions.isEmpty {
+                unread.formUnion(additions)
+                saveUnread()
+            }
             save()
         }
         statuses = progresses.map { BadgeStatus(progress: $0, achievement: ledger.achievement(for: $0.definition.id)) }

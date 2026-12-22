@@ -10,12 +10,27 @@ nonisolated enum AlertBoundaryResult: Equatable, Sendable {
     case unavailable
 }
 
+/// 旅行中の表示に限り、単一の区域に入ったものの境界までの余裕がない点を候補として返す。
+nonisolated enum TravelBoundaryResult: Equatable, Sendable {
+    case inside(String)
+    case near(String)
+    case uncertain
+    case unavailable
+}
+
 /// 位置イベントを受けたときだけ同梱のLOD4の候補行を読む。地図の描画キャッシュとは独立。
 actor AlertBoundaryLookup {
     private let root: URL
     private var index: Data?
     private var invalidIndex = false
-    private var anchor: (center: CLLocationCoordinate2D, radius: Double, code: String)?
+    // 通知・自動記録は従来どおり64KiB。旅行中は離島の多い県でも判定できるよう
+    // 同梱索引の候補合計の最大値（約623KiB）を上回る枠を用意する。
+    private enum Purpose: Int {
+        case alert = 65_536
+        case travel = 786_432
+    }
+
+    private var anchor: (purpose: Purpose, center: CLLocationCoordinate2D, radius: Double, code: String)?
 
     init(root: URL = Bundle.main.resourceURL ?? Bundle.main.bundleURL) {
         self.root = root
@@ -27,13 +42,25 @@ actor AlertBoundaryLookup {
     }
 
     func lookup(_ location: CLLocation) -> AlertBoundaryResult {
+        switch resolve(location, for: .alert) {
+        case .inside(let code): .inside(code)
+        case .near, .uncertain: .uncertain
+        case .unavailable: .unavailable
+        }
+    }
+
+    func travelLookup(_ location: CLLocation) -> TravelBoundaryResult {
+        resolve(location, for: .travel)
+    }
+
+    private func resolve(_ location: CLLocation, for purpose: Purpose) -> TravelBoundaryResult {
         let point = location.coordinate
         guard CLLocationCoordinate2DIsValid(point), (0...1_000).contains(location.horizontalAccuracy) else {
             return .uncertain
         }
         // 測位精度は誤差の上限ではない。LOD4の簡略化(20m)も考慮して余裕を取る。
         let margin = location.horizontalAccuracy + 50
-        if let anchor, Self.distance(point, anchor.center) + margin < anchor.radius {
+        if let anchor, anchor.purpose == purpose, Self.distance(point, anchor.center) + margin < anchor.radius {
             return .inside(anchor.code)
         }
         anchor = nil
@@ -52,7 +79,7 @@ actor AlertBoundaryLookup {
                 return .unavailable
             }
         }
-        guard let index, let matches = Self.candidates(in: index, at: point) else { return .unavailable }
+        guard let index, let matches = Self.candidates(in: index, at: point, byteLimit: purpose.rawValue) else { return .unavailable }
         do {
             var match: (radius: Double, code: String)?
             for row in matches {
@@ -61,11 +88,13 @@ actor AlertBoundaryLookup {
                 // 所属未定地のコードは都道府県と重複する。複数区域に重なる点も確定しない。
                 guard row.code % 1_000 != 0, match == nil else { return .uncertain }
                 let radius = Self.clearance(from: point, in: polygon)
-                guard radius > margin else { return .uncertain }
+                if purpose == .alert && radius <= margin { return .uncertain }
                 match = (radius, area.code)
             }
             guard let match else { return .uncertain }
-            anchor = (point, match.radius, match.code)
+            // 最後まで候補を走査し、重複区域を除外してから表示候補にする。候補は再利用しない。
+            guard match.radius > margin else { return .near(match.code) }
+            anchor = (purpose, point, match.radius, match.code)
             return .inside(match.code)
         } catch {
             return .unavailable
@@ -79,14 +108,14 @@ actor AlertBoundaryLookup {
     }
 
     /// SHA256の後に28バイトずつ。緯度経度は外側に丸めた百万分の一度。候補全体の上限を読む前に確認する。
-    private static func candidates(in index: Data, at point: CLLocationCoordinate2D) -> [Row]? {
+    private static func candidates(in index: Data, at point: CLLocationCoordinate2D, byteLimit: Int) -> [Row]? {
         let x = point.longitude * 1_000_000
         let y = point.latitude * 1_000_000
         return index.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> [Row]? in
             func word(_ offset: Int) -> UInt32 {
                 UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
             }
-            var remaining = 65_536
+            var remaining = byteLimit
             var rows: [Row] = []
             for i in stride(from: 32, to: bytes.count, by: 28) {
                 guard Double(Int32(bitPattern: word(i))) <= x, Double(Int32(bitPattern: word(i + 8))) >= x,

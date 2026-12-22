@@ -159,15 +159,48 @@ struct BadgeStatus: Identifiable {
         return date.formatted(.dateTime.year().month().day())
     }
 
-    /// まだ訪れていない対象の街がある都道府県。「次のよりみち」で、今いる都道府県に関係するバッジを選ぶために使う。
+    /// 記録すると次の段階へ進める候補だけを残す。既に訪れた都市や集めた数字は含めない。
+    private var remainingTargets: [BadgeChecklistItem] {
+        let groups = progress.groups.filter {
+            guard !$0.isSatisfied else { return false }
+            if case .sameNameGroups = definition.criterion { return $0.visitedCount > 0 }
+            return true
+        }
+        let numerals = progress.numerals.filter { !$0.isCollected }
+        let items = progress.checklist + groups.flatMap(\.items)
+            + numerals.flatMap(\.items) + progress.themeSpots.map(\.item)
+        return items.filter { !$0.isVisited && !$0.prefectureName.isEmpty }
+    }
+
     var unvisitedTargetPrefectureCodes: Set<String> {
-        let items = progress.checklist + progress.groups.flatMap(\.items)
-            + progress.numerals.flatMap(\.items) + progress.themeSpots.map(\.item)
-        var codes = Set(items.filter { !$0.isVisited }.map(\.prefectureCode))
+        var codes = Set(remainingTargets.map(\.prefectureCode))
         if case .municipalitiesInOnePrefecture = definition.criterion, let top = progress.prefectureCounts.first {
             codes.insert(top.code)
         }
         return codes
+    }
+
+    func recommendationText(currentPrefectureCode: String?) -> String {
+        guard let remaining else { return headline }
+        let targets = remainingTargets
+        if case .visitedTargets = definition.criterion, remaining == 1,
+           targets.count == 1, let town = targets.first {
+            return "あと1\(definition.unit)！ 残りは\(town.name)です"
+        }
+        if let local = targets.first(where: { $0.prefectureCode == currentPrefectureCode }) {
+            switch definition.criterion {
+            case .sameNameGroups: return "\(local.prefectureName)の\(local.name)で1組完成"
+            case .visitedAreas: return "\(local.name)を訪ねよう。残りは\(remaining)\(definition.unit)"
+            case .numeralCollection: return "\(local.name)で新しい数字を集めよう"
+            case .visitedTargets: return "あと\(remaining)\(definition.unit)。次は\(local.name)へ"
+            default: break
+            }
+        }
+        if case .municipalitiesInOnePrefecture = definition.criterion,
+           let top = progress.prefectureCounts.first {
+            return "\(top.name)であと\(remaining)\(definition.unit)"
+        }
+        return headline
     }
 
     /// 読み上げ用の状態。「獲得済み・シルバー」「未獲得・7 / 10区」のように、見た目の印影を言葉にする。
@@ -195,27 +228,22 @@ extension [BadgeStatus] {
         .max { $0.1 < $1.1 }?.0
     }
 
-    /// 図鑑の「次のよりみち」。まだ集められる(次の目標がある)バッジから、次の順で最大`limit`件を選ぶ。
-    /// 1. あと1〜2で次の目標に届く 2. 今いる都道府県にまだ訪れていない対象がある
-    /// 3. 地名や地理の意外性がある(ふたごのまち・数字の旅人・超・境目！) 4. はじめての人でも挑戦できる
-    /// 同じ順位の中では、次の目標に近い順、同じなら定義の順。
+    /// 現在の県で進められる目標を優先。同じ優先度は達成率、定義順で決める。
     func recommendations(currentPrefectureCode: String?, limit: Int = 3) -> [BadgeStatus] {
-        let candidates = filter { $0.nextThreshold != nil }
         func priority(_ status: BadgeStatus) -> Int {
-            if status.isNearNextGoal { return 0 }
-            if let currentPrefectureCode, status.unvisitedTargetPrefectureCodes.contains(currentPrefectureCode) { return 1 }
-            switch status.id {
-            case .twinTowns, .numberTraveler, .tripleBoundary, .quadrupleBoundary: return 2
-            case .firstStep, .footprintCollector: return 3
-            default: return 4
+            if status.id == .firstStep { return 0 }
+            if let currentPrefectureCode, status.unvisitedTargetPrefectureCodes.contains(currentPrefectureCode) {
+                if status.isNearNextGoal { return 1 }
+                if status.definition.mapArea != nil || status.currentValue > 0 { return 2 }
+                // 全国に候補が多い未着手の数字などは、すぐ達成できる目標の後にする。
+                return 4
             }
+            if status.isNearNextGoal { return 3 }
+            return 5
         }
-        return candidates.enumerated()
-            .sorted { lhs, rhs in
-                (priority(lhs.element), -lhs.element.fractionToNext, lhs.offset)
-                    < (priority(rhs.element), -rhs.element.fractionToNext, rhs.offset)
-            }
-            .prefix(limit)
-            .map(\.element)
+        let ranked = filter { $0.nextThreshold != nil }.enumerated().map { index, status in
+            (key: (priority(status), -status.fractionToNext, index), status: status)
+        }
+        return ranked.sorted { $0.key < $1.key }.prefix(Swift.max(0, limit)).map(\.status)
     }
 }

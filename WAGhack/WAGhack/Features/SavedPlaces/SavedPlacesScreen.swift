@@ -15,72 +15,157 @@ struct SavedPlacesScreen: View {
     /// マップのシート内でだけ渡される。プレビューなど渡されない場所では地図を出さない。
     @Environment(SilhouetteMapStore.self) private var silhouetteStore: SilhouetteMapStore?
     @State private var isPresentingShare = false
+    @Environment(BadgeStore.self) private var badges: BadgeStore?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Query private var prefectures: [VisitedPrefecture]
+    @AppStorage("records.order") private var order = RecordOrder.recent
+    @State private var region = RecordRegion.all
+    @State private var showingBadges = false
+    @State private var loadedBadges = false
 
     var body: some View {
-        let excludedPlaces = store.excludedPlaces(savedPlaces, summary: summary)
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                tab(false)
+                tab(true)
+            }
+            .padding(4)
+            .background(Pop.ink.opacity(0.06), in: Capsule())
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
 
-        // マップのシート内NavigationStackにpushされる前提なので、自前のNavigationStackは持たない。
-        // 市区町村詳細と同じPOPなカードを並べるため、ListではなくScrollViewにする。
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ExplorationProgressCard(
-                            title: "日本の訪れた都道府県",
-                            progress: summary.prefectureProgress,
-                            unit: "都道府県",
-                            emphasizesCount: true
-                        )
-                        // 読み込み前も枠は確保し、地図が現れたときに文字の折り返しが変わって揺れないようにする。
-                        Group {
-                            if let japanMap = silhouetteStore?.japanMap {
-                                SilhouetteMapView(map: japanMap, visitedCodes: Set(summary.visitedPrefectures.map(\.code)))
-                                    .transition(.opacity)
-                            }
-                        }
-                        .frame(width: SilhouetteMapStore.progressMapSize, height: SilhouetteMapStore.progressMapSize)
-                        .padding(.top, 8)
-                        .animation(.easeOut(duration: 0.25), value: silhouetteStore?.japanMap != nil)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(
-                            "\(summary.progress.visited) / \(summary.progress.total) 市区町村を訪問",
-                            systemImage: "building.2"
-                        )
-                        Label(
-                            "\(summary.designatedCityProgress.visited) / \(summary.designatedCityProgress.total) 政令指定都市を訪問",
-                            systemImage: "building.columns"
-                        )
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Pop.ink)
+            // 初めて図鑑を開いた後は両方のスクロール位置を保持する。
+            ZStack {
+                visits.opacity(showingBadges ? 0 : 1)
+                    .allowsHitTesting(!showingBadges).accessibilityHidden(showingBadges)
+                if loadedBadges {
+                    BadgeCollectionView(embedded: true)
+                        .opacity(showingBadges ? 1 : 0)
+                        .allowsHitTesting(showingBadges).accessibilityHidden(!showingBadges)
                 }
-                .padding(16)
-                .popCard(shadow: Pop.yellow.opacity(0.7))
+            }
+        }
+        .background(Pop.paper.ignoresSafeArea())
+        .task { await silhouetteStore?.loadJapanMapIfNeeded() }
+        .navigationTitle("旅の記録")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !showingBadges {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("地図をシェア", systemImage: "square.and.arrow.up") { isPresentingShare = true }
+                }
+            }
+        }
+        .sheet(isPresented: $isPresentingShare) {
+            // 旅の記録は日本全体の記録なので全国のカードから始める。都道府県・政令指定都市にはシェア画面で切り替えられる。
+            ShareCardSheet(entry: .region(.japan), silhouetteStore: silhouetteStore)
+        }
+        .confirmVisitDeletion(store: store, context: modelContext)
+        .alert("削除できませんでした", isPresented: Binding(
+            get: { store.deletionErrorMessage != nil },
+            set: { if !$0 { store.deletionErrorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.deletionErrorMessage ?? "不明なエラーが発生しました。")
+        }
+    }
 
-                ShareMapEntryCard { isPresentingShare = true }
+    private func tab(_ collection: Bool) -> some View {
+        let selected = showingBadges == collection
+        let count = badges?.statuses.filter(\.isEarned).count ?? 0
+        let unread = collection && badges?.hasNew == true
+        return Button {
+            if collection { loadedBadges = true }
+            showingBadges = collection
+        } label: {
+            HStack(spacing: 5) {
+                Text(collection ? "バッジ図鑑" : "訪問記録")
+                if collection && !typeSize.isAccessibilitySize {
+                    Text("\(count)").font(.caption.bold()).padding(.horizontal, 7)
+                        .background(Pop.yellow, in: Capsule())
+                }
+                if unread { Circle().fill(.red).frame(width: 8, height: 8) }
+            }
+            .font(.subheadline.bold())
+            .foregroundStyle(Pop.ink)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(selected ? Pop.paper : Color.clear, in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(collection ? "BadgeTab" : "VisitTab")
+        .accessibilityLabel(collection ? "バッジ図鑑、獲得\(count)個" + (unread ? "、新着あり" : "") : "訪問記録")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 
-                PopFootnote("都道府県を記録するか、1つでも市区町村を訪れると制覇としてカウントします。政令指定都市は区単位で数え、区を1つ訪れると市も訪問済みになります。")
-
-                // バッジは地図が主役のまま、旅の記録から自然に辿れるようにする(常設のタブやフッターの項目は増やさない)。
-                BadgeEntryCard()
-
-                PopSectionHeader(title: "記録した都道府県")
+    private var visits: some View {
+        let excludedPlaces = store.excludedPlaces(savedPlaces, summary: summary)
+        let areas = summary.visitedPrefectures.filter { region == .all || RecordRegion.region($0.code) == region }
+        let dates = order == .recent ? RecordOrder.dates(places: savedPlaces, prefectures: prefectures) : [:]
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
+                RecordSummary(summary: summary, japan: silhouetteStore?.japanMap)
+                if !savedPlaces.isEmpty {
+                    PopSectionHeader(title: "最近の記録", marker: Pop.themeSoft)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 3)) {
+                        ForEach(savedPlaces.prefix(3)) { place in
+                            NavigationLink {
+                                MunicipalityDetailScreen(municipality: place.municipality, fallbackName: place.address)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    if let municipality = place.municipality {
+                                        VisitStamp(code: municipality.code, store: silhouetteStore, size: 42)
+                                    }
+                                    Text(place.displayName).font(.subheadline.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                                    Text(place.savedAt, format: .dateTime.month().day()).font(.caption).foregroundStyle(Pop.muted)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 94)
+                                .padding(.vertical, 5)
+                                .popCard(shadow: Pop.themeSoft)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
 
                 if summary.visitedPrefectures.isEmpty {
-                    Label("マップの「この場所を記録する」から旅をはじめよう", systemImage: "location.circle")
-                        .font(.subheadline)
-                        .foregroundStyle(Pop.muted)
-                }
-
-                ForEach(summary.visitedPrefectures) { prefecture in
-                    PopNavigationCard {
-                        PrefectureExplorationScreen(prefectureCode: prefecture.code, name: prefecture.name)
-                    } label: {
-                        PrefectureExplorationRow(prefecture: prefecture)
+                    PopFootnote("地図で今いる街の名前を確認して、最初の街を記録しましょう。")
+                } else {
+                    Section {
+                        if areas.isEmpty {
+                            Button("この地方の記録はありません。全地方を表示") { region = .all }
+                        }
+                        ForEach(order.sorted(areas, lastVisit: dates)) { area in
+                            NavigationLink {
+                                PrefectureExplorationScreen(prefectureCode: area.code, name: area.name)
+                            } label: {
+                                RecordPrefectureRow(area: area)
+                                    .overlay(alignment: .bottom) { Divider() }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } header: {
+                        VStack(alignment: .leading, spacing: 0) {
+                            PopSectionHeader(title: "記録した都道府県")
+                            HStack {
+                                Menu {
+                                    Picker("地方", selection: $region) {
+                                        ForEach(RecordRegion.allCases) { Text($0.rawValue).tag($0) }
+                                    }
+                                } label: { Label(region.rawValue, systemImage: "line.3.horizontal.decrease.circle") }
+                                Spacer()
+                                Menu {
+                                    Picker("並び順", selection: $order) {
+                                        ForEach(RecordOrder.allCases) { Text($0.rawValue).tag($0) }
+                                    }
+                                } label: { Label(order.rawValue, systemImage: "arrow.up.arrow.down") }
+                            }
+                            .font(.subheadline.bold()).frame(minHeight: 44)
+                        }
+                        .padding(.top, 6).background(Pop.paper)
                     }
                 }
-
                 if !excludedPlaces.isEmpty {
                     PopSectionHeader(title: "踏破率に含まれない記録", marker: Pop.themeSoft)
                     ForEach(excludedPlaces) { place in
@@ -94,7 +179,7 @@ struct SavedPlacesScreen: View {
                         // カードはListのスワイプ削除が使えないため、長押しのメニューから削除する。
                         .contextMenu {
                             Button("記録を削除", systemImage: "trash", role: .destructive) {
-                                store.delete([place], from: modelContext)
+                                store.requestDeletion([place])
                             }
                         }
                     }
@@ -106,62 +191,8 @@ struct SavedPlacesScreen: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        // ナビゲーションバーの裏と下端まで白く塗り、シートのガラスが透けて灰色っぽく見えないようにする。
-        .background(Pop.paper.ignoresSafeArea())
-        .task { await silhouetteStore?.loadJapanMapIfNeeded() }
-        .navigationTitle("旅の記録")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("地図をシェア", systemImage: "square.and.arrow.up") { isPresentingShare = true }
-            }
-        }
-        .sheet(isPresented: $isPresentingShare) {
-            // 旅の記録は日本全体の記録なので全国のカードから始める。都道府県・政令指定都市にはシェア画面で切り替えられる。
-            ShareCardSheet(entry: .region(.japan), silhouetteStore: silhouetteStore)
-        }
-        .alert("削除できませんでした", isPresented: Binding(
-            get: { store.deletionErrorMessage != nil },
-            set: { if !$0 { store.deletionErrorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(store.deletionErrorMessage ?? "不明なエラーが発生しました。")
-        }
     }
 }
-
-/// 旅の記録の進捗カードのすぐ下に置く「地図をシェア」の入り口。ツールバーの共有ボタンと同じシートを開く。
-/// ツールバーのボタンだけでは気づかれにくいため、塗った地図を見ているこの位置にも置く。
-private struct ShareMapEntryCard: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                PopIconBadge(systemImage: "square.and.arrow.up", fill: Pop.themeSoft, size: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("地図をシェア")
-                        .font(.headline.weight(.heavy))
-                        .foregroundStyle(Pop.ink)
-                    Text("日本・都道府県・政令指定都市の地図を画像にできます")
-                        .font(.caption)
-                        .foregroundStyle(Pop.muted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.heavy))
-                    .foregroundStyle(Pop.muted)
-                    .accessibilityHidden(true)
-            }
-            .padding(14)
-            .popCard(shadow: Pop.theme.opacity(0.3))
-            .contentShape(RoundedRectangle(cornerRadius: Pop.cornerRadius, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 #Preview {
     NavigationStack {
         SavedPlacesScreen(summary: ExplorationSummary(prefectures: [], eligibleCodes: []))

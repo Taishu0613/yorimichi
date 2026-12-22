@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AppIntents
 import SwiftData
 import TipKit
 import os
@@ -39,10 +40,30 @@ struct WAGhackApp: App {
     @State private var soundController = SoundController()
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var travel: TravelModeStore
+    @State private var wrist: WristBridge
+
     init() {
+        // Siriからの起動では、画面が作られる前に記録を参照する。
+        let container = sharedModelContainer
+        AppDependencyManager.shared.add(dependency: container)
+        let travelStore = TravelModeStore(container: container)
+        AppDependencyManager.shared.add(dependency: travelStore)
+        _travel = State(initialValue: travelStore)
+        let legendAction = TravelLegendAction { id, code in
+            await travelStore.toggleLegend(tripID: id, code: code)
+        }
+        AppDependencyManager.shared.add(dependency: legendAction)
+
         let premiumStore = PremiumStore()
         premiumStore.start()
         let monitor = NewMunicipalityAlertMonitor(modelContainer: sharedModelContainer, premiumStore: premiumStore)
+        travelStore.automation.connect(store: travelStore, monitor: monitor)
+        let wrist = WristBridge(premium: premiumStore, container: container)
+        _wrist = State(initialValue: wrist)
+        monitor.wrist = wrist
+        monitor.travelNotices = travelStore.borders
+        travelStore.wrist = wrist
         monitor.startIfEnabled()
         _premiumStore = State(initialValue: premiumStore)
         _newMunicipalityAlert = State(initialValue: monitor)
@@ -66,11 +87,18 @@ struct WAGhackApp: App {
                 .environment(newMunicipalityAlert)
                 .environment(premiumStore)
                 .environment(soundController)
+                .environment(travel)
+                .onChange(of: premiumStore.isUnlocked) { _, _ in wrist.refreshAccess() }
                 .task { await soundController.monitorOtherAudio() }
         }
         .modelContainer(sharedModelContainer)
         .onChange(of: scenePhase, initial: true) { _, phase in
             soundController.handleScenePhase(phase)
+            if phase == .active {
+                travel.refresh()
+                travel.borders.check()
+            }
+            travel.automation.sceneChanged(active: phase == .active)
         }
     }
 }

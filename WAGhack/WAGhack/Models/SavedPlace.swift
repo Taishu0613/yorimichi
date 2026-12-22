@@ -13,6 +13,9 @@ final class SavedPlace {
     var latitude: Double
     var longitude: Double
     var savedAt: Date
+    /// 旧版は最終記録だけを保存していた。初訪問日を推測せず、旧記録の回数は確認できる下限とする。
+    var firstVisitedAt: Date?
+    var visitCount: Int?
     var municipality: Municipality?
 
     init(
@@ -43,6 +46,9 @@ final class SavedPlace {
         latitude = visit.location.coordinate.latitude
         longitude = visit.location.coordinate.longitude
         savedAt = .now
+        // 自動・手動いずれも記録操作でのみ加算し、保存失敗時は他の変更と一緒にロールバックする。
+        let previousCount = visitCount ?? 1
+        if previousCount < Int(Int32.max) { visitCount = previousCount + 1 }
         municipality = visit.municipality
     }
 }

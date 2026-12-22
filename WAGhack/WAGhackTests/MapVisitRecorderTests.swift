@@ -15,6 +15,9 @@ struct MapVisitRecorderTests {
         let recorder = MapVisitRecorder()
         let first = try recorder.record(visit, municipalities: [municipality], context: context)
         #expect(first.isFirstVisit)
+        let initial = try #require(context.fetch(FetchDescriptor<SavedPlace>()).first)
+        #expect(initial.firstVisitedAt == first.recordedAt)
+        #expect(initial.visitCount == 1)
         #expect(first.milestone == 100)
         let secondVisit = MunicipalityVisit(localizedAddress: "再訪問", location: CLLocation(latitude: 36, longitude: 140), municipality: municipality)
         let second = try recorder.record(secondVisit, municipalities: [municipality], context: context)
@@ -25,6 +28,24 @@ struct MapVisitRecorderTests {
         #expect(records.count == 1)
         #expect(records.first?.latitude == 36)
         #expect(records.first?.address == "再訪問")
+        #expect(records.first?.firstVisitedAt == first.recordedAt)
+        #expect(records.first?.visitCount == 2)
+    }
+
+    @Test func 旧版の街を再記録しても初回の日付を推測しない() throws {
+        let container = try ModelContainer(for: Municipality.self, SavedPlace.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let town = makeMunicipality(code: "13101", name: "千代田区")
+        context.insert(town)
+        let record = SavedPlace(address: "千代田区", latitude: 35, longitude: 139, municipality: town)
+        context.insert(record)
+        try context.save()
+        let visit = MunicipalityVisit(localizedAddress: "千代田区", location: CLLocation(latitude: 35, longitude: 139),
+                                      municipality: town)
+        _ = try MapVisitRecorder().record(visit, municipalities: [town], context: context)
+        #expect(record.firstVisitedAt == nil)
+        #expect(record.visitCount == 2)
     }
 
     @Test func 節目は実際に跨いだ時だけ通知する() {

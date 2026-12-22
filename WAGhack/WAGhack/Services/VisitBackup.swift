@@ -9,6 +9,9 @@ nonisolated struct VisitBackup: Codable, Sendable {
         let latitude: Double
         let longitude: Double
         let savedAt: Date
+        // v1の任意項目。旧形式の記録は最終訪問だけが確実に分かる。
+        var firstVisitedAt: Date?
+        var visitCount: Int?
     }
 
     struct Prefecture: Codable, Sendable {
@@ -28,7 +31,7 @@ nonisolated struct VisitBackup: Codable, Sendable {
             switch self {
             case .unsupported: "よりみちで読み込める形式のバックアップではありません。"
             case .tooLarge: "バックアップの容量が上限の8MBを超えています。"
-            case .invalidRecord: "住所・座標・訪問日時のいずれかが正しくありません。"
+            case .invalidRecord: "住所・座標・訪問日時・訪問回数のいずれかが正しくありません。"
             case .unknownCode: "この端末の市区町村マスタと照合できない記録があります。"
             case .changed: "確認中に記録が変わりました。ファイルを選び直してください。"
             }
@@ -56,7 +59,8 @@ nonisolated struct VisitBackup: Codable, Sendable {
         let places = try context.fetch(FetchDescriptor<SavedPlace>()).map { place in
             guard let code = place.municipality?.code else { throw Failure.unknownCode }
             return Place(code: code, address: place.address, latitude: place.latitude,
-                         longitude: place.longitude, savedAt: place.savedAt)
+                         longitude: place.longitude, savedAt: place.savedAt,
+                         firstVisitedAt: place.firstVisitedAt, visitCount: place.visitCount)
         }
         let prefectures = try context.fetch(FetchDescriptor<VisitedPrefecture>()).map {
             Prefecture(code: $0.code, visitedAt: $0.visitedAt)
@@ -119,8 +123,11 @@ nonisolated struct VisitBackup: Codable, Sendable {
         do {
             for place in plan.newPlaces {
                 guard let municipality = master.towns[place.code] else { throw Failure.unknownCode }
-                context.insert(SavedPlace(address: place.address, latitude: place.latitude,
-                                          longitude: place.longitude, savedAt: place.savedAt, municipality: municipality))
+                let record = SavedPlace(address: place.address, latitude: place.latitude,
+                                        longitude: place.longitude, savedAt: place.savedAt, municipality: municipality)
+                record.firstVisitedAt = place.firstVisitedAt
+                record.visitCount = place.visitCount
+                context.insert(record)
             }
             for prefecture in plan.newPrefectures {
                 guard let name = master.prefectureNames[prefecture.code] else { throw Failure.unknownCode }
@@ -154,6 +161,13 @@ nonisolated struct VisitBackup: Codable, Sendable {
         // 端末間のわずかな時計のずれは許容する。
         let validDates = Date(timeIntervalSince1970: 0)...Date.now.addingTimeInterval(300)
         for place in places {
+            if let count = place.visitCount, !(1...Int(Int32.max)).contains(count) {
+                throw Failure.invalidRecord
+            }
+            if let first = place.firstVisitedAt {
+                guard let count = place.visitCount, validDates.contains(first), first <= place.savedAt,
+                      count > 1 || first == place.savedAt else { throw Failure.invalidRecord }
+            }
             guard validDates.contains(place.savedAt), (-90...90).contains(place.latitude),
                   (-180...180).contains(place.longitude), !place.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { throw Failure.invalidRecord }

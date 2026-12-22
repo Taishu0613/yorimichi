@@ -106,6 +106,11 @@ struct MunicipalityDetailScreen: View {
 
                 header
 
+                // 吹き出しが図鑑の操作を遮らないよう、本文の流れの中で案内する。
+                if shareSubject != nil {
+                    TipView(shareCardTip)
+                }
+
                 if let target {
                     YorimichiSpotSection(
                         state: viewModel.spotState,
@@ -206,7 +211,6 @@ struct MunicipalityDetailScreen: View {
             }
             .buttonStyle(.glassProminent)
             .tint(Pop.theme)
-            .popoverTip(shareCardTip)
             .onAppear(perform: bounceIfTipShows)
         } else if let initialKind {
             Button {
@@ -216,7 +220,6 @@ struct MunicipalityDetailScreen: View {
             }
             .buttonStyle(.glassProminent)
             .tint(Pop.theme)
-            .popoverTip(shareCardTip)
             .onAppear(perform: bounceIfTipShows)
         } else if let designatedCity {
             // 区めぐりの進み具合を見ている政令指定都市の画面にだけ、その市の地図をシェアする入口を置く。

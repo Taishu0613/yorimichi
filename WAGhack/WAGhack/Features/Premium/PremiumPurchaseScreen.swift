@@ -102,8 +102,9 @@ struct PremiumPurchaseScreen: View {
     private var header: some View {
         VStack(spacing: 12) {
             PopIconBadge(systemImage: "checkmark.seal.fill", fill: Pop.theme, foreground: .white, size: 72)
-            MarkerHeading("自動で記録", size: 26, marker: Pop.yellow)
+            MarkerHeading("よりみち プレミアム", size: 26, marker: Pop.yellow)
             Text("初訪問の通知と一緒に、その場所をよりみちに自動で記録します。アプリを開かなくても、旅の記録が残ります。飛行機に乗っている間は記録しません。")
+            Text("Apple Watchでは、現在地の形や記録状態、みどころ、都市伝説を手首で確認できます。ペアリングしたiPhoneとの接続が必要です。")
                 .foregroundStyle(Pop.muted)
                 .multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 8) {

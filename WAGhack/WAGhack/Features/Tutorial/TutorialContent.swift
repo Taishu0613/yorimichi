@@ -1,72 +1,82 @@
 import SwiftUI
 
-/// 詩の1連。先頭行だけ強調して見せたいことがあるため、連単位で強調可否を持つ。
-struct TutorialStanza {
-    let lines: [String]
-    var isLead = false
+enum TutorialPage: Int, CaseIterable {
+    case welcome
+    case record
+    case location
+
+    var backgroundColor: Color {
+        self == .welcome ? Pop.night : Pop.paper
+    }
+
+    var title: String {
+        switch self {
+        case .welcome: "いつもの道も、旅になる。"
+        case .record: "最初の街を記録しよう"
+        case .location: "今いる街を見つけるために"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .welcome: "moon.stars.fill"
+        case .record: "map.fill"
+        case .location: "location.fill"
+        }
+    }
 }
 
-/// チュートリアルの1ページ。冒頭は詩、以降は実際の機能に紐づく短い説明で構成する。
-enum TutorialPage {
-    case story(stanzas: [TutorialStanza])
-    case feature(icon: String, title: String, body: String, tint: Color)
+struct TutorialPageContent: View {
+    let page: TutorialPage
 
-    static let all: [TutorialPage] = [
-        .story(stanzas: introStanzas),
-        .feature(
-            icon: "mappin.and.ellipse",
-            title: "訪れた街を、記録しよう",
-            body: "現在地の「この場所を記録する」をタップするだけで、その街があなたの旅の記録に加わります。記録はいつでも何度でも見返せて、市区町村はもちろん都道府県単位でも制覇としてカウント。訪れるたびに、まっさらな日本地図が少しずつ塗り替わっていきます。",
-            tint: .teal
-        ),
-        .feature(
-            icon: "book.pages",
-            title: "みどころも、怪奇・都市伝説も",
-            body: "訪れた街の記録には、意外なみどころや、地元でささやかれる怪奇・都市伝説がまとめられています。新しい発見はきっと話の種に。「今度はあそこへ寄ってみようか」——そんな寄り道のきっかけをくれるはずです。",
-            tint: .indigo
-        ),
-        .feature(
-            icon: "bell.badge",
-            title: "初めての街に入ったら、お知らせ",
-            body: "まだ記録していない市区町村や都道府県に入ると、アプリを閉じていても通知でお知らせします。市区町村ごとに知らせるか、都道府県が変わったときだけ知らせるかを選べて、「設定」からいつでも切り替えられます。",
-            tint: .orange
-        ),
-        .feature(
-            icon: "location.circle.fill",
-            title: "現在地を使って、旅をはじめよう",
-            body: "次に出る確認で位置情報の使用を許可すると、今いる場所をすぐ記録できます。あなただけの市区町村探検が、いま始まります！",
-            tint: .red
-        ),
-    ]
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                Image(systemName: page.symbol)
+                    .font(.system(size: 64))
+                    .foregroundStyle(page == .welcome ? Pop.yellow : Pop.theme)
+                    .accessibilityHidden(true)
+                Text(page.title)
+                    .font(.system(.title, design: page == .welcome ? .serif : .default).bold())
+                    .accessibilityAddTraits(.isHeader)
+                switch page {
+                case .welcome:
+                    Text("ひと駅先の商店街。\n海へ続く坂道。\n\n訪れた街を記録するたび、\n日本地図があなたの色に染まります。")
+                        .font(.system(.title3, design: .serif))
+                case .record:
+                    VStack(alignment: .leading, spacing: 16) {
+                        step(1, "「日本を記録する」をタップ")
+                        step(2, "今いる街の名前を確認")
+                        step(3, "街を記録すると、都道府県も訪問済みに")
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(20)
+                    .popCard()
+                    Text("記録した街のみどころは、あとから図鑑でも楽しめます。")
+                case .location:
+                    Text("よりみちは、今いる都道府県と市区町村を調べるために位置情報を使います。")
+                    Text("確認が表示されたら、アプリの使用中に位置情報の利用を許可すると、今いる街を記録できます。")
+                }
+            }
+            .multilineTextAlignment(.center)
+            .foregroundStyle(page == .welcome ? Pop.onNight : Pop.ink)
+            .frame(maxWidth: 460)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .background(page.backgroundColor)
+    }
 
-    private static let introStanzas: [TutorialStanza] = [
-        TutorialStanza(lines: [
-            "ようこそ、日本へ。",
-            "この国には、47の都道府県と、",
-            "1,700を超える市区町村があります。",
-        ], isLead: true),
-        TutorialStanza(lines: [
-            "ネオンが輝く大都市。",
-            "海へ続く坂道と踏切。",
-            "桜舞う古い町並み。",
-            "雪明かりに包まれた山里。",
-        ]),
-        TutorialStanza(lines: [
-            "映画のワンシーンのような風景は、",
-            "物語の中だけにあるものではありません。",
-        ]),
-        TutorialStanza(lines: [
-            "いつもの道を少し外れれば、",
-            "まだ知らない景色や、",
-            "気づかなかった物語に出会えるかもしれない。",
-        ]),
-        TutorialStanza(lines: [
-            "さあ、「よりみち」と一緒に、",
-            "日本のまちを歩いてみましょう。",
-        ]),
-        TutorialStanza(lines: [
-            "あなただけの市区町村探検が、",
-            "いま、始まります。",
-        ]),
-    ]
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(number)")
+                .font(.headline)
+                .foregroundStyle(Pop.inkOnAccent)
+                .padding(8)
+                .background(Pop.themeSoft, in: Circle())
+            Text(text)
+        }
+        .accessibilityElement(children: .combine)
+    }
 }

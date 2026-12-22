@@ -43,6 +43,13 @@ final class MapSheetState {
     /// Apple Musicのタブバーのように旅の記録と設定を別々のガラスに分けられないため、閉じたときはフッターに任せる。
     var isSheetExpanded = false
     var sheetPath: [MapSheetRoute] = []
+    /// 起動・案内画面の終了を待つ間も、タップされた街を現在地と区別する。
+    var pendingTravelCode: String?
+
+    func recordedDestination(in places: [SavedPlace]) -> Municipality? {
+        guard let pendingTravelCode else { return nil }
+        return places.first { $0.municipality?.code == pendingTravelCode }?.municipality
+    }
     /// フッター右端の歯車から開く設定画面。開いている間は儀式・誘いのシートを出さず、閉じた時に回収する。
     var isSettingsPresented = false {
         didSet { if isSettingsPresented { cancelPending() } }
@@ -92,6 +99,24 @@ final class MapSheetState {
 
 @MainActor @Observable
 final class MapVisitPresentation {
+    // 測位をやり直す一瞬のnilや設定の開閉では、見送った街を再び勧めない。
+    private(set) var deferredCode: String?
+
+    func deferVisit(code: String) {
+        deferredCode = code
+        arrivalTask?.cancel()
+        isMunicipalityInvitationPresented = false
+        isPrefectureIntroPresented = false
+    }
+
+    func updateDestination(_ code: String?) {
+        if let code, code != deferredCode { deferredCode = nil }
+    }
+
+    func resumeVisit() {
+        deferredCode = nil
+    }
+
     var isJapanIntroPresented = false
     var isPrefectureIntroPresented = false
     var isMunicipalityInvitationPresented = false
