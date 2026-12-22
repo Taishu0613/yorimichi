@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 市区町村の詳細画面の先頭。街の写真と、「この街でできること」のスポットの写真をスライドで見せ、隅に小さく市区町村の形を添える。
+/// 市区町村の詳細画面の先頭。街の写真と、「この街でできること」のスポットの写真を、画面の幅いっぱいのスライドで見せる。
 /// 横スワイプで切り替えられ、触らなければ少しずつ次の写真へ進む。
 /// 写真が1枚も無い(探している間・見つからなかった)ときは、形を大きく描く。
 ///
@@ -11,10 +11,11 @@ struct MunicipalityHeroView: View {
     /// 市区町村の形。読み込み中・政令指定都市(境界データに市の形が無い)ではnil。
     let silhouette: SilhouetteMap?
 
-    /// 枠の高さ。標準の文字サイズでは名前と「この街でできること」の見出しまでが最初の画面に入る高さ。
-    static let height: CGFloat = 172
-    /// 写真の隅に添える形の大きさ。
-    private static let badgeSize: CGFloat = 64
+    /// 下に重なる本文の面の高さ。ページ印とクレジットのボタンをその上に置く。
+    let bottomInset: CGFloat
+
+    /// 枠の高さ。ナビゲーションバーの下から始まり、標準の文字サイズでは名前とスポットまでが最初の画面に入る高さ。
+    static let height: CGFloat = 286
     /// 次の写真へ進むまでの時間。
     private static let slideInterval: Duration = .seconds(5)
 
@@ -35,7 +36,6 @@ struct MunicipalityHeroView: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Pop.cornerRadius, style: .continuous)
         Group {
             if let currentPhoto {
                 TabView(selection: $selectedID) {
@@ -44,20 +44,18 @@ struct MunicipalityHeroView: View {
                             .tag(Optional(photo.id))
                     }
                 }
-                .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .always : .never))
-                .clipShape(shape)
-                .overlay(shape.stroke(Pop.border, lineWidth: Pop.borderWidth))
-                .overlay(alignment: .bottomLeading) {
-                    if let silhouette {
-                        silhouetteBadge(silhouette)
-                            .padding(10)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .overlay(alignment: .bottom) {
+                    if photos.count > 1 {
+                        pageDots(current: currentPhoto.id)
+                            .padding(.bottom, bottomInset + 14)
                     }
                 }
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: .bottomLeading) {
                     creditButton(for: currentPhoto.photo)
-                        .padding(8)
+                        .padding(.leading, 14)
+                        .padding(.bottom, bottomInset + 4)
                 }
-                .background(shape.fill(Pop.shadow).offset(x: 4, y: 4))
                 .transition(.opacity)
                 .task(id: SlideTimerKey(
                     photoID: currentPhoto.id,
@@ -72,6 +70,20 @@ struct MunicipalityHeroView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.height)
+        .background(Pop.themeTint)
+        .clipped()
+    }
+
+    private func pageDots(current: CreditedPhoto.ID) -> some View {
+        HStack(spacing: 7) {
+            ForEach(photos) { photo in
+                Circle()
+                    .fill(.white.opacity(photo.id == current ? 1 : 0.5))
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 2)
+        .accessibilityHidden(true)
     }
 
     /// 写真1枚。fillで枠いっぱいに広げる。Color.clearに重ねるのは、写真の縦横比で枠の大きさが変わらないようにするため。
@@ -115,24 +127,20 @@ struct MunicipalityHeroView: View {
     private var largeSilhouette: some View {
         if let silhouette {
             silhouetteShape(silhouette, lineWidth: 2.5, shadowOffset: 4)
-                // 太い線と影が枠の端で切れないよう、内側に収める。
-                .padding(6)
-                .padding(.horizontal, 24)
+                // バーと、下に重なる本文の面を避けて置く。
+                .padding(.top, 72)
+                .padding(.bottom, bottomInset + 22)
+                .padding(.horizontal, 60)
                 .accessibilityHidden(true)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
         } else {
-            Color.clear
+            // 政令指定都市は境界データに市の形がない。空白にせず、街の印を置く。
+            Image(systemName: "building.2.fill")
+                .font(.system(size: 64, weight: .bold))
+                .foregroundStyle(Pop.theme.opacity(0.45))
+                .padding(.bottom, bottomInset)
+                .accessibilityHidden(true)
         }
-    }
-
-    private func silhouetteBadge(_ silhouette: SilhouetteMap) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return silhouetteShape(silhouette, lineWidth: 1.5, shadowOffset: 2)
-            .padding(8)
-            .frame(width: Self.badgeSize, height: Self.badgeSize)
-            .background(Pop.card, in: shape)
-            .overlay(shape.stroke(Pop.border, lineWidth: 1))
-            .accessibilityHidden(true)
     }
 
     private func silhouetteShape(_ silhouette: SilhouetteMap, lineWidth: CGFloat, shadowOffset: CGFloat) -> some View {
@@ -141,7 +149,7 @@ struct MunicipalityHeroView: View {
             shape.fill(Pop.shadow, style: FillStyle(eoFill: true))
                 .offset(x: shadowOffset, y: shadowOffset)
             // 白い紙の上で地図と同じ見え方になるよう、塗りは不透明な薄い色にしてから縁取る。
-            shape.fill(Pop.themeTint, style: FillStyle(eoFill: true))
+            shape.fill(Pop.card, style: FillStyle(eoFill: true))
             shape.stroke(Pop.theme, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
         }
     }

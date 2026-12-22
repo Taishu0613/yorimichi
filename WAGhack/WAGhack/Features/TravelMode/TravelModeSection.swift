@@ -100,8 +100,9 @@ private struct TravelSignPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("標識のデザイン").font(.subheadline.bold())
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 8))
             layout {
+                choice(.yorimichi, title: "よりみち")
                 choice(.road, title: "高速道路風")
                 choice(.station, title: "駅名標風")
             }
@@ -124,7 +125,7 @@ private struct TravelSignPicker: View {
                 HStack(spacing: 4) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(selected ? Color.green : Color.secondary)
-                    Text(title).minimumScaleFactor(0.8)
+                    Text(title).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .font(.subheadline.bold())
             }
@@ -140,7 +141,7 @@ private struct TravelSignPicker: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(style == .station ? "StationStyle" : "RoadStyle")
+        .accessibilityIdentifier(style.rawValue.capitalized + "Style")
     }
 
     @ViewBuilder
@@ -149,7 +150,23 @@ private struct TravelSignPicker: View {
         let town = place?.municipality ?? "鎌倉市"
         let prefecture = place?.prefecture ?? "神奈川県"
         Group {
-            if style == .station {
+            switch style {
+            case .yorimichi:
+                HStack(spacing: 5) {
+                    TravelTownMap(prefectureCode: place?.prefectureCode ?? "14", municipalityCode: place?.guide?.code ?? "14204",
+                                  isRecorded: true, night: false, size: CGSize(width: 34, height: 58), side: 70)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(prefecture).font(.caption2.bold()).foregroundStyle(TravelPalette.muted)
+                        TravelTownName(name: town, font: .subheadline.weight(.black), marker: TravelPalette.yellow)
+                            .padding(.horizontal, -4)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(TravelPalette.ink)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.white, in: RoundedRectangle(cornerRadius: 9))
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+            case .station:
                 VStack(spacing: 1) {
                     Text(town).font(.headline.bold())
                     if let roman = place == nil ? "Kamakura-shi" : place?.townRoman {
@@ -161,7 +178,7 @@ private struct TravelSignPicker: View {
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.white, in: RoundedRectangle(cornerRadius: 7))
-            } else {
+            case .road:
                 HStack(spacing: 5) {
                     Image("TravelShape" + (place?.prefectureCode ?? "14"))
                         .resizable().scaledToFit().frame(width: 23, height: 23)

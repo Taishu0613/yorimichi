@@ -144,16 +144,57 @@ struct MapTripBadge: View {
                 Label(border ? state.prefecture + "に入りました" : "この街を記録しました",
                       systemImage: border ? "signpost.right.fill" : "checkmark.circle.fill")
                     .font(.subheadline.bold())
-                    .foregroundStyle(place.signStyle == .station ? state.stationRegion.ink : .white)
+                    .foregroundStyle(ribbon(state).ink)
                     .padding(.horizontal, 14).padding(.vertical, 6)
-                    .background(place.signStyle == .station ? state.stationRegion.color : Color(red: 0, green: 0.35, blue: 0.26), in: Capsule())
+                    .background(ribbon(state).fill, in: Capsule())
             }
-            if place.signStyle == .station {
-                TripStationSign(place: state, recorded: recorded, stale: stale)
-            } else {
-                TripRoadSign(place: state, recorded: recorded, stale: stale)
+            switch place.signStyle {
+            case .yorimichi: TripTownSign(place: state, recorded: recorded, stale: stale)
+            case .road: TripRoadSign(place: state, recorded: recorded, stale: stale)
+            case .station: TripStationSign(place: state, recorded: recorded, stale: stale)
             }
         }
+    }
+
+    private func ribbon(_ state: TravelAttributes.ContentState) -> (fill: Color, ink: Color) {
+        switch place.signStyle {
+        case .yorimichi: (TravelPalette.yellow, TravelPalette.ink)
+        case .road: (Color(red: 0, green: 0.35, blue: 0.26), .white)
+        case .station: (state.stationRegion.color, state.stationRegion.ink)
+        }
+    }
+}
+
+/// ロック画面の「よりみち」デザインと同じ地図と街名。
+private struct TripTownSign: View {
+    let place: TravelAttributes.ContentState
+    let recorded: Bool
+    let stale: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TravelTownMap(prefectureCode: place.prefectureCode, municipalityCode: place.guide?.code ?? "",
+                          isRecorded: recorded, night: false, size: CGSize(width: 72, height: 76), side: 120)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(place.prefecture).font(.caption.weight(.bold)).foregroundStyle(TravelPalette.muted)
+                    TravelRecordPill(isRecorded: recorded)
+                }
+                TravelTownName(name: place.municipality, font: .title2.weight(.black),
+                               marker: recorded ? TravelPalette.yellow : TravelPalette.marker)
+                    .padding(.leading, -4)
+                if stale { Text("現在地を確認中").font(.caption) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(TravelPalette.ink)
+        .padding(8).padding(.trailing, 10)
+        .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(TravelPalette.visited.opacity(0.35), lineWidth: 1.5) }
+        .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+        .padding(.top, 4)
     }
 }
 

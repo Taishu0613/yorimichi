@@ -12,16 +12,18 @@ struct TravelHighlight: View {
     private let isStationHeader: Bool
     let headerOffset: CGSize
     private let tint: Color?
+    private let accent: Color?
     private let bundle: Bundle
     private let outline: TravelOutline?
     @Environment(\.colorScheme) private var colorScheme
 
-    init(prefectureCode: String, municipalityCode: String, isRecorded: Bool, size: CGFloat, tint: Color? = nil, header: CGSize? = nil, stationSize: CGFloat? = nil, bundle: Bundle = .main) {
+    init(prefectureCode: String, municipalityCode: String, isRecorded: Bool, size: CGFloat, tint: Color? = nil, accent: Color? = nil, header: CGSize? = nil, stationSize: CGFloat? = nil, bundle: Bundle = .main) {
         self.prefectureCode = prefectureCode
         self.isRecorded = isRecorded
         self.header = header
         self.isStationHeader = stationSize != nil
         self.tint = tint
+        self.accent = accent
         self.bundle = bundle
         let outline = TravelOutline.load(
             prefectureCode: prefectureCode, municipalityCode: municipalityCode, bundle: bundle
@@ -92,7 +94,7 @@ struct TravelHighlight: View {
 
     private func highlighted(_ shape: TravelOutline, side: CGFloat) -> some View {
         let path = shape.path(side: side)
-        let accent = isRecorded ? Color(red: 1, green: 0.55, blue: 0.04) : Color.white
+        let accent = isRecorded ? (accent ?? Color(red: 1, green: 0.55, blue: 0.04)) : Color.white
         let edge = isRecorded ? Color.white : Color(red: 0.04, green: 0.23, blue: 0.25)
         let border = min(1.4, max(0.8, side * 0.018))
         return ZStack(alignment: .topLeading) {
@@ -108,6 +110,104 @@ struct TravelHighlight: View {
             }
         }
         .frame(width: side, height: side)
+        .animation(.easeInOut(duration: 0.4), value: isRecorded)
+    }
+}
+
+/// 「よりみち」デザインの地図。県をはみ出させて大きく描き、今いる街を枠の中央に置く。
+struct TravelTownMap: View {
+    private let prefectureCode: String
+    private let municipalityCode: String
+    private let isRecorded: Bool
+    private let night: Bool
+    private let size: CGSize
+    private let side: CGFloat
+    private let bundle: Bundle
+    private let outline: TravelOutline?
+
+    init(prefectureCode: String, municipalityCode: String, isRecorded: Bool, night: Bool,
+         size: CGSize, side: CGFloat, bundle: Bundle = .main) {
+        self.prefectureCode = prefectureCode
+        self.municipalityCode = municipalityCode
+        self.isRecorded = isRecorded
+        self.night = night
+        self.size = size
+        self.bundle = bundle
+        let outline = TravelOutline.load(prefectureCode: prefectureCode, municipalityCode: municipalityCode, bundle: bundle)
+        self.outline = outline
+        // 広い街は枠に収まる大きさまで県ごと縮める。
+        if let bounds = outline?.path(side: 1).boundingRect, outline?.inset == false {
+            self.side = min(side, (size.width - 16) / max(bounds.width, 0.01), (size.height - 16) / max(bounds.height, 0.01))
+        } else {
+            self.side = side
+        }
+    }
+
+    var body: some View {
+        Group {
+            if prefectureCode.isEmpty {
+                Image(systemName: "location.magnifyingglass")
+                    .font(.system(size: size.width * 0.32, weight: .bold))
+                    .foregroundStyle(TravelPalette.teal)
+            } else if let outline, !outline.inset {
+                town(outline)
+            } else {
+                // 県の枠外にある島は、位置を偽らず別枠に拡大する従来の描き方を使う。
+                let fitted = min(size.width, size.height) - 16
+                if outline == nil {
+                    prefecture(side: fitted)
+                } else {
+                    TravelHighlight(prefectureCode: prefectureCode, municipalityCode: municipalityCode, isRecorded: isRecorded,
+                                    size: fitted, tint: land, accent: accent, bundle: bundle)
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .background(night ? TravelPalette.nightSea : TravelPalette.sea)
+        .clipped()
+        .privacySensitive()
+    }
+
+    private var land: Color { night ? TravelPalette.nightLand : TravelPalette.land }
+    private var accent: Color {
+        guard isRecorded else { return .white }
+        return night ? TravelPalette.yellow : TravelPalette.visited
+    }
+    private var edge: Color {
+        if isRecorded { return night ? TravelPalette.night : .white }
+        return night ? TravelPalette.lilac : TravelPalette.teal
+    }
+
+    private func prefecture(side: CGFloat) -> some View {
+        Image("TravelShape" + prefectureCode, bundle: bundle)
+            .resizable()
+            .foregroundStyle(land)
+            .frame(width: side, height: side)
+    }
+
+    private func town(_ outline: TravelOutline) -> some View {
+        let path = outline.path(side: side)
+        let bounds = path.boundingRect
+        let small = min(bounds.width, bounds.height) < 9
+        let center = small
+            ? CGPoint(x: outline.marker[0] * side / 1000, y: outline.marker[1] * side / 1000)
+            : CGPoint(x: bounds.midX, y: bounds.midY)
+        // 小さな形を点線にすると輪郭が読めないため、十分な大きさがあるときだけ使う。
+        let dash: [CGFloat] = !isRecorded && min(bounds.width, bounds.height) > 22 ? [4, 3] : []
+        return ZStack(alignment: .topLeading) {
+            prefecture(side: side)
+            path.fill(accent, style: FillStyle(eoFill: true))
+            path.stroke(edge, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round, dash: dash))
+            if small {
+                Circle()
+                    .fill(accent)
+                    .overlay(Circle().stroke(edge, lineWidth: 2))
+                    .frame(width: 12, height: 12)
+                    .position(center)
+            }
+        }
+        .frame(width: side, height: side, alignment: .topLeading)
+        .offset(x: side / 2 - center.x, y: side / 2 - center.y)
         .animation(.easeInOut(duration: 0.4), value: isRecorded)
     }
 }

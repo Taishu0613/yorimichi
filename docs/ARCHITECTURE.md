@@ -70,7 +70,7 @@ TripHaptic.playbackFinished は Core Haptics の内部キューから直接呼�
 
 地図での旅行開始は MapLongPressGesture → TripStartSwipe → TravelModeStore.start。押下中は TripHoldHaptic が連続振動し、解放・割込・画面消失時に停止。長押し後は認識器の位置を固定し、ボタンのみ指に追従。上48pt以上・左右48pt以内で68pt上の枠に吸着し、離すと開始。MapTripBadge は旅行中に最初の街が判明したときも標識を3秒間表示。アクセシビリティの決定操作と設定画面からも開始可能。短いタップ（TripStartSwipe.isTap）では開始せず、ボタンを跳ねさせて行き先の枠を1.6秒見せる。TravelCard はロック画面と展開したDynamic Islandで緑の道路標識を共用する。
 
-TravelSignStyle は TravelModeStore が travel.signStyle に保存し、進行中の旅行の ContentState に反映する。地図の標識、ロック画面、展開した Dynamic Island で共有し、旧版は高速道路風。駅名標の読みは市区町村マスタから取得する。
+TravelSignStyle は TravelModeStore が travel.signStyle に保存し、進行中の旅行の ContentState に反映する。地図の標識、ロック画面、展開した Dynamic Island で共有し、初期値は「よりみち」（TravelTownCard・TravelTownMap・TravelPalette。TravelShared に置き、設定の見本と地図の標識でも使う）。表示名のない旧版の旅行は高速道路風で続ける。駅名標の読みは市区町村マスタから取得する。
 
 駅名標の帯と県の色は StationRegion が都道府県単位で決定。読みは StationRomanization で変換し、TravelAttributes.ContentState が同じ旅行で直前に表示した別の市区町村名を1件だけ保持する。位置や訪問履歴は追加保存しない。
 

@@ -39,4 +39,7 @@ nonisolated enum StationRegion: CaseIterable {
 extension TravelAttributes.ContentState {
     var stationRegion: StationRegion { StationRegion(prefectureCode) }
     var stationTint: Color? { signStyle == .station ? stationRegion.color : nil }
+    /// 小さなDynamic Islandの県の色。黒地で見えるよう、「よりみち」では明るいティールにする。
+    var islandTint: Color? { signStyle == .yorimichi ? TravelPalette.visited : stationTint }
+    var islandAccent: Color? { signStyle == .yorimichi ? TravelPalette.yellow : nil }
 }

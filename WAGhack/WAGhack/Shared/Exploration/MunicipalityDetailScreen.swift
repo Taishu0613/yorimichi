@@ -2,8 +2,8 @@ import SwiftData
 import SwiftUI
 import TipKit
 
-/// 市区町村の図鑑の1ページ。「その街の小さな旅行ガイド」として、街の写真→この街でできること→
-/// 読みものの「みどころ」「怪奇・都市伝説」の順に並べる。見た目はRakugakiSNSと同じPOPな見た目(`Pop`)。
+/// 市区町村の図鑑の1ページ。「その街の小さな旅行ガイド」として、街の写真とスタンプ→
+/// この街でできること→読みもの(みどころと怪奇・都市伝説の切り替え)の順に並べる。見た目はRakugakiSNSと同じPOPな見た目(`Pop`)。
 /// 行政区域コードのような事務的な情報は末尾に小さく置く。
 ///
 /// 未訪問でも写真・スポット・豆知識を見られる。訪問の記録や地図の塗りは、ここからは変えない
@@ -30,8 +30,12 @@ struct MunicipalityDetailScreen: View {
     @State private var isShareEntryCollapsed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 本文の上の余白。入口を縮めるスクロール量(`MunicipalityShareEntryCollapse.threshold`)にも使う。
-    private static let topPadding: CGFloat = 16
+    @State private var didOpenLegend = false
+
+    private static let readingID = "reading"
+
+    /// 本文の面を写真に重ねる量。
+    private static let overlap: CGFloat = 40
 
     /// 画面の左右の余白。カードのずらした影が端で切れないよう、影の分も含めて広めに取る。
     private static let horizontalPadding: CGFloat = 20
@@ -104,74 +108,46 @@ struct MunicipalityDetailScreen: View {
                 try? await Task.sleep(for: .milliseconds(450))
                 guard !Task.isCancelled else { return }
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
-                    scroll.scrollTo(Self.legendID, anchor: .top)
+                    scroll.scrollTo(Self.readingID, anchor: UnitPoint(x: 0.5, y: 0.12))
                 }
             }
         }
     }
 
-    private static let legendID = "legend"
-    @State private var didOpenLegend = false
-
     private var page: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(spacing: 0) {
                 if target != nil {
                     MunicipalityHeroView(
                         photos: viewModel.displayedPhotos,
-                        silhouette: silhouetteCode.flatMap { silhouetteStore?.municipalityMaps[$0] }
+                        silhouette: silhouette,
+                        bottomInset: Self.overlap
                     )
-                    .animation(.spring(duration: 0.35, bounce: 0.3), value: silhouetteCode.flatMap { silhouetteStore?.municipalityMaps[$0] } != nil)
+                    .animation(.spring(duration: 0.35, bounce: 0.3), value: silhouette != nil)
                 }
-
-                header
-
-                // 吹き出しが図鑑の操作を遮らないよう、本文の流れの中で案内する。
-                if shareSubject != nil {
-                    TipView(shareCardTip)
-                }
-
-                if let target {
-                    YorimichiSpotSection(
-                        state: viewModel.spotState,
-                        visibleSpots: viewModel.visibleSpots,
-                        hiddenSpotCount: viewModel.hiddenSpotCount,
-                        photos: viewModel.spotPhotos,
-                        areaName: target.areaName,
-                        isShowingAll: $viewModel.isShowingAllSpots
+                details
+                    .background(
+                        Pop.paper,
+                        in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
                     )
-                }
-
-                TriviaCard(style: .highlights, content: municipality?.famousThingsTrivia ?? "")
-                TriviaCard(style: .legend, content: municipality?.historyTrivia ?? "")
-                    .id(Self.legendID)
-
-                if let designatedCity {
-                    WardsCard(city: designatedCity)
-                }
-
-                let photos = viewModel.displayedPhotos
-                if !photos.isEmpty {
-                    PhotoCreditsCard(photos: photos)
-                }
-
-                if let code = municipality?.code, !code.isEmpty {
-                    Text("行政区域コード \(code)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Pop.muted)
-                        .frame(maxWidth: .infinity)
-                        .textSelection(.enabled)
-                }
+                    .overlay(alignment: .topTrailing) {
+                        if let stampMark {
+                            TownVisitStamp(mark: stampMark, silhouette: silhouette)
+                                .padding(.trailing, 16)
+                                .offset(y: -58)
+                        }
+                    }
+                    .padding(.top, target == nil ? 0 : -Self.overlap)
             }
-            .padding(.horizontal, Self.horizontalPadding)
-            .padding(.top, Self.topPadding)
-            .padding(.bottom, 32)
         }
+        // 写真をナビゲーションバーの下まで広げる。写真のない画面は、見出しがバーに隠れないよう広げない。
+        .ignoresSafeArea(.container, edges: target == nil ? [] : .top)
+        .scrollEdgeEffectHidden(target != nil && !isShareEntryCollapsed, for: .top)
         .onScrollGeometryChange(for: Bool.self) { geometry in
             MunicipalityShareEntryCollapse.isCollapsed(
                 contentOffsetY: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
                 threshold: MunicipalityShareEntryCollapse.threshold(
-                    hasHero: target != nil, heroHeight: MunicipalityHeroView.height, topPadding: Self.topPadding
+                    hasHero: target != nil, heroHeight: MunicipalityHeroView.height - Self.overlap
                 )
             )
         } action: { _, isCollapsed in
@@ -183,6 +159,14 @@ struct MunicipalityDetailScreen: View {
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // 写真の上では街名を重ねず、見出しが隠れてからバーに出す。
+            ToolbarItem(placement: .principal) {
+                Text(displayName)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .opacity(target == nil || isShareEntryCollapsed ? 1 : 0)
+                    .accessibilityHidden(target != nil && !isShareEntryCollapsed)
+            }
             ToolbarItem(placement: .topBarTrailing) { toolbarShareButton }
         }
         .sheet(item: $presentedShare) { share in
@@ -203,10 +187,82 @@ struct MunicipalityDetailScreen: View {
             guard let target else { return }
             await viewModel.load(target)
         }
-        // 「もっと見る」で増えた行の写真を取る。閉じたときに走っても、取得済みは飛ばすので問い合わせは増えない。
+        // 「すべて見る」で増えた行の写真を取る。閉じたときに走っても、取得済みは飛ばすので問い合わせは増えない。
         .task(id: viewModel.isShowingAllSpots) {
             await viewModel.loadVisibleSpotPhotos()
         }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            header
+
+            // 吹き出しが図鑑の操作を遮らないよう、本文の流れの中で案内する。
+            if shareSubject != nil {
+                TipView(shareCardTip)
+            }
+
+            if let target {
+                YorimichiSpotSection(
+                    state: viewModel.spotState,
+                    visibleSpots: viewModel.visibleSpots,
+                    photos: viewModel.spotPhotos,
+                    areaName: target.areaName,
+                    sideInset: Self.horizontalPadding,
+                    isShowingAll: $viewModel.isShowingAllSpots
+                )
+            }
+
+            if !highlights.isEmpty || legend != nil {
+                TownReadingCard(highlights: highlights, legend: legend, opensLegend: opensLegend)
+                    .id(Self.readingID)
+            }
+
+            if let designatedCity {
+                WardsCard(city: designatedCity)
+            }
+
+            let photos = viewModel.displayedPhotos
+            if !photos.isEmpty {
+                PhotoCreditsCard(photos: photos)
+            }
+
+            if let code = municipality?.code, !code.isEmpty {
+                Text("行政区域コード \(code)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Pop.muted)
+                    .frame(maxWidth: .infinity)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, Self.horizontalPadding)
+        .padding(.top, 18)
+        .padding(.bottom, 32)
+    }
+
+    private var highlights: String { municipality?.famousThingsTrivia ?? "" }
+
+    /// マスタには「有名な話はありません」という文も入っている。その街では切り替えを出さない。
+    private var legend: String? {
+        guard let story = municipality?.historyTrivia, TriviaShareCardContent.isShareableLegend(story) else { return nil }
+        return story
+    }
+
+    private var silhouette: SilhouetteMap? {
+        silhouetteCode.flatMap { silhouetteStore?.municipalityMaps[$0] }
+    }
+
+    private var record: SavedPlace? {
+        guard designatedCity == nil, let code = municipality?.code else { return nil }
+        return savedPlaces.first { $0.municipality?.code == code }
+    }
+
+    /// 政令指定都市は区ごとに記録するので、市の画面には1つの日付を押さない。
+    /// まだの街で写真がないときは、枠に形を大きく描いているので重ねない。
+    private var stampMark: TownVisitStamp.Mark? {
+        guard designatedCity == nil, target != nil else { return nil }
+        if let record { return .visited(record.firstVisitedAt) }
+        return viewModel.displayedPhotos.isEmpty ? nil : .waiting
     }
 
     /// ツールバーの共有ボタン(図鑑のシェアの入口はここ1つ。1.8.0 (6)で見出しごとのボタンは無くした)。
@@ -214,7 +270,7 @@ struct MunicipalityDetailScreen: View {
     /// 政令指定都市は区めぐりの地図をシェアできる。両方あるときはメニューで選ぶ。
     ///
     /// 「画像のカードを作る」ことが伝わるよう、共有の矢印ではなくカードの絵に「カードにする」を添え(1.8.0 (7))、
-    /// テーマ色のガラスのボタンにして目立たせる。読み進めたら絵だけに縮める。初めて見たときだけ案内を出す。
+    /// 写真の上でも読める透明なガラスのボタンにする(2.0で塗りから変更。写真とスタンプを主役にするため)。読み進めたら絵だけに縮める。初めて見たときだけ案内を出す。
     @ViewBuilder
     private var toolbarShareButton: some View {
         let initialKind = shareSubject?.initialKind(preferred: .firstVisit)
@@ -230,8 +286,6 @@ struct MunicipalityDetailScreen: View {
             } label: {
                 shareCardLabel
             }
-            .buttonStyle(.glassProminent)
-            .tint(Pop.theme)
             .onAppear(perform: bounceIfTipShows)
         } else if let initialKind {
             Button {
@@ -239,8 +293,6 @@ struct MunicipalityDetailScreen: View {
             } label: {
                 shareCardLabel
             }
-            .buttonStyle(.glassProminent)
-            .tint(Pop.theme)
             .onAppear(perform: bounceIfTipShows)
         } else if let designatedCity {
             // 区めぐりの進み具合を見ている政令指定都市の画面にだけ、その市の地図をシェアする入口を置く。
@@ -264,37 +316,52 @@ struct MunicipalityDetailScreen: View {
         if shareCardTip.shouldDisplay { shareButtonBounce += 1 }
     }
 
-    /// 都道府県のピル、蛍光ペンを引いた市区町村名、訪問の状態。
+    /// 都道府県と訪問の状態のピル、蛍光ペンを引いた市区町村名。初訪問日は右上のスタンプに出す。
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                if let prefectureName = municipality?.prefectureName, !prefectureName.isEmpty {
-                    PopPill(text: prefectureName, systemImage: "mappin", fill: Pop.themeSoft)
-                }
-                // 地図が主役なので、状態は押せない小さなピルで示すだけにする。
-                if isVisited {
-                    PopPill(text: "訪問済み", systemImage: "checkmark", fill: Pop.yellow)
-                } else {
-                    // ピルの文字は常に濃い色なので、ダークモードでも明るいままの色で塗る。
-                    PopPill(text: "まだ訪れていない", systemImage: "circle.dashed", fill: Pop.onNight)
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { pills }
+                VStack(alignment: .leading, spacing: 6) { pills }
             }
-            MarkerHeading(displayName, size: 32)
-            if let historyText {
-                Label(historyText, systemImage: "calendar")
-                    .font(.subheadline)
-                    .foregroundStyle(Pop.muted)
-            }
+            .padding(.trailing, stampMark == nil ? 0 : TownVisitStamp.size)
+            MarkerHeading(displayName, size: 34)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([municipality?.prefectureName, displayName, visitText].compactMap { $0 }.joined(separator: "、"))
+        .accessibilityAddTraits(.isHeader)
     }
 
-    /// 初訪問日と訪問回数。Watchの詳細と同じ内容を、iPhoneでも見出しの下に1行で出す。
-    /// 政令指定都市そのもの(区の集まり)には1件の記録が無いので出さない。
-    private var historyText: String? {
-        guard designatedCity == nil, let code = municipality?.code,
-              let record = savedPlaces.first(where: { $0.municipality?.code == code }) else { return nil }
+    @ViewBuilder
+    private var pills: some View {
+        if let prefectureName = municipality?.prefectureName, !prefectureName.isEmpty {
+            PopPill(text: prefectureName, systemImage: "mappin", fill: Pop.themeSoft)
+        }
+        if let designatedCity, designatedCity.isVisited {
+            // 区を特定できない古い記録だけの市は、0区と出さない。
+            let count = designatedCity.progress
+            PopPill(text: count.visited > 0 ? "\(count.visited) / \(count.total) 区" : "訪問済み", systemImage: "checkmark")
+        } else if let record {
+            PopPill(text: Self.countText(firstVisitedAt: record.firstVisitedAt, visitCount: record.visitCount), systemImage: "checkmark")
+        } else {
+            Text("まだ訪れていない")
+                .font(.caption.weight(.heavy))
+                .foregroundStyle(Pop.ink)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .overlay { Capsule().strokeBorder(Pop.theme, style: StrokeStyle(lineWidth: 1.4, dash: [4, 3])) }
+        }
+    }
+
+    private var visitText: String {
+        if let designatedCity, designatedCity.progress.visited > 0 {
+            return "\(designatedCity.progress.total)区のうち\(designatedCity.progress.visited)区を訪問済み"
+        }
+        guard let record else { return isVisited ? "訪問済み" : "まだ訪れていない" }
         return Self.historyText(firstVisitedAt: record.firstVisitedAt, visitCount: record.visitCount)
+    }
+
+    static func countText(firstVisitedAt: Date?, visitCount: Int?) -> String {
+        "\(visitCount ?? 1)回" + (firstVisitedAt == nil ? "以上訪問" : "訪問")
     }
 
     /// 旧版の記録は初訪問日を持たず、回数は確かめられる下限なので「以上」を添える(`SavedPlace`の注記と同じ扱い)。
@@ -306,7 +373,7 @@ struct MunicipalityDetailScreen: View {
     }
 }
 
-/// みどころ・怪奇・都市伝説の読みものカード。図鑑のほか、未訪問の街の誘いシート(`InvitationTriviaPager`)でも使う。
+/// みどころ・怪奇・都市伝説の読みものカード。未訪問の街の誘いシート(`InvitationTriviaPager`)で使う。図鑑は`TownReadingCard`。
 struct TriviaCard: View {
     enum Style {
         case highlights
@@ -373,49 +440,23 @@ struct TriviaCard: View {
 
     let style: Style
     let content: String
-    /// シートの中に置くときの小さめの見た目。シート全体が画面に収まるよう、文字と余白を詰める。
-    var isCompact = false
-
-    @State private var isExpanded = false
-
-    /// 閉じているときに見せる行数。スポットより下に読みものが続くので、最初は短く見せて全文は開いて読む。
-    private static let collapsedLineLimit = 5
-    /// これより短い文章は、閉じても数行に収まるので「続きを読む」を出さない。
-    /// 実際に行が切れるかを測るほどの精度は要らないため、文字数で決める。
-    private static let collapsibleLength = 110
-
-    /// 誘いシートはカードの高さから全体の高さを決めるので、開閉させず全文を見せる。
-    private var isCollapsible: Bool {
-        !isCompact && content.count > Self.collapsibleLength
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: isCompact ? 10 : 14) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                PopIconBadge(systemImage: style.systemImage, fill: style.iconFill, foreground: style.iconForeground, size: isCompact ? 30 : 36)
-                MarkerHeading(style.title, size: isCompact ? 18 : 21, marker: style.marker, foreground: style.text)
+                PopIconBadge(systemImage: style.systemImage, fill: style.iconFill, foreground: style.iconForeground, size: 30)
+                MarkerHeading(style.title, size: 18, marker: style.marker, foreground: style.text)
             }
-            // マスタが空欄の場合も「情報なし」へ置き換えず、空欄のまま表示する。元の文章は書き換えず、行数だけを絞る。
+            // シートはカードの高さから全体の高さを決めるので、開閉させず全文を見せる。
             Text(content)
-                .font(isCompact ? .subheadline : .body)
-                .lineSpacing(isCompact ? 4 : 6)
+                .font(.subheadline)
+                .lineSpacing(4)
                 .foregroundStyle(style.text)
-                .lineLimit(isCollapsible && !isExpanded ? Self.collapsedLineLimit : nil)
-                // 横に並べたとき(誘いシート)は、短い方のカードも長い方と同じ高さまで伸ばしてそろえる。
-                .frame(maxWidth: .infinity, minHeight: 24, maxHeight: isCompact ? .infinity : nil, alignment: .topLeading)
+                // 横に並べたとき、短い方のカードも長い方と同じ高さまで伸ばしてそろえる。
+                .frame(maxWidth: .infinity, minHeight: 24, maxHeight: .infinity, alignment: .topLeading)
                 .textSelection(.enabled)
-            if isCollapsible {
-                Button {
-                    isExpanded.toggle()
-                } label: {
-                    Label(isExpanded ? "閉じる" : "続きを読む", systemImage: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(style.text)
-                }
-                .buttonStyle(.plain)
-            }
         }
-        .padding(isCompact ? 14 : 18)
+        .padding(14)
         .popCard(fill: style.cardFill, shadow: style.shadow)
         .accessibilityElement(children: .contain)
     }

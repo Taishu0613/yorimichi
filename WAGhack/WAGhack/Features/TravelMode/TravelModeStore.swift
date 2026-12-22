@@ -16,7 +16,7 @@ final class TravelModeStore: NSObject {
     @ObservationIgnored private(set) var confirmedCoordinate: CLLocationCoordinate2D?
     private(set) var place: Place?
     private static let styleKey = "travel.signStyle"
-    private(set) var signStyle = TravelSignStyle(rawValue: UserDefaults.standard.string(forKey: styleKey) ?? "") ?? .road
+    private(set) var signStyle = TravelSignStyle(rawValue: UserDefaults.standard.string(forKey: styleKey) ?? "") ?? .yorimichi
 
     func setSignStyle(_ style: TravelSignStyle) {
         guard signStyle != style else { return }

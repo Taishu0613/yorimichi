@@ -2,7 +2,7 @@ import ActivityKit
 import Foundation
 
 nonisolated enum TravelSignStyle: String, CaseIterable, Sendable {
-    case road, station
+    case yorimichi, road, station
 }
 
 /// Widgetへは行政区域コードと短い案内だけを渡し、測位座標や訪問先一覧は渡さない。

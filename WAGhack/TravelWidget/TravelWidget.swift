@@ -9,8 +9,8 @@ struct TravelWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TravelAttributes.self) { context in
             TravelCard(context: context)
-                .activityBackgroundTint(context.state.signStyle == .station ? .white : TravelCard.signGreen)
-                .activitySystemActionForegroundColor(context.state.signStyle == .station ? .black : .white)
+                .activityBackgroundTint(TravelCard.background(context.state))
+                .activitySystemActionForegroundColor(TravelCard.usesLightText(context.state) ? .white : .black)
                 .widgetURL(TravelDetailLink.url(for: context.state.guide))
         } dynamicIsland: { context in
             DynamicIsland {
@@ -22,7 +22,7 @@ struct TravelWidget: Widget {
                 }
             } compactLeading: {
                 if let guide = context.state.guide {
-                    TravelHighlight(prefectureCode: context.state.prefectureCode, municipalityCode: guide.code, isRecorded: guide.isRecorded, size: 22, tint: context.state.stationTint)
+                    TravelHighlight(prefectureCode: context.state.prefectureCode, municipalityCode: guide.code, isRecorded: guide.isRecorded, size: 22, tint: context.state.islandTint, accent: context.state.islandAccent)
                         .accessibilityLabel(Text(context.state.prefecture + (guide.isRecorded ? "、記録済み" : "、未記録")))
                 } else {
                     TravelEmblem(context: context, size: 22)
@@ -44,13 +44,13 @@ struct TravelWidget: Widget {
                 .privacySensitive()
             } minimal: {
                 if let guide = context.state.guide {
-                    TravelHighlight(prefectureCode: context.state.prefectureCode, municipalityCode: guide.code, isRecorded: guide.isRecorded, size: 22, tint: context.state.stationTint)
+                    TravelHighlight(prefectureCode: context.state.prefectureCode, municipalityCode: guide.code, isRecorded: guide.isRecorded, size: 22, tint: context.state.islandTint, accent: context.state.islandAccent)
                         .accessibilityLabel(Text(context.state.townLabel + (guide.isRecorded ? "、記録済み" : "、未記録")))
                 } else {
                     TravelEmblem(context: context, size: 22)
                 }
             }
-            .keylineTint(context.state.stationTint ?? .mint)
+            .keylineTint(context.state.islandTint ?? .mint)
             .widgetURL(TravelDetailLink.url(for: context.state.guide))
         }
     }
@@ -58,20 +58,6 @@ struct TravelWidget: Widget {
 
 private extension TravelAttributes.ContentState {
     var townLabel: String { municipality.isEmpty ? prefecture : municipality }
-}
-
-/// 同じ街での再測位、読み物の切り替え、記録の更新では街名を動かさない。
-private struct TownChange: ViewModifier {
-    let code: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .id(code)
-            .transition(reduceMotion ? .opacity : .push(from: .trailing))
-            .clipped()
-            .animation(.easeInOut(duration: 0.32), value: code)
-    }
 }
 
 private struct TravelEmblem: View {
@@ -105,6 +91,23 @@ private struct TravelCard: View {
     // 切り替え時にも県の形とボタンが動かないよう、2つの読み物で同じ配置を使う。
     private var condensed: Bool { inIsland }
     static let signGreen = Color(red: 0, green: 0.32, blue: 0.23)
+
+    static func usesLightText(_ place: TravelAttributes.ContentState) -> Bool {
+        switch place.signStyle {
+        case .yorimichi: place.guide?.showsLegend == true && place.guide?.legend != nil
+        case .road: true
+        case .station: false
+        }
+    }
+
+    static func background(_ place: TravelAttributes.ContentState) -> Color {
+        switch place.signStyle {
+        case .yorimichi: TravelTownCard.background(night: usesLightText(place))
+        case .road: signGreen
+        case .station: .white
+        }
+    }
+
     private var horizontalInset: CGFloat { condensed ? 12 : 18 }
     private var station: Bool { context.state.signStyle == .station }
     private var accent: Color {
@@ -113,6 +116,14 @@ private struct TravelCard: View {
     }
 
     var body: some View {
+        if context.state.signStyle == .yorimichi {
+            TravelTownCard(place: context.state, tripID: context.activityID, isStale: context.isStale, inIsland: inIsland)
+        } else {
+            sign
+        }
+    }
+
+    private var sign: some View {
         VStack(alignment: .leading, spacing: condensed ? 1 : 3) {
             if station {
                 stationHeader

@@ -280,7 +280,7 @@ private struct InvitationTriviaPager: View {
     }
 
     private func card(_ page: Page) -> some View {
-        TriviaCard(style: page.style, content: content(of: page), isCompact: true)
+        TriviaCard(style: page.style, content: content(of: page))
             // ずらした影(4pt)がScrollViewの端で切れないよう、その分だけ内側に収める。
             .padding(.trailing, 4)
             .padding(.bottom, 4)

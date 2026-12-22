@@ -284,10 +284,10 @@ actor WikipediaImageService {
         return try photoCandidates(from: data, leadFileTitle: nil)
     }
 
-    /// ヒーロー写真のサムネイル幅(px)。画面幅(最大約440pt)の2倍強。Wikimediaが用意している標準の幅に合わせる。
-    private static let heroWidth = 960
-    /// スポットのサムネイル幅(px)。72pt四方を3倍で描いても足りる、標準の幅のひとつ。
-    private static let thumbnailWidth = 330
+    /// ヒーロー写真のサムネイル幅(px)。画面の幅いっぱい(最大約440pt)に3倍で描いて足りる、Wikimediaの標準の幅。
+    private static let heroWidth = 1280
+    /// スポットのサムネイル幅(px)。182pt幅のカードを3倍で描いてほぼ足りる、標準の幅のひとつ。
+    private static let thumbnailWidth = 500
 
     private static func imageInfoQuery(thumbnailWidth: Int) -> [URLQueryItem] {
         [
