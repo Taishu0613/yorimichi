@@ -63,6 +63,7 @@ struct WAGhackApp: App {
         _wrist = State(initialValue: wrist)
         monitor.wrist = wrist
         monitor.travelNotices = travelStore.borders
+        travelStore.borders.firstVisits = monitor
         travelStore.wrist = wrist
         monitor.startIfEnabled()
         _premiumStore = State(initialValue: premiumStore)

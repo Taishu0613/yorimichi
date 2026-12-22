@@ -113,7 +113,7 @@ final class WristBridge: NSObject, WCSessionDelegate {
             let location = CLLocation(coordinate: coordinate, altitude: 0, horizontalAccuracy: accuracy,
                                       verticalAccuracy: -1, timestamp: date)
             guard CLLocationCoordinate2DIsValid(coordinate), AlertLocationBuffer.isUsable(location, now: .now),
-                  case let .inside(code) = await boundaries.lookup(location) else { return .unknown }
+                  let code = await boundaries.currentTown(location) else { return .unknown }
             if date >= (latest?.date ?? .distantPast) { latest = (code, date) }
             return detail(code, at: date)
         }

@@ -3,6 +3,7 @@ import CoreLocation
 import Foundation
 import Observation
 import SwiftData
+import UIKit
 import os
 
 @MainActor
@@ -45,6 +46,7 @@ final class TravelModeStore: NSObject {
     weak var wrist: WristBridge?
     let automation = TravelAutomation()
     let borders = BorderNotice()
+    private let limit = TripLimitNotice()
     var activityID: String? { trip?.id }
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     private let container: ModelContainer
@@ -82,10 +84,17 @@ final class TravelModeStore: NSObject {
             message = nil
         }
         if let trip, !Self.isOngoing(trip.activityState) {
-            disconnect()
+            closed(trip.activityState)
         }
         if trip == nil, let existing = Trip.activities.first(where: { Self.isOngoing($0.activityState) }) {
             attach(existing)
+        }
+        if trip == nil {
+            // アプリが動いていない間に時間制限で終わっていれば理由を残し、ロック画面で終了された旅行の予約は消す。
+            if TripLimitNotice.isLimit(systemEnded: false, startedAt: limit.startedAt, now: .now) {
+                message = TripLimitNotice.explanation
+            }
+            limit.cancel()
         }
         if trip != nil && !canTrack() { stop() }
         if let trip, let place, Date.now.timeIntervalSince(place.updatedAt) >= 15 {
@@ -169,6 +178,7 @@ final class TravelModeStore: NSObject {
             attach(activity)
             if trip?.id == activity.id { departureAt = .now }
             if !automatic && trip?.id == activity.id { borders.check(request: true) }
+            if trip?.id == activity.id { limit.begin(requestsPermission: !automatic) }
             if trip?.id == activity.id { automation.began(id: activity.id, automatic: automatic) }
         } catch {
             logger.error("旅行モードの開始失敗: \(String(describing: error), privacy: .private)")
@@ -205,7 +215,7 @@ final class TravelModeStore: NSObject {
             for await state in activity.activityStateUpdates {
                 guard let self, !Task.isCancelled, self.trip?.id == activity.id else { return }
                 if !Self.isOngoing(state) {
-                    self.disconnect()
+                    self.closed(state)
                     return
                 }
             }
@@ -275,6 +285,15 @@ final class TravelModeStore: NSObject {
         return true
     }
 
+    /// アプリの操作以外で表示が終わった時。iOSの時間制限なら知らせ、ロック画面で消された時は黙って止める。
+    private func closed(_ state: ActivityState) {
+        let limited = TripLimitNotice.isLimit(systemEnded: state == .ended, startedAt: limit.startedAt, now: .now)
+        disconnect()
+        guard limited else { return }
+        message = TripLimitNotice.explanation
+        if UIApplication.shared.applicationState != .active { limit.post() }
+    }
+
     func stop(expired: Bool = false) {
         guard let trip else { return }
         isEnding = true
@@ -315,6 +334,7 @@ final class TravelModeStore: NSObject {
         confirmedCoordinate = nil
         place = nil
         borders.reset()
+        limit.cancel()
         wrist?.setTrip(nil)
         automation.ended(expired: expired)
     }
@@ -330,7 +350,7 @@ final class TravelModeStore: NSObject {
         // 終了直後に前の旅行の結果が返っても、新しい旅行を更新しない。
         guard !Task.isCancelled, trip?.id == activity.id,
               AlertLocationBuffer.isUsable(location, now: .now) else { return }
-        guard Self.isOngoing(activity.activityState) else { disconnect(); return }
+        guard Self.isOngoing(activity.activityState) else { closed(activity.activityState); return }
         guard canTrack() else { stop(); return }
         if case .near = boundary {
             beginBurst(for: activity.id)

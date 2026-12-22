@@ -26,10 +26,10 @@ enum VoiceLocation {
         }
         try Task.checkCancellation()
         guard usable(fix, now: .now) else { throw Failure.unavailable }
-        let result = await AlertBoundaryLookup().lookup(fix)
+        let town = await AlertBoundaryLookup().currentTown(fix)
         try Task.checkCancellation()
         guard permitted(manager) else { throw Failure.permission }
-        guard case .inside(let code) = result, usable(fix, now: .now) else { throw Failure.unavailable }
+        guard let code = town, usable(fix, now: .now) else { throw Failure.unavailable }
         return code
     }
 

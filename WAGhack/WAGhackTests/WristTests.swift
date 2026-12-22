@@ -33,6 +33,20 @@ struct WristTests {
         #expect(!WristTown.valid("1410a"))
     }
 
+    @Test func 確認中は直近の街を見せロックや旅行切替より前の内容は使わない() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func town(_ code: String, _ age: Double) -> WristTown {
+            WristTown(code: code, prefecture: "東京都", municipality: code, isRecorded: false,
+                      highlight: "", legend: nil, updatedAt: now - age)
+        }
+        let old = town("13101", 200)
+        let recent = town("13102", 60)
+        #expect(WristTown.known([old, nil, recent], since: .distantPast, now: now)?.code == "13102")
+        #expect(WristTown.known([recent, old], since: .distantPast, now: now)?.code == "13102")
+        #expect(WristTown.known([town("13103", 301)], since: .distantPast, now: now) == nil)
+        #expect(WristTown.known([old, recent], since: now - 30, now: now) == nil)
+    }
+
     @Test func 未購入時の同期は街を含めない() throws {
         let data = try JSONEncoder().encode(WristSnapshot(sent: .now, reply: .locked))
         let snapshot = try JSONDecoder().decode(WristSnapshot.self, from: data)

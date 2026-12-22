@@ -25,6 +25,7 @@ final class TravelAutomation: NSObject {
     @ObservationIgnored private var timer: Task<Void, Never>?
     private var foreground = false
     private var tapped = false
+    private var resumes = false
     private var notificationsAllowed = false
     private var always = false
     private var precise = false
@@ -135,6 +136,7 @@ final class TravelAutomation: NSObject {
         }
         configureMonitoring()
         if active && tapped { acceptOffer() }
+        if active && resumes { resumeTrip() }
     }
 
     private func configureMonitoring() {
@@ -236,6 +238,12 @@ final class TravelAutomation: NSObject {
         store?.start(automatic: true)
     }
 
+    /// 時間制限の通知をタップした時は、利用者の操作として旅行を始め直す。
+    private func resumeTrip() {
+        resumes = false
+        store?.start()
+    }
+
     private func clearOffer() {
         tapped = false
         policy.offeredAt = nil
@@ -275,10 +283,14 @@ extension TravelAutomation: UNUserNotificationCenterDelegate {
         let isDefault = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         Task { @MainActor in
             defer { completionHandler() }
-            guard identifier == Key.notice, isDefault else { return }
-            self.tapped = true
-            if self.foreground && UIApplication.shared.applicationState == .active {
-                self.acceptOffer()
+            guard isDefault, [Key.notice, TripLimitNotice.identifier].contains(identifier) else { return }
+            let ready = self.foreground && UIApplication.shared.applicationState == .active
+            if identifier == Key.notice {
+                self.tapped = true
+                if ready { self.acceptOffer() }
+            } else {
+                self.resumes = true
+                if ready { self.resumeTrip() }
             }
         }
     }

@@ -26,6 +26,17 @@ struct TravelLookupTests {
         #expect(await lookup.travelLookup(nagasaki) == .inside("42201"))
         #expect(await lookup.lookup(nagasaki) == .unavailable)
     }
+
+    @Test func WatchとSiriは離島の多い県でも街を答え境界と海上では答えない() async {
+        let lookup = AlertBoundaryLookup()
+        let towns = [("42201", 129.87, 32.75), ("38201", 132.7656, 33.8455), ("46201", 130.55, 31.596),
+                     ("47207", 124.18, 24.40), ("15224", 138.37, 38.02)]
+        for (code, longitude, latitude) in towns {
+            #expect(await lookup.currentTown(point(longitude, latitude)) == code)
+        }
+        #expect(await lookup.currentTown(point(139.768, 35.68)) == nil)
+        #expect(await lookup.currentTown(point(150, 39)) == nil)
+    }
 }
 
 @MainActor

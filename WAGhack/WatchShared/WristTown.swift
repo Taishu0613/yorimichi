@@ -17,6 +17,13 @@ nonisolated struct WristTown: Codable, Equatable, Sendable {
         return (facts?.generated ?? updatedAt) >= (previous.facts?.generated ?? previous.updatedAt)
     }
 
+    /// 確認が終わるまで先に見せる街。5分以内のものに限り、iPhoneがロックや旅行の切替を伝えた後の古い内容は使わない。
+    static func known(_ candidates: [WristTown?], since cutoff: Date, now: Date) -> WristTown? {
+        candidates.compactMap { $0 }
+            .filter { $0.fresh(at: now) && ($0.facts?.generated ?? $0.updatedAt) >= cutoff }
+            .reduce(nil) { best, next in next.isNewer(than: best) ? next : best }
+    }
+
     static func valid(_ code: String) -> Bool {
         code.utf8.count == 5 && code.utf8.allSatisfy { (48...57).contains($0) }
     }

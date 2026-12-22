@@ -10,6 +10,8 @@ final class WristSession: NSObject, WCSessionDelegate, @preconcurrency CLLocatio
     enum Status { case connecting, locating, locked, offline, denied, uncertain, ready }
     private(set) var status = Status.connecting
     private(set) var town: WristTown?
+    /// 画面を開いた直後の更新では、移動の演出をしない。
+    private(set) var live = false
     private(set) var notificationCode: String?
     private var notificationDate = Date.distantPast
     private var pendingFix: CLLocation?
@@ -19,6 +21,7 @@ final class WristSession: NSObject, WCSessionDelegate, @preconcurrency CLLocatio
     private var request = 0
     @ObservationIgnored private var timeout: Task<Void, Never>?
     private var newest = Date.distantPast
+    private var cutoff = Date.distantPast
     private var lastFix = Date.distantPast
     private let manager = CLLocationManager()
 
@@ -55,13 +58,26 @@ final class WristSession: NSObject, WCSessionDelegate, @preconcurrency CLLocatio
         busy = false
         pendingFix = nil
         lastFix = .distantPast
-        if let town, !town.fresh(at: .now) { self.town = nil }
+        live = false
+        var synced: WristTown?
         if WCSession.default.activationState == .activated,
            let data = WCSession.default.receivedApplicationContext["wrist"] as? Data,
-           let snapshot = try? JSONDecoder().decode(WristSnapshot.self, from: data),
-           snapshot.sent > newest, case .locked = snapshot.reply {
-            newest = snapshot.sent
-            cache(nil)
+           let snapshot = try? JSONDecoder().decode(WristSnapshot.self, from: data) {
+            switch snapshot.reply {
+            case .locked:
+                cutoff = max(cutoff, snapshot.sent)
+                if snapshot.sent > newest {
+                    newest = snapshot.sent
+                    cache(nil)
+                }
+            case .ready: cutoff = max(cutoff, snapshot.sent)
+            case .town(let value): synced = value
+            case .unknown: break
+            }
+        }
+        // 通知から開いた街は固定。それ以外は、確認が終わるまで直近の街を出しておく。
+        if notificationCode == nil {
+            town = WristTown.known([town, synced, WristCache.read()], since: cutoff, now: .now)
         }
         status = .connecting
         timeout?.cancel()
@@ -114,6 +130,7 @@ final class WristSession: NSObject, WCSessionDelegate, @preconcurrency CLLocatio
         switch reply {
         case .locked:
             request += 1
+            cutoff = max(cutoff, .now)
             pendingFix = nil
             busy = false
             status = .locked
@@ -125,18 +142,24 @@ final class WristSession: NSObject, WCSessionDelegate, @preconcurrency CLLocatio
             locate()
         case .unknown:
             manager.distanceFilter = 100
-            town = nil
+            if notificationCode != nil || town?.fresh(at: .now) != true { town = nil }
             status = .uncertain
         case .town(let value):
             if notificationCode == nil {
                 let now = Date.now
-                guard value.fresh(at: now), value.isNewer(than: town) else { return }
+                guard value.fresh(at: now) else { return }
+                manager.distanceFilter = 250
+                live = status == .ready
+                guard value.isNewer(than: town) else {
+                    // 表示中の街のほうが新しければ、確認が済んだことだけを反映する。
+                    status = .ready
+                    return
+                }
                 if active && status == .ready && WristJourney(from: town, to: value, now: now).canVibrate(last: lastHaptic, now: now),
                    UserDefaults.standard.object(forKey: "watch.borderHaptics") as? Bool ?? true {
                     lastHaptic = now
                     WKInterfaceDevice.current().play(.click)
                 }
-                manager.distanceFilter = 250
                 cache(value)
             }
             town = value
@@ -210,17 +233,19 @@ final class WristSession: NSObject, WCSessionDelegate, @preconcurrency CLLocatio
             guard snapshot.sent > self.newest else { return }
             self.newest = snapshot.sent
             switch snapshot.reply {
-            case .locked: self.consume(.locked)
+            case .locked:
+                self.cutoff = max(self.cutoff, snapshot.sent)
+                self.consume(.locked)
             case .town(let value) where value.fresh(at: .now):
                 self.cache(value)
                 if self.active && self.notificationCode == nil &&
                     [.ready, .locating, .uncertain].contains(self.status) {
                     self.consume(.town(value))
                 }
-            case .ready where self.active && self.notificationCode == nil && self.status == .ready:
+            case .ready:
                 // 直近の街がない状態での旅行開始・終了。古い旅行表示を残さず測位し直す。
-                self.town = nil
-                self.refresh()
+                self.cutoff = max(self.cutoff, snapshot.sent)
+                if self.active && self.notificationCode == nil && self.status == .ready { self.refresh() }
             default: break
             }
         }

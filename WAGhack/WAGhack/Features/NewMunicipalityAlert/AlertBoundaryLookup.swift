@@ -23,7 +23,7 @@ actor AlertBoundaryLookup {
     private let root: URL
     private var index: Data?
     private var invalidIndex = false
-    // 通知・自動記録は従来どおり64KiB。旅行中は離島の多い県でも判定できるよう
+    // 通知・自動記録は従来どおり64KiB。旅行中と、WatchやSiriで街を尋ねた時は離島の多い県でも判定できるよう
     // 同梱索引の候補合計の最大値（約623KiB）を上回る枠を用意する。
     private enum Purpose: Int {
         case alert = 65_536
@@ -51,6 +51,12 @@ actor AlertBoundaryLookup {
 
     func travelLookup(_ location: CLLocation) -> TravelBoundaryResult {
         resolve(location, for: .travel)
+    }
+
+    /// WatchとSiriの単発の問い合わせ用。境界までの余裕がない点では答えない。
+    func currentTown(_ location: CLLocation) -> String? {
+        guard case .inside(let code) = resolve(location, for: .travel) else { return nil }
+        return code
     }
 
     private func resolve(_ location: CLLocation, for purpose: Purpose) -> TravelBoundaryResult {

@@ -46,7 +46,7 @@ struct TravelModeSection: View {
                     get: { travel.borders.townsEnabled }, set: { travel.borders.setTownsEnabled($0) }
                 ))
                 if travel.borders.enabled || travel.borders.townsEnabled {
-                    Text("旅行中、地図では街の標識を表示します。アプリが背面にあるときは、選んだ境界を越えるとiPhoneまたはApple Watchにお知らせします。")
+                    Text("旅行中、地図では街の標識を表示します。アプリが背面にあるときは、選んだ境界を越えるとiPhoneまたはApple Watchにお知らせします。音が鳴るのは、県境を越えたときと、まだ記録していない街に入ったときだけです。")
                         .font(.footnote).foregroundStyle(.secondary)
                     if travel.borders.denied, let url = URL(string: UIApplication.openSettingsURLString) {
                         Button("設定で通知を許可する") { openURL(url) }
@@ -62,7 +62,7 @@ struct TravelModeSection: View {
             } header: {
                 PopSectionHeader(title: "旅行モード", marker: Pop.themeSoft)
             } footer: {
-                Text("旅行中は画面をロックしても位置情報を使い、ロック画面に都道府県と市区町村名を表示します。電池の消費が増えるため、旅が終わったら終了してください。訪問の自動記録は別の設定です。")
+                Text("旅行中は画面をロックしても位置情報を使い、ロック画面に都道府県と市区町村名を表示します。電池の消費が増えるため、旅が終わったら終了してください。iOSの制限により、最長8時間で自動的に終わり、通知でお知らせします。訪問の自動記録は別の設定です。")
             }
         }
     }

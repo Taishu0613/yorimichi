@@ -402,11 +402,9 @@ final class NewMunicipalityAlertMonitor: NSObject {
         content.userInfo = ["wristTown": code]
         // 同じ区域の通知が残っていれば置き換える。タップするとアプリが開き、地図画面が現在地を確認して誘いシートを出す。
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-        // 自動記録と精度の再確認は続け、同じ街への二重通知だけを省く。
-        if let delivery = travelNotices?.delivery {
-            try await delivery.enqueue(code: code) {
-                try await UNUserNotificationCenter.current().add(request)
-            }.value
+        // 旅行モードの通知と重なったら、初訪問を優先して1件にまとめる。
+        if let travelNotices {
+            try await travelNotices.postFirstVisit(code: code, request: request)
         } else {
             try await UNUserNotificationCenter.current().add(request)
         }

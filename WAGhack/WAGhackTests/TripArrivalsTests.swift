@@ -38,13 +38,38 @@ extension TripArrivalsTests {
     @Test func 通知登録の失敗時だけ次の通知を送る() async throws {
         let delivery = ArrivalDelivery()
         var count = 0
-        delivery.enqueue(code: "13101") { throw CocoaError(.fileReadUnknown) }
-        let retry = delivery.enqueue(code: "13101") { count += 1 }
-        let duplicate = delivery.enqueue(code: "13101") { count += 1 }
+        delivery.enqueue(code: "13101", kind: .trip) { throw CocoaError(.fileReadUnknown) }
+        let retry = delivery.enqueue(code: "13101", kind: .trip) { count += 1 }
+        let duplicate = delivery.enqueue(code: "13101", kind: .trip) { count += 1 }
         try await retry.value
         try await duplicate.value
         #expect(count == 1)
-        try await delivery.enqueue(code: "13102") { count += 1 }.value
+        try await delivery.enqueue(code: "13102", kind: .trip) { count += 1 }.value
         #expect(count == 2)
+    }
+
+    @Test func 旅行の通知が先でも初訪問は省かず逆順の旅行通知は省く() async throws {
+        let delivery = ArrivalDelivery()
+        var posts: [String] = []
+        delivery.enqueue(code: "13101", kind: .trip) { posts.append("trip") }
+        try await delivery.enqueue(code: "13101", kind: .firstVisit) { posts.append("first") }.value
+        try await delivery.enqueue(code: "13101", kind: .trip) { posts.append("trip") }.value
+        try await delivery.enqueue(code: "13101", kind: .firstVisit) { posts.append("first") }.value
+        #expect(posts == ["trip", "first"])
+    }
+
+    @Test func 音は県境と初めての街だけ鳴らし初訪問の通知とは重ねない() {
+        #expect(BorderNotice.rings(.prefecture, isRecorded: true, firstVisitAlerts: true))
+        #expect(!BorderNotice.rings(.town, isRecorded: true, firstVisitAlerts: false))
+        #expect(BorderNotice.rings(.town, isRecorded: false, firstVisitAlerts: false))
+        #expect(!BorderNotice.rings(.town, isRecorded: false, firstVisitAlerts: true))
+    }
+
+    @Test func 時間制限で終わった時だけ知らせロック画面で消した時は知らせない() {
+        let now = Date.now
+        #expect(TripLimitNotice.isLimit(systemEnded: true, startedAt: nil, now: now))
+        #expect(TripLimitNotice.isLimit(systemEnded: false, startedAt: now - 8 * 3600, now: now))
+        #expect(!TripLimitNotice.isLimit(systemEnded: false, startedAt: now - 3600, now: now))
+        #expect(!TripLimitNotice.isLimit(systemEnded: false, startedAt: nil, now: now))
     }
 }

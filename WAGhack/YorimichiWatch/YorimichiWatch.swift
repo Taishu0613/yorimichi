@@ -11,8 +11,9 @@ struct YorimichiWatch: App {
                 if model.notificationCode != nil {
                     Button("現在地に戻る") { model.current() }.font(.caption2)
                 }
-                if let town = model.town, model.status == .ready {
-                    WristDetail(town: town)
+                if let town = model.town, model.status != .locked, model.status != .denied {
+                    progress
+                    WristDetail(town: town, live: model.live)
                 } else {
                     switch model.status {
                     case .locked:
@@ -31,6 +32,23 @@ struct YorimichiWatch: App {
             .onOpenURL { _ in model.current() }
         }
         .onChange(of: phase, initial: true) { _, next in model.scene(active: next == .active) }
+    }
+
+    /// 直近の街を見せたまま、確認の途中か失敗かを添える。
+    @ViewBuilder
+    private var progress: some View {
+        switch model.status {
+        case .connecting, .locating:
+            Text("現在地を確認中").font(.caption2).foregroundStyle(.secondary)
+        case .offline:
+            Button("iPhoneと未接続・再確認") { model.refresh() }
+                .buttonStyle(.plain).font(.caption2).foregroundStyle(.mint)
+        case .uncertain:
+            Button("現在地を特定できません・再確認") { model.refresh() }
+                .buttonStyle(.plain).font(.caption2).foregroundStyle(.mint)
+        default:
+            EmptyView()
+        }
     }
 
     private func message(_ title: String, _ hint: String, _ symbol: String) -> some View {

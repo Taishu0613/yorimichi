@@ -4,6 +4,7 @@ import os
 
 struct WristDetail: View {
     let town: WristTown
+    let live: Bool
     @AppStorage("watch.borderHaptics") private var haptics = true
     @AppStorage("watch.travelMotion") private var motion = true
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -53,7 +54,7 @@ struct WristDetail: View {
             .privacySensitive()
             .onChange(of: town) { old, next in
                 if old.code != next.code { scroll.scrollTo("top", anchor: .top) }
-                guard animate, old.facts?.trip == next.facts?.trip else { event = .none; return }
+                guard animate, live, old.facts?.trip == next.facts?.trip else { event = .none; return }
                 let change = WristJourney(from: old, to: next, now: .now)
                 guard change.event != .none else { return }
                 event = change.event

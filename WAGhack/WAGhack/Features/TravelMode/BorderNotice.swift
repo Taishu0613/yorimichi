@@ -48,7 +48,10 @@ final class BorderNotice {
     static let townsKey = "travel.townNotice"
     private let center = UNUserNotificationCenter.current()
     private var arrivals = TripArrivals()
-    private(set) var delivery = ArrivalDelivery()
+    private var delivery = ArrivalDelivery()
+    /// 旅行通知の識別子ごとに、最後に知らせた街。初訪問の通知で置き換える対象を探す。
+    @ObservationIgnored private var posted: [String: String] = [:]
+    @ObservationIgnored weak var firstVisits: NewMunicipalityAlertMonitor?
     private(set) var denied = false
     private(set) var enabled = UserDefaults.standard.object(forKey: key) as? Bool ?? true
     private(set) var townsEnabled = UserDefaults.standard.object(forKey: townsKey) as? Bool ?? true
@@ -80,6 +83,24 @@ final class BorderNotice {
     func reset() {
         arrivals = TripArrivals()
         delivery = ArrivalDelivery()
+        posted = [:]
+    }
+
+    /// 音は県境と初めての街だけ。初訪問の通知が別に鳴る設定なら、旅行の通知は鳴らさない。
+    static func rings(_ kind: TripArrivals.Kind, isRecorded: Bool, firstVisitAlerts: Bool) -> Bool {
+        kind == .prefecture || (!isRecorded && !firstVisitAlerts)
+    }
+
+    /// 旅行の通知が先に出ていても初訪問は必ず知らせ、同じ街の旅行の通知を片付ける。
+    func postFirstVisit(code: String, request: UNNotificationRequest) async throws {
+        try await delivery.enqueue(code: code, kind: .firstVisit) { [center] in
+            try await center.add(request)
+        }.value
+        let replaced = posted.filter { $0.value == code }.map(\.key)
+        guard !replaced.isEmpty else { return }
+        center.removePendingNotificationRequests(withIdentifiers: replaced)
+        center.removeDeliveredNotifications(withIdentifiers: replaced)
+        for id in replaced { posted[id] = nil }
     }
 
     func observe(_ place: TravelModeStore.Place) {
@@ -98,30 +119,39 @@ final class BorderNotice {
         }
         content.threadIdentifier = "travel.border"
         content.userInfo = ["wristTown": guide.code]
-        content.sound = .default
+        if !guide.isRecorded { content.subtitle = "まだ記録していない街です" }
+        let firstVisitAlerts = firstVisits?.mode == .municipality && firstVisits?.status == .active
+        if Self.rings(kind, isRecorded: guide.isRecorded, firstVisitAlerts: firstVisitAlerts) {
+            content.sound = .default
+        }
         let id = kind == .prefecture ? "travel.border" : "travel.town"
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-        delivery.enqueue(code: guide.code) { [center] in
+        delivery.enqueue(code: guide.code, kind: .trip) { [center, weak self] in
+            self?.posted[id] = guide.code
             try await center.add(request)
         }
     }
 }
 
-/// 同じ街の旅行通知と初訪問通知が重なったら、先の登録に成功した時だけ後の通知を省く。
+/// 同じ街の通知が重なったら、先の登録に成功した時だけ後の通知を省く。
+/// 初訪問は記録の結果も伝えるため、先に旅行の通知が出ていても省かない。
 @MainActor
 final class ArrivalDelivery {
-    private var recent: [String: (date: Date, task: Task<Void, Error>)] = [:]
+    enum Kind { case trip, firstVisit }
+    private var recent: [String: (date: Date, kind: Kind, task: Task<Void, Error>)] = [:]
 
     @discardableResult
-    func enqueue(code: String, now: Date = .now,
+    func enqueue(code: String, kind: Kind, now: Date = .now,
                  post: @escaping @MainActor () async throws -> Void) -> Task<Void, Error> {
         recent = recent.filter { now.timeIntervalSince($0.value.date) < 60 }
-        let previous = recent[code]?.task
+        let previous = recent[code]
         let task = Task {
-            if let previous, case .success = await previous.result { return }
+            if let previous, case .success = await previous.task.result,
+               kind == .trip || previous.kind == .firstVisit { return }
             try await post()
         }
-        recent[code] = (now, task)
+        // 旅行の通知が後から来ても、初訪問を知らせたかどうかの記録は上書きしない。
+        if kind == .firstVisit || previous?.kind != .firstVisit { recent[code] = (now, kind, task) }
         return task
     }
 }
