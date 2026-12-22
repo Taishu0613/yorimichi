@@ -19,12 +19,14 @@ struct TravelLookupTests {
         #expect(await lookup.travelLookup(point(150, 39)) == .uncertain)
     }
 
-    @Test func 長崎市の読み出し拡張とキャッシュは旅行中だけ() async {
+    @Test func 長崎市は旅行中も通知と自動記録でも端末内で判定する() async {
         let lookup = AlertBoundaryLookup()
         let nagasaki = point(129.87, 32.75)
-        #expect(await lookup.lookup(nagasaki) == .unavailable)
+        #expect(await lookup.lookup(nagasaki) == .inside("42201"))
         #expect(await lookup.travelLookup(nagasaki) == .inside("42201"))
-        #expect(await lookup.lookup(nagasaki) == .unavailable)
+        // 前回の結果を捨てて索引から読み直しても、同じ街になる。
+        await lookup.clear()
+        #expect(await lookup.lookup(nagasaki) == .inside("42201"))
     }
 
     @Test func WatchとSiriは離島の多い県でも街を答え境界と海上では答えない() async {
