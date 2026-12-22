@@ -33,8 +33,12 @@ nonisolated enum StationRomanization {
         if !suffix.isEmpty, reading.hasSuffix(suffix), reading.count > suffix.count {
             formatted = String(reading.dropLast(suffix.count)) + "-" + suffix
         }
+        // 駅名標のヘボン式では「づ」「ぢ」を「zu」「ji」と書く。標準の変換は「dzu」「dji」になる。
+        formatted = formatted.replacingOccurrences(of: "づ", with: "ず").replacingOccurrences(of: "ぢ", with: "じ")
         guard let latin = formatted.applyingTransform(.toLatin, reverse: false), !latin.isEmpty else { return nil }
-        let text = latin.replacingOccurrences(of: "n'n", with: "nn")
+        // 「みょ」「にゅ」には、元のかなへ戻すための記号が入ることがある。
+        let text = latin.replacingOccurrences(of: "i~y", with: "y")
+            .replacingOccurrences(of: "n'n", with: "nn")
             .replacingOccurrences(of: "ou", with: "ō")
             .replacingOccurrences(of: "oo", with: "ō")
             .replacingOccurrences(of: "uu", with: "ū")

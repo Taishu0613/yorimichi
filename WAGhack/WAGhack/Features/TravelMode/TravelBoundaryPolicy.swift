@@ -26,17 +26,23 @@ struct TravelBoundaryPolicy {
                 candidate = nil
                 return nil
             }
+            // 表示中の街の中にいる限り、止まっていても確認できたとみなす。
+            if code == current {
+                candidate = nil
+                return code
+            }
             guard let previous = candidate, previous.code == code,
                   fix.timestamp.timeIntervalSince(previous.first.timestamp) <= 20 else {
                 candidate = (code, fix)
                 return nil
             }
             // 停車中の位置の揺れ、同時刻の再送、短時間の往復を避ける。
+            // まだどの街も出していなければ、止まったまま同じ街が続いた時点で表示する。
             guard fix.timestamp.timeIntervalSince(previous.first.timestamp) >= 1,
-                  fix.distance(from: previous.first) >= 15,
+                  current == nil || fix.distance(from: previous.first) >= 15,
                   fix.timestamp.timeIntervalSince(lastSwitch ?? .distantPast) >= 12 else { return nil }
             candidate = nil
-            if code != current { lastSwitch = fix.timestamp }
+            lastSwitch = fix.timestamp
             return code
         }
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 「設定」画面(SettingsScreen)の、有料機能「自動で記録」の設定。初訪問の通知の設定のすぐ下に置く。
-/// 未購入なら購入画面への入口、購入済みならスイッチを出す。
+/// 「設定」画面(SettingsScreen)の「よりみち プレミアム」。自動で記録とApple Watchの2つをまとめ、初訪問の通知の設定のすぐ下に置く。
+/// 未購入なら機能ごとに購入画面への入口、購入済みならスイッチと使い方を出す。
 ///
 /// 購入画面のシートは、このSectionではなく一覧(List)の側に`autoRecordPurchaseSheet`で付ける。
 /// Sectionに付けたモディファイアは中の行と脚注のそれぞれに付くため、同じフラグのシートが2つになり、
@@ -27,42 +27,42 @@ struct AutoRecordSettingsSection: View {
                     // 通知と一緒に動く機能なので、通知がオフの間は操作できないようにする。
                     .disabled(!monitor.isEnabled)
                 } else {
-                    Button {
-                        isPurchasePresented = true
-                    } label: {
-                        HStack {
-                            Label("自動で記録", systemImage: "checkmark.seal")
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("有料")
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "chevron.forward")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                    purchaseRow("自動で記録", systemImage: "checkmark.seal") { isPurchasePresented = true }
                 }
                 if premiumStore.isUnlocked {
                     Label("Apple Watchで街を確認", systemImage: "applewatch")
                     Text("Watchでよりみちを開くと、今いる街と記録状態が分かります。県の形をタップすると街の形に切り替わります。初訪問の通知はiPhoneの通知設定に従います。")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    Button { isWatchPurchasePresented = true } label: {
-                        Label("Apple Watchで使う（有料）", systemImage: "applewatch")
-                    }
+                    purchaseRow("Apple Watchで街を確認", systemImage: "applewatch") { isWatchPurchasePresented = true }
                 }
             } header: {
-                PopSectionHeader(title: "有料機能", marker: Pop.themeSoft)
+                PopSectionHeader(title: "よりみち プレミアム", marker: Pop.themeSoft)
             } footer: {
                 Text(Self.footerText(isUnlocked: premiumStore.isUnlocked, isAlertEnabled: monitor.isEnabled))
             }
         }
     }
 
+    private func purchaseRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text("有料")
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
     private static func footerText(isUnlocked: Bool, isAlertEnabled: Bool) -> String {
         if !isUnlocked {
-            return "初訪問の通知と一緒に、その場所を自動で記録します。飛行機に乗っている間は記録しません。"
+            return "よりみち プレミアムに入ると、どちらも使えます。「自動で記録」は初訪問の通知と一緒にその場所を記録し、Apple Watchでは今いる街とみどころを手首で確認できます。"
         }
         if !isAlertEnabled {
             return "「自動で記録」は初訪問の通知をオンにすると使えます。"

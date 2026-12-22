@@ -86,5 +86,12 @@ struct YorimichiShortcuts: AppShortcutsProvider {
             shortTitle: "期間別の記録",
             systemImageName: "calendar"
         )
+        // App Shortcutsは1つのアプリで10個まで。これで上限に達している。
+        AppShortcut(
+            intent: OpenMapIntent(),
+            phrases: ["\(.applicationName)で地図を開いて", "\(.applicationName)の地図を開いて", "\(.applicationName)の地図を見せて"],
+            shortTitle: "地図を開く",
+            systemImageName: "map.circle"
+        )
     }
 }

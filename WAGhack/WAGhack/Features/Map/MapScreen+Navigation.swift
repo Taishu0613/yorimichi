@@ -60,6 +60,14 @@ extension MapScreen {
         return true
     }
 
+    /// Siriやショートカットの「地図を開く」。記録や設定を閉じ、見ていた範囲のまま地図を出す。
+    func showMap() {
+        sheets.cancelPending()
+        sheets.pendingTravelCode = nil
+        sheets.isSettingsPresented = false
+        sheets.isSheetExpanded = false
+    }
+
     func openTripTown(_ code: String) {
         guard let town = municipalities.first(where: { $0.code == code }) else { return }
         showMunicipalityDetail(town, detent: .medium)
@@ -148,6 +156,16 @@ extension MapScreen {
             .environment(badgeStore)
             .environment(\.showBadgeAreaOnMap, showBadgeArea)
             .environment(\.badgeCurrentPrefectureCode, viewModel.currentVisit?.municipality.prefectureCode)
+    }
+}
+
+/// 地図本体のonChangeを増やすと型検査が重くなるため、合図の受け取りだけを分ける。
+struct MapOpenRequest: ViewModifier {
+    @Environment(MapOpener.self) private var opener: MapOpener?
+    let open: () -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: opener?.requests) { _, _ in open() }
     }
 }
 

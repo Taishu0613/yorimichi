@@ -42,6 +42,7 @@ struct WAGhackApp: App {
 
     @State private var travel: TravelModeStore
     @State private var wrist: WristBridge
+    @State private var mapOpener: MapOpener
 
     init() {
         // Siriからの起動では、画面が作られる前に記録を参照する。
@@ -54,6 +55,9 @@ struct WAGhackApp: App {
             await travelStore.toggleLegend(tripID: id, code: code)
         }
         AppDependencyManager.shared.add(dependency: legendAction)
+        let mapOpener = MapOpener()
+        AppDependencyManager.shared.add(dependency: mapOpener)
+        _mapOpener = State(initialValue: mapOpener)
 
         let premiumStore = PremiumStore()
         premiumStore.start()
@@ -89,6 +93,7 @@ struct WAGhackApp: App {
                 .environment(premiumStore)
                 .environment(soundController)
                 .environment(travel)
+                .environment(mapOpener)
                 .onChange(of: premiumStore.isUnlocked) { _, _ in wrist.refreshAccess() }
                 .task { await soundController.monitorOtherAudio() }
         }

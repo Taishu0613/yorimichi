@@ -68,6 +68,15 @@ struct TravelBoundaryPolicyTests {
         #expect(policy.displayCode(for: town, fix: fix(29, 230), current: "13102") == nil)
     }
 
+    @Test func 境界付近で止まっていても表示中の街と最初の街は確認できる() {
+        var policy = TravelBoundaryPolicy()
+        let town = TravelBoundaryResult.near("13101")
+        #expect(policy.displayCode(for: town, fix: fix(0, 0), current: nil) == nil)
+        #expect(policy.displayCode(for: town, fix: fix(3, 1), current: nil) == "13101")
+        #expect(policy.displayCode(for: town, fix: fix(300, 1), current: "13101") == "13101")
+        #expect(policy.displayCode(for: town, fix: fix(301, 1, accuracy: 120), current: "13101") == nil)
+    }
+
     @Test func 境界沿いの連続測位で高精度の時間を延長しない() {
         var policy = TravelBoundaryPolicy()
         let results = [0, 20, 59, 60].map { seconds in

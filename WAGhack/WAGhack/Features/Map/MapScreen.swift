@@ -177,6 +177,7 @@ struct MapScreen: View {
                 guard let code = TravelDetailLink.code(from: url) else { return }
                 sheets.pendingTravelCode = code
             }
+            .modifier(MapOpenRequest(open: showMap))
             .onChange(of: canOpenTravelDetail) { _, ready in
                 if ready { openTravelDetailIfReady() }
             }

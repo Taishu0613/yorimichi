@@ -45,10 +45,14 @@ final class SavedPlace {
         address = visit.localizedAddress
         latitude = visit.location.coordinate.latitude
         longitude = visit.location.coordinate.longitude
-        savedAt = .now
+        let now = Date.now
         // 自動・手動いずれも記録操作でのみ加算し、保存失敗時は他の変更と一緒にロールバックする。
+        // 同じ日に何度記録し直しても1回の訪問として数える。
         let previousCount = visitCount ?? 1
-        if previousCount < Int(Int32.max) { visitCount = previousCount + 1 }
+        if !Calendar.current.isDate(savedAt, inSameDayAs: now), previousCount < Int(Int32.max) {
+            visitCount = previousCount + 1
+        }
+        savedAt = now
         municipality = visit.municipality
     }
 }

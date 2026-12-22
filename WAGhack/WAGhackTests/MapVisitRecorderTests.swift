@@ -29,6 +29,9 @@ struct MapVisitRecorderTests {
         #expect(records.first?.latitude == 36)
         #expect(records.first?.address == "再訪問")
         #expect(records.first?.firstVisitedAt == first.recordedAt)
+        #expect(records.first?.visitCount == 1)
+        records.first?.savedAt = .now.addingTimeInterval(-2 * 86_400)
+        _ = try recorder.record(secondVisit, municipalities: [municipality], context: context)
         #expect(records.first?.visitCount == 2)
     }
 
@@ -38,7 +41,8 @@ struct MapVisitRecorderTests {
         let context = container.mainContext
         let town = makeMunicipality(code: "13101", name: "千代田区")
         context.insert(town)
-        let record = SavedPlace(address: "千代田区", latitude: 35, longitude: 139, municipality: town)
+        let record = SavedPlace(address: "千代田区", latitude: 35, longitude: 139,
+                                savedAt: .now.addingTimeInterval(-2 * 86_400), municipality: town)
         context.insert(record)
         try context.save()
         let visit = MunicipalityVisit(localizedAddress: "千代田区", location: CLLocation(latitude: 35, longitude: 139),
