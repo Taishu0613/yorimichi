@@ -259,8 +259,29 @@ struct MunicipalityDetailScreen: View {
                 }
             }
             MarkerHeading(displayName, size: 32)
+            if let historyText {
+                Label(historyText, systemImage: "calendar")
+                    .font(.subheadline)
+                    .foregroundStyle(Pop.muted)
+            }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// 初訪問日と訪問回数。Watchの詳細と同じ内容を、iPhoneでも見出しの下に1行で出す。
+    /// 政令指定都市そのもの(区の集まり)には1件の記録が無いので出さない。
+    private var historyText: String? {
+        guard designatedCity == nil, let code = municipality?.code,
+              let record = savedPlaces.first(where: { $0.municipality?.code == code }) else { return nil }
+        return Self.historyText(firstVisitedAt: record.firstVisitedAt, visitCount: record.visitCount)
+    }
+
+    /// 旧版の記録は初訪問日を持たず、回数は確かめられる下限なので「以上」を添える(`SavedPlace`の注記と同じ扱い)。
+    static func historyText(firstVisitedAt: Date?, visitCount: Int?) -> String {
+        let count = visitCount ?? 1
+        guard let firstVisitedAt else { return "訪問 \(count)回以上(初訪問日は以前の記録のため不明)" }
+        let date = firstVisitedAt.formatted(.dateTime.year().month().day())
+        return "初訪問 \(date)・訪問 \(count)回"
     }
 }
 
