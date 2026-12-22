@@ -373,14 +373,22 @@ struct MergedOutlineLineArt: View {
 nonisolated struct SilhouetteShape: Shape {
     let rings: [[CGPoint]]
     let aspectRatio: CGFloat
+    var smoothsCorners = true
 
     func path(in rect: CGRect) -> Path {
         let fitted = rect.fitted(aspectRatio: aspectRatio)
         var path = Path()
         for ring in rings {
-            addSmoothedRing(ring.map { point in
+            let vertices = ring.map { point in
                 CGPoint(x: fitted.minX + point.x * fitted.width, y: fitted.minY + point.y * fitted.height)
-            }, to: &path)
+            }
+            if smoothsCorners {
+                addSmoothedRing(vertices, to: &path)
+            } else {
+                // 消印は街ごとの角や細い突端が識別の手がかりになる。
+                path.addLines(vertices)
+                path.closeSubpath()
+            }
         }
         return path
     }

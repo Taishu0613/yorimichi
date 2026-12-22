@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// 1.8.0 (6)への声「もうちょっと目立つようにしてもいい。『カードにする』のラベルを入れる、スクロールしたらアイコンだけでもいい」
 /// を受けて、絵だけのボタンから文字付きにした。読み進めたら(写真の枠を越えたら)絵だけに縮めて、本文の邪魔をしない。
-/// ボタンの見た目(テーマ色のガラス)は呼び出し側で`.buttonStyle(.glassProminent)`を付ける。
+/// 1.8.4 (6)からは塗りではなく標準のガラスにする。文字の色はシステムに任せ、写真の明るさに合わせて読みやすくする。
 struct MunicipalityShareEntryLabel: View {
     /// 絵だけに縮めているか。
     let isCollapsed: Bool
@@ -31,10 +31,10 @@ struct MunicipalityShareEntryLabel: View {
 
 /// 図鑑の右上の入口を、絵だけに縮めるかどうか。状態を持たない計算なので単体テストできる。
 nonisolated enum MunicipalityShareEntryCollapse {
-    /// 縮め始めるスクロール量(pt)。街の写真の枠(`MunicipalityHeroView.height`)と、その上の余白を越えたら縮める。
+    /// 縮め始めるスクロール量(pt)。写真はバーの下から始まるので、見えている写真がバーの高さまで減ったら縮める。
     /// 写真が無い画面(住所だけの記録)は、見出しを少し越えたら縮める。
-    static func threshold(hasHero: Bool, heroHeight: CGFloat, topPadding: CGFloat) -> CGFloat {
-        hasHero ? heroHeight + topPadding : 44
+    static func threshold(hasHero: Bool, heroHeight: CGFloat) -> CGFloat {
+        hasHero ? heroHeight - 64 : 44
     }
 
     /// `contentOffsetY`は`ScrollGeometry.contentOffset.y`、`topInset`は`contentInsets.top`(ナビゲーションバーの分)。

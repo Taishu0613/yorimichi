@@ -505,16 +505,16 @@ struct ShareCardLayoutTests {
     // MARK: - 図鑑の入口
 
     @Test func 街の写真の枠を越えるまでは文字付きで越えたら絵だけにする() {
-        let threshold = MunicipalityShareEntryCollapse.threshold(hasHero: true, heroHeight: 172, topPadding: 16)
-        #expect(threshold == 188)
+        let threshold = MunicipalityShareEntryCollapse.threshold(hasHero: true, heroHeight: 246)
+        #expect(threshold == 182)
         // 開いた直後は contentOffset.y == -contentInsets.top。
         #expect(!MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: -100, topInset: 100, threshold: threshold))
-        #expect(!MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 88, topInset: 100, threshold: threshold))
-        #expect(MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 89, topInset: 100, threshold: threshold))
+        #expect(!MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 82, topInset: 100, threshold: threshold))
+        #expect(MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 83, topInset: 100, threshold: threshold))
     }
 
     @Test func 写真の無い画面は見出しを少し越えたら絵だけにする() {
-        #expect(MunicipalityShareEntryCollapse.threshold(hasHero: false, heroHeight: 172, topPadding: 16) == 44)
+        #expect(MunicipalityShareEntryCollapse.threshold(hasHero: false, heroHeight: 246) == 44)
     }
 
     // MARK: - 部品

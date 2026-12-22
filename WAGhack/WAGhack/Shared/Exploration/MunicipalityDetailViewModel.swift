@@ -26,8 +26,8 @@ final class MunicipalityDetailViewModel {
         case loaded([YorimichiSpot])
     }
 
-    /// 「もっと見る」を押す前に見せる件数。読みもののカードが遠くならないよう、最初は短くする。
-    static let collapsedSpotCount = 3
+    /// 横に並べて見せる件数。写真の問い合わせが増えすぎないよう、残りは「すべて見る」を押してから取る。
+    static let collapsedSpotCount = 5
 
     private(set) var heroPhoto: WikimediaPhoto?
     /// 代表写真を探し終えたか。探している間も、見つからなかった後も、枠にはシルエットを出す(読み込みを出し続けない)。
@@ -35,7 +35,7 @@ final class MunicipalityDetailViewModel {
     private(set) var spotState: SpotState = .loading
     /// スポットのidごとの写真。写真が無いスポットは入らない(カテゴリのアイコンで代える)。
     private(set) var spotPhotos: [YorimichiSpot.ID: WikimediaPhoto] = [:]
-    /// 「もっと見る」で全件を広げているか。
+    /// 「すべて見る」で全件を広げているか。
     var isShowingAllSpots = false
 
     /// 今見せるスポット。写真も、見せるものの分だけ取る。
@@ -44,18 +44,13 @@ final class MunicipalityDetailViewModel {
         return isShowingAllSpots ? spots : Array(spots.prefix(Self.collapsedSpotCount))
     }
 
-    /// 全件のうち、まだ見せていない件数。
-    var hiddenSpotCount: Int {
-        guard case .loaded(let spots) = spotState else { return 0 }
-        return spots.count - visibleSpots.count
-    }
-
     /// 表示しているすべての写真と、どの写真かを示す見出し。クレジットの一覧に使う。
     /// 代表写真をスポットの写真で代えた場合は、同じ写真を1回だけ出す。
+    /// 代表とスポットでは取る幅が違いURLも変わるため、ファイル名で比べる。
     var displayedPhotos: [CreditedPhoto] {
         var photos: [CreditedPhoto] = heroPhoto.map { [CreditedPhoto(label: "街の写真", photo: $0)] } ?? []
         for spot in visibleSpots {
-            guard let photo = spotPhotos[spot.id], !photos.contains(where: { $0.photo == photo }) else { continue }
+            guard let photo = spotPhotos[spot.id], !photos.contains(where: { $0.id == photo.id }) else { continue }
             photos.append(CreditedPhoto(label: spot.name, photo: photo))
         }
         return photos
