@@ -476,7 +476,7 @@ MapKitはポリゴン1枚ごとに描画を持つため、枚数がそのまま�
 - 訪れた街は写真の角に初訪問日のスタンプ（`TownVisitStamp`）。旧記録は日付なしの「訪問済み」、まだの街は点線の「これから」。政令指定都市そのものには押さず「n / N 区」を出す。
 - スポットは5件までを写真の大きいカードで横に並べ、「すべて見る」で理由も添えた縦の一覧にする。
 - みどころと怪奇・都市伝説は1枚の切り替え（`TownReadingCard`）。都市伝説では夜色にする。語れる話がない街（`isShareableLegend`がfalse）では切り替えを出さない。
-- 「カードにする」は標準のガラスのボタンにした。見本は`TownDesignSampleRenderer`（`TEST_RUNNER_TOWN_DESIGN_SAMPLE_DIR`）。
+- 「カードにする」は標準のガラスのボタンにし、本文の中の案内（TipKitの吹き出し）は出さない。初めて見たときに一度だけボタンを弾ませる。見本は`TownDesignSampleRenderer`（`TEST_RUNNER_TOWN_DESIGN_SAMPLE_DIR`）。
 
 | ファイル | 役割 |
 |---|---|

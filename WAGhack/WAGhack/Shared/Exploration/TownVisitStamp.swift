@@ -20,7 +20,7 @@ struct TownVisitStamp: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(mark == .waiting ? Color.white.opacity(0.92) : Self.paper)
+            Circle().fill(mark == .waiting ? Color.white : Self.paper)
             if mark == .waiting {
                 Circle().strokeBorder(ink, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
             } else {

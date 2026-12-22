@@ -46,10 +46,11 @@ final class MunicipalityDetailViewModel {
 
     /// 表示しているすべての写真と、どの写真かを示す見出し。クレジットの一覧に使う。
     /// 代表写真をスポットの写真で代えた場合は、同じ写真を1回だけ出す。
+    /// 代表とスポットでは取る幅が違いURLも変わるため、ファイル名で比べる。
     var displayedPhotos: [CreditedPhoto] {
         var photos: [CreditedPhoto] = heroPhoto.map { [CreditedPhoto(label: "街の写真", photo: $0)] } ?? []
         for spot in visibleSpots {
-            guard let photo = spotPhotos[spot.id], !photos.contains(where: { $0.photo == photo }) else { continue }
+            guard let photo = spotPhotos[spot.id], !photos.contains(where: { $0.id == photo.id }) else { continue }
             photos.append(CreditedPhoto(label: spot.name, photo: photo))
         }
         return photos

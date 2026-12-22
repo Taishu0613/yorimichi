@@ -71,7 +71,7 @@ struct TownDesignSampleRenderer {
             return town
         }
         let kamakura = town("14204", "神奈川県", "鎌倉市", spots: spots, legend: String(repeating: Self.legend, count: 5))
-        let zushi = town("14208", "神奈川県", "逗子市", spots: spots, legend: "")
+        let zushi = town("14208", "神奈川県", "逗子市", spots: spots, legend: Self.legend)
         let empty = town("46219", "鹿児島県", "いちき串木野市", spots: "", legend: "")
         let visit = SavedPlace(address: "", latitude: 0, longitude: 0, municipality: kamakura)
         visit.firstVisitedAt = Date(timeIntervalSince1970: 1_793_633_400)

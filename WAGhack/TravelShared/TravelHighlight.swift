@@ -13,17 +13,19 @@ struct TravelHighlight: View {
     let headerOffset: CGSize
     private let tint: Color?
     private let accent: Color?
+    private let insetFill: Color
     private let bundle: Bundle
     private let outline: TravelOutline?
     @Environment(\.colorScheme) private var colorScheme
 
-    init(prefectureCode: String, municipalityCode: String, isRecorded: Bool, size: CGFloat, tint: Color? = nil, accent: Color? = nil, header: CGSize? = nil, stationSize: CGFloat? = nil, bundle: Bundle = .main) {
+    init(prefectureCode: String, municipalityCode: String, isRecorded: Bool, size: CGFloat, tint: Color? = nil, accent: Color? = nil, insetFill: Color = .black.opacity(0.86), header: CGSize? = nil, stationSize: CGFloat? = nil, bundle: Bundle = .main) {
         self.prefectureCode = prefectureCode
         self.isRecorded = isRecorded
         self.header = header
         self.isStationHeader = stationSize != nil
         self.tint = tint
         self.accent = accent
+        self.insetFill = insetFill
         self.bundle = bundle
         let outline = TravelOutline.load(
             prefectureCode: prefectureCode, municipalityCode: municipalityCode, bundle: bundle
@@ -83,7 +85,7 @@ struct TravelHighlight: View {
                         // 県の枠外にある島は、位置を偽らず別枠に拡大する。
                         highlighted(outline, side: size * 0.35)
                             .padding(size * 0.035)
-                            .background(.black.opacity(0.86), in: RoundedRectangle(cornerRadius: size * 0.08))
+                            .background(insetFill, in: RoundedRectangle(cornerRadius: size * 0.08))
                     } else {
                         highlighted(outline, side: size)
                     }
@@ -158,7 +160,8 @@ struct TravelTownMap: View {
                     prefecture(side: fitted)
                 } else {
                     TravelHighlight(prefectureCode: prefectureCode, municipalityCode: municipalityCode, isRecorded: isRecorded,
-                                    size: fitted, tint: land, accent: accent, bundle: bundle)
+                                    size: fitted, tint: land, accent: accent,
+                                    insetFill: night ? TravelPalette.night : .white, bundle: bundle)
                 }
             }
         }

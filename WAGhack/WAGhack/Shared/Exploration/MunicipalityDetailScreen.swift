@@ -22,9 +22,10 @@ struct MunicipalityDetailScreen: View {
     @State private var viewModel = MunicipalityDetailViewModel()
     /// 開いているシェア画面。
     @State private var presentedShare: DetailShare?
-    /// ツールバーの「カードにしてシェア」を初めて見たときの案内。押すか閉じるかしたら二度と出さない(TipKitが覚える)。
+    /// ツールバーの「カードにする」を初めて見たか。ボタンを一度弾ませたら二度と弾ませない(TipKitが覚える)。
+    /// 2.0からは本文の中に吹き出しを出さず、文字付きのボタンの動きだけで知らせる。
     private let shareCardTip = MunicipalityShareCardTip()
-    /// 案内を出すときに、ボタンの絵を一度だけ弾ませる。
+    /// 初めて見たときに、ボタンの絵を一度だけ弾ませる。
     @State private var shareButtonBounce = 0
     /// 右上の「カードにする」を絵だけに縮めているか(写真の枠より下まで読み進めたら縮める)。
     @State private var isShareEntryCollapsed = false
@@ -108,7 +109,7 @@ struct MunicipalityDetailScreen: View {
                 try? await Task.sleep(for: .milliseconds(450))
                 guard !Task.isCancelled else { return }
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
-                    scroll.scrollTo(Self.readingID, anchor: UnitPoint(x: 0.5, y: 0.12))
+                    scroll.scrollTo(Self.readingID, anchor: UnitPoint(x: 0.5, y: 0.25))
                 }
             }
         }
@@ -156,6 +157,9 @@ struct MunicipalityDetailScreen: View {
             }
         }
         .background(Pop.paper.ignoresSafeArea())
+        // 読み進めたら面を敷き、街名が本文の切り替えや見出しと重なって見えないようにする。
+        .toolbarBackground(Pop.paper, for: .navigationBar)
+        .toolbarBackgroundVisibility(isShareEntryCollapsed ? .visible : .hidden, for: .navigationBar)
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -196,11 +200,6 @@ struct MunicipalityDetailScreen: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 24) {
             header
-
-            // 吹き出しが図鑑の操作を遮らないよう、本文の流れの中で案内する。
-            if shareSubject != nil {
-                TipView(shareCardTip)
-            }
 
             if let target {
                 YorimichiSpotSection(
@@ -270,7 +269,7 @@ struct MunicipalityDetailScreen: View {
     /// 政令指定都市は区めぐりの地図をシェアできる。両方あるときはメニューで選ぶ。
     ///
     /// 「画像のカードを作る」ことが伝わるよう、共有の矢印ではなくカードの絵に「カードにする」を添え(1.8.0 (7))、
-    /// 写真の上でも読める透明なガラスのボタンにする(2.0で塗りから変更。写真とスタンプを主役にするため)。読み進めたら絵だけに縮める。初めて見たときだけ案内を出す。
+    /// 写真の上でも読める透明なガラスのボタンにする(2.0で塗りから変更。写真とスタンプを主役にするため)。読み進めたら絵だけに縮める。初めて見たときだけ弾ませる。
     @ViewBuilder
     private var toolbarShareButton: some View {
         let initialKind = shareSubject?.initialKind(preferred: .firstVisit)
@@ -311,9 +310,11 @@ struct MunicipalityDetailScreen: View {
         presentedShare = share
     }
 
-    /// 案内を出す(まだ押しても閉じてもいない)ときだけ、ボタンを弾ませて目を引く。
+    /// 初めて見たときだけ、ボタンを弾ませて目を引く。
     private func bounceIfTipShows() {
-        if shareCardTip.shouldDisplay { shareButtonBounce += 1 }
+        guard shareCardTip.shouldDisplay else { return }
+        shareButtonBounce += 1
+        shareCardTip.invalidate(reason: .displayCountExceeded)
     }
 
     /// 都道府県と訪問の状態のピル、蛍光ペンを引いた市区町村名。初訪問日は右上のスタンプに出す。
