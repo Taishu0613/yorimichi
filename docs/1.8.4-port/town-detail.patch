@@ -1,0 +1,1184 @@
+diff --git a/WAGhack/WAGhack/Features/Map/FirstVisit/MunicipalityFirstVisitSheet.swift b/WAGhack/WAGhack/Features/Map/FirstVisit/MunicipalityFirstVisitSheet.swift
+index 65c0b4fe0a4297ff41fbec74b89122c3f271592e..3398183588ded5c9d3175d15e5a1adacef0e443f 100644
+--- a/WAGhack/WAGhack/Features/Map/FirstVisit/MunicipalityFirstVisitSheet.swift
++++ b/WAGhack/WAGhack/Features/Map/FirstVisit/MunicipalityFirstVisitSheet.swift
+@@ -267,7 +267,7 @@ private struct InvitationTriviaPager: View {
+     }
+ 
+     private func card(_ page: Page) -> some View {
+-        TriviaCard(style: page.style, content: content(of: page), isCompact: true)
++        TriviaCard(style: page.style, content: content(of: page))
+             // ずらした影(4pt)がScrollViewの端で切れないよう、その分だけ内側に収める。
+             .padding(.trailing, 4)
+             .padding(.bottom, 4)
+diff --git a/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailScreen.swift b/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailScreen.swift
+index 7fb2fac634de183d0d06bf64fa1fc13f192becf4..0b53a5780e4e1cfa239e3957e8d4c21164a0489d 100644
+--- a/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailScreen.swift
++++ b/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailScreen.swift
+@@ -2,8 +2,8 @@ import SwiftData
+ import SwiftUI
+ import TipKit
+ 
+-/// 市区町村の図鑑の1ページ。「その街の小さな旅行ガイド」として、街の写真→この街でできること→
+-/// 読みものの「みどころ」「怪奇・都市伝説」の順に並べる。見た目はRakugakiSNSと同じPOPな見た目(`Pop`)。
++/// 市区町村の図鑑の1ページ。「その街の小さな旅行ガイド」として、街の写真とスタンプ→
++/// この街でできること→読みもの(みどころと怪奇・都市伝説の切り替え)の順に並べる。見た目はRakugakiSNSと同じPOPな見た目(`Pop`)。
+ /// 行政区域コードのような事務的な情報は末尾に小さく置く。
+ ///
+ /// 未訪問でも写真・スポット・豆知識を見られる。訪問の記録や地図の塗りは、ここからは変えない
+@@ -20,16 +20,17 @@ struct MunicipalityDetailScreen: View {
+     @State private var viewModel = MunicipalityDetailViewModel()
+     /// 開いているシェア画面。
+     @State private var presentedShare: DetailShare?
+-    /// ツールバーの「カードにしてシェア」を初めて見たときの案内。押すか閉じるかしたら二度と出さない(TipKitが覚える)。
++    /// ツールバーの「カードにする」を初めて見たか。ボタンを一度弾ませたら二度と弾ませない(TipKitが覚える)。
++    /// 本文の中に吹き出しは出さず、文字付きのボタンの動きだけで知らせる。
+     private let shareCardTip = MunicipalityShareCardTip()
+-    /// 案内を出すときに、ボタンの絵を一度だけ弾ませる。
++    /// 初めて見たときに、ボタンの絵を一度だけ弾ませる。
+     @State private var shareButtonBounce = 0
+     /// 右上の「カードにする」を絵だけに縮めているか(写真の枠より下まで読み進めたら縮める)。
+     @State private var isShareEntryCollapsed = false
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+ 
+-    /// 本文の上の余白。入口を縮めるスクロール量(`MunicipalityShareEntryCollapse.threshold`)にも使う。
+-    private static let topPadding: CGFloat = 16
++    /// 本文の面を写真に重ねる量。
++    private static let overlap: CGFloat = 40
+ 
+     /// 画面の左右の余白。カードのずらした影が端で切れないよう、影の分も含めて広めに取る。
+     private static let horizontalPadding: CGFloat = 20
+@@ -95,57 +96,38 @@ struct MunicipalityDetailScreen: View {
+ 
+     var body: some View {
+         ScrollView {
+-            VStack(alignment: .leading, spacing: 24) {
++            VStack(spacing: 0) {
+                 if target != nil {
+                     MunicipalityHeroView(
+                         photos: viewModel.displayedPhotos,
+-                        silhouette: silhouetteCode.flatMap { silhouetteStore?.municipalityMaps[$0] }
++                        silhouette: silhouette,
++                        bottomInset: Self.overlap
+                     )
+-                    .animation(.spring(duration: 0.35, bounce: 0.3), value: silhouetteCode.flatMap { silhouetteStore?.municipalityMaps[$0] } != nil)
++                    .animation(.spring(duration: 0.35, bounce: 0.3), value: silhouette != nil)
+                 }
+-
+-                header
+-
+-                if let target {
+-                    YorimichiSpotSection(
+-                        state: viewModel.spotState,
+-                        visibleSpots: viewModel.visibleSpots,
+-                        hiddenSpotCount: viewModel.hiddenSpotCount,
+-                        photos: viewModel.spotPhotos,
+-                        areaName: target.areaName,
+-                        isShowingAll: $viewModel.isShowingAllSpots
++                details
++                    .background(
++                        Pop.paper,
++                        in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                     )
+-                }
+-
+-                TriviaCard(style: .highlights, content: municipality?.famousThingsTrivia ?? "")
+-                TriviaCard(style: .legend, content: municipality?.historyTrivia ?? "")
+-
+-                if let designatedCity {
+-                    WardsCard(city: designatedCity)
+-                }
+-
+-                let photos = viewModel.displayedPhotos
+-                if !photos.isEmpty {
+-                    PhotoCreditsCard(photos: photos)
+-                }
+-
+-                if let code = municipality?.code, !code.isEmpty {
+-                    Text("行政区域コード \(code)")
+-                        .font(.caption.monospacedDigit())
+-                        .foregroundStyle(Pop.muted)
+-                        .frame(maxWidth: .infinity)
+-                        .textSelection(.enabled)
+-                }
++                    .overlay(alignment: .topTrailing) {
++                        if let stampMark {
++                            TownVisitStamp(mark: stampMark, silhouette: silhouette)
++                                .padding(.trailing, 16)
++                                .offset(y: -58)
++                        }
++                    }
++                    .padding(.top, target == nil ? 0 : -Self.overlap)
+             }
+-            .padding(.horizontal, Self.horizontalPadding)
+-            .padding(.top, Self.topPadding)
+-            .padding(.bottom, 32)
+         }
++        // 写真をナビゲーションバーの下まで広げる。写真のない画面は、見出しがバーに隠れないよう広げない。
++        .ignoresSafeArea(.container, edges: target == nil ? [] : .top)
++        .scrollEdgeEffectHidden(target != nil && !isShareEntryCollapsed, for: .top)
+         .onScrollGeometryChange(for: Bool.self) { geometry in
+             MunicipalityShareEntryCollapse.isCollapsed(
+                 contentOffsetY: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
+                 threshold: MunicipalityShareEntryCollapse.threshold(
+-                    hasHero: target != nil, heroHeight: MunicipalityHeroView.height, topPadding: Self.topPadding
++                    hasHero: target != nil, heroHeight: MunicipalityHeroView.height - Self.overlap
+                 )
+             )
+         } action: { _, isCollapsed in
+@@ -154,9 +136,20 @@ struct MunicipalityDetailScreen: View {
+             }
+         }
+         .background(Pop.paper.ignoresSafeArea())
++        // 読み進めたら面を敷き、街名が本文の切り替えや見出しと重なって見えないようにする。
++        .toolbarBackground(Pop.paper, for: .navigationBar)
++        .toolbarBackgroundVisibility(isShareEntryCollapsed ? .visible : .hidden, for: .navigationBar)
+         .navigationTitle(displayName)
+         .navigationBarTitleDisplayMode(.inline)
+         .toolbar {
++            // 写真の上では街名を重ねず、見出しが隠れてからバーに出す。
++            ToolbarItem(placement: .principal) {
++                Text(displayName)
++                    .font(.headline)
++                    .lineLimit(1)
++                    .opacity(target == nil || isShareEntryCollapsed ? 1 : 0)
++                    .accessibilityHidden(target != nil && !isShareEntryCollapsed)
++            }
+             ToolbarItem(placement: .topBarTrailing) { toolbarShareButton }
+         }
+         .sheet(item: $presentedShare) { share in
+@@ -177,18 +170,79 @@ struct MunicipalityDetailScreen: View {
+             guard let target else { return }
+             await viewModel.load(target)
+         }
+-        // 「もっと見る」で増えた行の写真を取る。閉じたときに走っても、取得済みは飛ばすので問い合わせは増えない。
++        // 「すべて見る」で増えた行の写真を取る。閉じたときに走っても、取得済みは飛ばすので問い合わせは増えない。
+         .task(id: viewModel.isShowingAllSpots) {
+             await viewModel.loadVisibleSpotPhotos()
+         }
+     }
+ 
++    private var details: some View {
++        VStack(alignment: .leading, spacing: 24) {
++            header
++
++            if let target {
++                YorimichiSpotSection(
++                    state: viewModel.spotState,
++                    visibleSpots: viewModel.visibleSpots,
++                    photos: viewModel.spotPhotos,
++                    areaName: target.areaName,
++                    sideInset: Self.horizontalPadding,
++                    isShowingAll: $viewModel.isShowingAllSpots
++                )
++            }
++
++            if !highlights.isEmpty || legend != nil {
++                TownReadingCard(highlights: highlights, legend: legend)
++            }
++
++            if let designatedCity {
++                WardsCard(city: designatedCity)
++            }
++
++            let photos = viewModel.displayedPhotos
++            if !photos.isEmpty {
++                PhotoCreditsCard(photos: photos)
++            }
++
++            if let code = municipality?.code, !code.isEmpty {
++                Text("行政区域コード \(code)")
++                    .font(.caption.monospacedDigit())
++                    .foregroundStyle(Pop.muted)
++                    .frame(maxWidth: .infinity)
++                    .textSelection(.enabled)
++            }
++        }
++        .padding(.horizontal, Self.horizontalPadding)
++        .padding(.top, 18)
++        .padding(.bottom, 32)
++    }
++
++    private var highlights: String { municipality?.famousThingsTrivia ?? "" }
++
++    /// マスタには「有名な話はありません」という文も入っている。その街では切り替えを出さない。
++    private var legend: String? {
++        guard let story = municipality?.historyTrivia, TriviaShareCardContent.isShareableLegend(story) else { return nil }
++        return story
++    }
++
++    private var silhouette: SilhouetteMap? {
++        silhouetteCode.flatMap { silhouetteStore?.municipalityMaps[$0] }
++    }
++
++    /// 政令指定都市は区ごとに記録するので、市の画面には1つの日付を押さない。
++    /// まだの街で写真がないときは、枠に形を大きく描いているので重ねない。
++    private var stampMark: TownVisitStamp.Mark? {
++        guard designatedCity == nil, target != nil else { return nil }
++        if isVisited { return .visited }
++        return viewModel.displayedPhotos.isEmpty ? nil : .waiting
++    }
++
+     /// ツールバーの共有ボタン(図鑑のシェアの入口はここ1つ。1.8.0 (6)で見出しごとのボタンは無くした)。
+     /// 市区町村のカード(訪れた街は初訪問、まだなら出せる最初の豆知識を選んで開く。種類はシェア画面で切り替えられる)と、
+     /// 政令指定都市は区めぐりの地図をシェアできる。両方あるときはメニューで選ぶ。
+     ///
+     /// 「画像のカードを作る」ことが伝わるよう、共有の矢印ではなくカードの絵に「カードにする」を添え(1.8.0 (7))、
+-    /// テーマ色のガラスのボタンにして目立たせる。読み進めたら絵だけに縮める。初めて見たときだけ案内を出す。
++    /// 写真の上でも読める透明なガラスのボタンにする(1.8.4 (6)で塗りから変更。写真とスタンプを主役にするため)。読み進めたら絵だけに縮める。初めて見たときだけ弾ませる。
+     @ViewBuilder
+     private var toolbarShareButton: some View {
+         let initialKind = shareSubject?.initialKind(preferred: .firstVisit)
+@@ -204,9 +258,6 @@ struct MunicipalityDetailScreen: View {
+             } label: {
+                 shareCardLabel
+             }
+-            .buttonStyle(.glassProminent)
+-            .tint(Pop.theme)
+-            .popoverTip(shareCardTip)
+             .onAppear(perform: bounceIfTipShows)
+         } else if let initialKind {
+             Button {
+@@ -214,9 +265,6 @@ struct MunicipalityDetailScreen: View {
+             } label: {
+                 shareCardLabel
+             }
+-            .buttonStyle(.glassProminent)
+-            .tint(Pop.theme)
+-            .popoverTip(shareCardTip)
+             .onAppear(perform: bounceIfTipShows)
+         } else if let designatedCity {
+             // 区めぐりの進み具合を見ている政令指定都市の画面にだけ、その市の地図をシェアする入口を置く。
+@@ -235,33 +283,58 @@ struct MunicipalityDetailScreen: View {
+         presentedShare = share
+     }
+ 
+-    /// 案内を出す(まだ押しても閉じてもいない)ときだけ、ボタンを弾ませて目を引く。
++    /// 初めて見たときだけ、ボタンを弾ませて目を引く。
+     private func bounceIfTipShows() {
+-        if shareCardTip.shouldDisplay { shareButtonBounce += 1 }
++        guard shareCardTip.shouldDisplay else { return }
++        shareButtonBounce += 1
++        shareCardTip.invalidate(reason: .displayCountExceeded)
+     }
+ 
+-    /// 都道府県のピル、蛍光ペンを引いた市区町村名、訪問の状態。
++    /// 都道府県と訪問の状態のピル、蛍光ペンを引いた市区町村名。
+     private var header: some View {
+         VStack(alignment: .leading, spacing: 10) {
+-            HStack(spacing: 8) {
+-                if let prefectureName = municipality?.prefectureName, !prefectureName.isEmpty {
+-                    PopPill(text: prefectureName, systemImage: "mappin", fill: Pop.themeSoft)
+-                }
+-                // 地図が主役なので、状態は押せない小さなピルで示すだけにする。
+-                if isVisited {
+-                    PopPill(text: "訪問済み", systemImage: "checkmark", fill: Pop.yellow)
+-                } else {
+-                    // ピルの文字は常に濃い色なので、ダークモードでも明るいままの色で塗る。
+-                    PopPill(text: "まだ訪れていない", systemImage: "circle.dashed", fill: Pop.onNight)
+-                }
++            ViewThatFits(in: .horizontal) {
++                HStack(spacing: 8) { pills }
++                VStack(alignment: .leading, spacing: 6) { pills }
+             }
+-            MarkerHeading(displayName, size: 32)
++            .padding(.trailing, stampMark == nil ? 0 : TownVisitStamp.size)
++            MarkerHeading(displayName, size: 34)
+         }
+-        .accessibilityElement(children: .combine)
++        .accessibilityElement(children: .ignore)
++        .accessibilityLabel([municipality?.prefectureName, displayName, visitText].compactMap { $0 }.joined(separator: "、"))
++        .accessibilityAddTraits(.isHeader)
++    }
++
++    @ViewBuilder
++    private var pills: some View {
++        if let prefectureName = municipality?.prefectureName, !prefectureName.isEmpty {
++            PopPill(text: prefectureName, systemImage: "mappin", fill: Pop.themeSoft)
++        }
++        if let designatedCity, designatedCity.isVisited {
++            // 区を特定できない古い記録だけの市は、0区と出さない。
++            let count = designatedCity.progress
++            PopPill(text: count.visited > 0 ? "\(count.visited) / \(count.total) 区" : "訪問済み", systemImage: "checkmark")
++        } else if isVisited {
++            PopPill(text: "訪問済み", systemImage: "checkmark")
++        } else {
++            Text("まだ訪れていない")
++                .font(.caption.weight(.heavy))
++                .foregroundStyle(Pop.ink)
++                .padding(.horizontal, 10)
++                .padding(.vertical, 5)
++                .overlay { Capsule().strokeBorder(Pop.theme, style: StrokeStyle(lineWidth: 1.4, dash: [4, 3])) }
++        }
++    }
++
++    private var visitText: String {
++        if let designatedCity, designatedCity.progress.visited > 0 {
++            return "\(designatedCity.progress.total)区のうち\(designatedCity.progress.visited)区を訪問済み"
++        }
++        return isVisited ? "訪問済み" : "まだ訪れていない"
+     }
+ }
+ 
+-/// みどころ・怪奇・都市伝説の読みものカード。図鑑のほか、未訪問の街の誘いシート(`InvitationTriviaPager`)でも使う。
++/// みどころ・怪奇・都市伝説の読みものカード。未訪問の街の誘いシート(`InvitationTriviaPager`)で使う。図鑑は`TownReadingCard`。
+ struct TriviaCard: View {
+     enum Style {
+         case highlights
+@@ -328,49 +401,23 @@ struct TriviaCard: View {
+ 
+     let style: Style
+     let content: String
+-    /// シートの中に置くときの小さめの見た目。シート全体が画面に収まるよう、文字と余白を詰める。
+-    var isCompact = false
+-
+-    @State private var isExpanded = false
+-
+-    /// 閉じているときに見せる行数。スポットより下に読みものが続くので、最初は短く見せて全文は開いて読む。
+-    private static let collapsedLineLimit = 5
+-    /// これより短い文章は、閉じても数行に収まるので「続きを読む」を出さない。
+-    /// 実際に行が切れるかを測るほどの精度は要らないため、文字数で決める。
+-    private static let collapsibleLength = 110
+-
+-    /// 誘いシートはカードの高さから全体の高さを決めるので、開閉させず全文を見せる。
+-    private var isCollapsible: Bool {
+-        !isCompact && content.count > Self.collapsibleLength
+-    }
+ 
+     var body: some View {
+-        VStack(alignment: .leading, spacing: isCompact ? 10 : 14) {
++        VStack(alignment: .leading, spacing: 10) {
+             HStack(spacing: 10) {
+-                PopIconBadge(systemImage: style.systemImage, fill: style.iconFill, foreground: style.iconForeground, size: isCompact ? 30 : 36)
+-                MarkerHeading(style.title, size: isCompact ? 18 : 21, marker: style.marker, foreground: style.text)
++                PopIconBadge(systemImage: style.systemImage, fill: style.iconFill, foreground: style.iconForeground, size: 30)
++                MarkerHeading(style.title, size: 18, marker: style.marker, foreground: style.text)
+             }
+-            // マスタが空欄の場合も「情報なし」へ置き換えず、空欄のまま表示する。元の文章は書き換えず、行数だけを絞る。
++            // シートはカードの高さから全体の高さを決めるので、開閉させず全文を見せる。
+             Text(content)
+-                .font(isCompact ? .subheadline : .body)
+-                .lineSpacing(isCompact ? 4 : 6)
++                .font(.subheadline)
++                .lineSpacing(4)
+                 .foregroundStyle(style.text)
+-                .lineLimit(isCollapsible && !isExpanded ? Self.collapsedLineLimit : nil)
+-                // 横に並べたとき(誘いシート)は、短い方のカードも長い方と同じ高さまで伸ばしてそろえる。
+-                .frame(maxWidth: .infinity, minHeight: 24, maxHeight: isCompact ? .infinity : nil, alignment: .topLeading)
++                // 横に並べたとき、短い方のカードも長い方と同じ高さまで伸ばしてそろえる。
++                .frame(maxWidth: .infinity, minHeight: 24, maxHeight: .infinity, alignment: .topLeading)
+                 .textSelection(.enabled)
+-            if isCollapsible {
+-                Button {
+-                    isExpanded.toggle()
+-                } label: {
+-                    Label(isExpanded ? "閉じる" : "続きを読む", systemImage: isExpanded ? "chevron.up" : "chevron.down")
+-                        .font(.subheadline.weight(.bold))
+-                        .foregroundStyle(style.text)
+-                }
+-                .buttonStyle(.plain)
+-            }
+         }
+-        .padding(isCompact ? 14 : 18)
++        .padding(14)
+         .popCard(fill: style.cardFill, shadow: style.shadow)
+         .accessibilityElement(children: .contain)
+     }
+diff --git a/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailViewModel.swift b/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailViewModel.swift
+index 79f52aab73804accf499d4da96892192f712f741..abd1c23dcea185fd4131e8654c462b74d13ac2ef 100644
+--- a/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailViewModel.swift
++++ b/WAGhack/WAGhack/Shared/Exploration/MunicipalityDetailViewModel.swift
+@@ -26,8 +26,8 @@ final class MunicipalityDetailViewModel {
+         case loaded([YorimichiSpot])
+     }
+ 
+-    /// 「もっと見る」を押す前に見せる件数。読みもののカードが遠くならないよう、最初は短くする。
+-    static let collapsedSpotCount = 3
++    /// 横に並べて見せる件数。写真の問い合わせが増えすぎないよう、残りは「すべて見る」を押してから取る。
++    static let collapsedSpotCount = 5
+ 
+     private(set) var heroPhoto: WikimediaPhoto?
+     /// 代表写真を探し終えたか。探している間も、見つからなかった後も、枠にはシルエットを出す(読み込みを出し続けない)。
+@@ -35,7 +35,7 @@ final class MunicipalityDetailViewModel {
+     private(set) var spotState: SpotState = .loading
+     /// スポットのidごとの写真。写真が無いスポットは入らない(カテゴリのアイコンで代える)。
+     private(set) var spotPhotos: [YorimichiSpot.ID: WikimediaPhoto] = [:]
+-    /// 「もっと見る」で全件を広げているか。
++    /// 「すべて見る」で全件を広げているか。
+     var isShowingAllSpots = false
+ 
+     /// 今見せるスポット。写真も、見せるものの分だけ取る。
+@@ -44,18 +44,13 @@ final class MunicipalityDetailViewModel {
+         return isShowingAllSpots ? spots : Array(spots.prefix(Self.collapsedSpotCount))
+     }
+ 
+-    /// 全件のうち、まだ見せていない件数。
+-    var hiddenSpotCount: Int {
+-        guard case .loaded(let spots) = spotState else { return 0 }
+-        return spots.count - visibleSpots.count
+-    }
+-
+     /// 表示しているすべての写真と、どの写真かを示す見出し。クレジットの一覧に使う。
+     /// 代表写真をスポットの写真で代えた場合は、同じ写真を1回だけ出す。
++    /// 代表とスポットでは取る幅が違いURLも変わるため、ファイル名で比べる。
+     var displayedPhotos: [CreditedPhoto] {
+         var photos: [CreditedPhoto] = heroPhoto.map { [CreditedPhoto(label: "街の写真", photo: $0)] } ?? []
+         for spot in visibleSpots {
+-            guard let photo = spotPhotos[spot.id], !photos.contains(where: { $0.photo == photo }) else { continue }
++            guard let photo = spotPhotos[spot.id], !photos.contains(where: { $0.id == photo.id }) else { continue }
+             photos.append(CreditedPhoto(label: spot.name, photo: photo))
+         }
+         return photos
+diff --git a/WAGhack/WAGhack/Shared/Exploration/MunicipalityHeroView.swift b/WAGhack/WAGhack/Shared/Exploration/MunicipalityHeroView.swift
+index 08a178e1325e57cb5a1994b754482ab57497d9ba..91f489ae4869da3f8ab79ef6ef00fe8635cdc937 100644
+--- a/WAGhack/WAGhack/Shared/Exploration/MunicipalityHeroView.swift
++++ b/WAGhack/WAGhack/Shared/Exploration/MunicipalityHeroView.swift
+@@ -1,6 +1,6 @@
+ import SwiftUI
+ 
+-/// 市区町村の詳細画面の先頭。街の写真と、「この街でできること」のスポットの写真をスライドで見せ、隅に小さく市区町村の形を添える。
++/// 市区町村の詳細画面の先頭。街の写真と、「この街でできること」のスポットの写真を、画面の幅いっぱいのスライドで見せる。
+ /// 横スワイプで切り替えられ、触らなければ少しずつ次の写真へ進む。
+ /// 写真が1枚も無い(探している間・見つからなかった)ときは、形を大きく描く。
+ ///
+@@ -11,10 +11,11 @@ struct MunicipalityHeroView: View {
+     /// 市区町村の形。読み込み中・政令指定都市(境界データに市の形が無い)ではnil。
+     let silhouette: SilhouetteMap?
+ 
+-    /// 枠の高さ。標準の文字サイズでは名前と「この街でできること」の見出しまでが最初の画面に入る高さ。
+-    static let height: CGFloat = 172
+-    /// 写真の隅に添える形の大きさ。
+-    private static let badgeSize: CGFloat = 64
++    /// 下に重なる本文の面の高さ。ページ印とクレジットのボタンをその上に置く。
++    let bottomInset: CGFloat
++
++    /// 枠の高さ。ナビゲーションバーの下から始まり、標準の文字サイズでは名前とスポットまでが最初の画面に入る高さ。
++    static let height: CGFloat = 286
+     /// 次の写真へ進むまでの時間。
+     private static let slideInterval: Duration = .seconds(5)
+ 
+@@ -35,7 +36,6 @@ struct MunicipalityHeroView: View {
+     }
+ 
+     var body: some View {
+-        let shape = RoundedRectangle(cornerRadius: Pop.cornerRadius, style: .continuous)
+         Group {
+             if let currentPhoto {
+                 TabView(selection: $selectedID) {
+@@ -44,20 +44,18 @@ struct MunicipalityHeroView: View {
+                             .tag(Optional(photo.id))
+                     }
+                 }
+-                .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .always : .never))
+-                .clipShape(shape)
+-                .overlay(shape.stroke(Pop.border, lineWidth: Pop.borderWidth))
+-                .overlay(alignment: .bottomLeading) {
+-                    if let silhouette {
+-                        silhouetteBadge(silhouette)
+-                            .padding(10)
++                .tabViewStyle(.page(indexDisplayMode: .never))
++                .overlay(alignment: .bottom) {
++                    if photos.count > 1 {
++                        pageDots(current: currentPhoto.id)
++                            .padding(.bottom, bottomInset + 14)
+                     }
+                 }
+-                .overlay(alignment: .topTrailing) {
++                .overlay(alignment: .bottomLeading) {
+                     creditButton(for: currentPhoto.photo)
+-                        .padding(8)
++                        .padding(.leading, 14)
++                        .padding(.bottom, bottomInset + 4)
+                 }
+-                .background(shape.fill(Pop.shadow).offset(x: 4, y: 4))
+                 .transition(.opacity)
+                 .task(id: SlideTimerKey(
+                     photoID: currentPhoto.id,
+@@ -72,6 +70,20 @@ struct MunicipalityHeroView: View {
+         }
+         .frame(maxWidth: .infinity)
+         .frame(height: Self.height)
++        .background(Pop.themeTint)
++        .clipped()
++    }
++
++    private func pageDots(current: CreditedPhoto.ID) -> some View {
++        HStack(spacing: 7) {
++            ForEach(photos) { photo in
++                Circle()
++                    .fill(.white.opacity(photo.id == current ? 1 : 0.5))
++                    .frame(width: 7, height: 7)
++            }
++        }
++        .shadow(color: .black.opacity(0.35), radius: 2)
++        .accessibilityHidden(true)
+     }
+ 
+     /// 写真1枚。fillで枠いっぱいに広げる。Color.clearに重ねるのは、写真の縦横比で枠の大きさが変わらないようにするため。
+@@ -115,33 +127,29 @@ struct MunicipalityHeroView: View {
+     private var largeSilhouette: some View {
+         if let silhouette {
+             silhouetteShape(silhouette, lineWidth: 2.5, shadowOffset: 4)
+-                // 太い線と影が枠の端で切れないよう、内側に収める。
+-                .padding(6)
+-                .padding(.horizontal, 24)
++                // バーと、下に重なる本文の面を避けて置く。
++                .padding(.top, 72)
++                .padding(.bottom, bottomInset + 22)
++                .padding(.horizontal, 60)
+                 .accessibilityHidden(true)
+                 .transition(.scale(scale: 0.9).combined(with: .opacity))
+         } else {
+-            Color.clear
++            // 政令指定都市は境界データに市の形がない。空白にせず、街の印を置く。
++            Image(systemName: "building.2.fill")
++                .font(.system(size: 64, weight: .bold))
++                .foregroundStyle(Pop.theme.opacity(0.45))
++                .padding(.bottom, bottomInset)
++                .accessibilityHidden(true)
+         }
+     }
+ 
+-    private func silhouetteBadge(_ silhouette: SilhouetteMap) -> some View {
+-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+-        return silhouetteShape(silhouette, lineWidth: 1.5, shadowOffset: 2)
+-            .padding(8)
+-            .frame(width: Self.badgeSize, height: Self.badgeSize)
+-            .background(Pop.card, in: shape)
+-            .overlay(shape.stroke(Pop.border, lineWidth: 1))
+-            .accessibilityHidden(true)
+-    }
+-
+     private func silhouetteShape(_ silhouette: SilhouetteMap, lineWidth: CGFloat, shadowOffset: CGFloat) -> some View {
+         let shape = SilhouetteShape(rings: silhouette.areas.flatMap(\.rings), aspectRatio: silhouette.aspectRatio)
+         return ZStack {
+             shape.fill(Pop.shadow, style: FillStyle(eoFill: true))
+                 .offset(x: shadowOffset, y: shadowOffset)
+             // 白い紙の上で地図と同じ見え方になるよう、塗りは不透明な薄い色にしてから縁取る。
+-            shape.fill(Pop.themeTint, style: FillStyle(eoFill: true))
++            shape.fill(Pop.card, style: FillStyle(eoFill: true))
+             shape.stroke(Pop.theme, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+         }
+     }
+diff --git a/WAGhack/WAGhack/Shared/Exploration/MunicipalityShareEntryLabel.swift b/WAGhack/WAGhack/Shared/Exploration/MunicipalityShareEntryLabel.swift
+index c955845e25425560d638eb545a123ddcfbc46732..cc0fff90856f35f86215857c8209a72104a15b16 100644
+--- a/WAGhack/WAGhack/Shared/Exploration/MunicipalityShareEntryLabel.swift
++++ b/WAGhack/WAGhack/Shared/Exploration/MunicipalityShareEntryLabel.swift
+@@ -4,7 +4,7 @@ import SwiftUI
+ ///
+ /// 1.8.0 (6)への声「もうちょっと目立つようにしてもいい。『カードにする』のラベルを入れる、スクロールしたらアイコンだけでもいい」
+ /// を受けて、絵だけのボタンから文字付きにした。読み進めたら(写真の枠を越えたら)絵だけに縮めて、本文の邪魔をしない。
+-/// ボタンの見た目(テーマ色のガラス)は呼び出し側で`.buttonStyle(.glassProminent)`を付ける。
++/// 1.8.4 (6)からは塗りではなく標準のガラスにする。文字の色はシステムに任せ、写真の明るさに合わせて読みやすくする。
+ struct MunicipalityShareEntryLabel: View {
+     /// 絵だけに縮めているか。
+     let isCollapsed: Bool
+@@ -31,10 +31,10 @@ struct MunicipalityShareEntryLabel: View {
+ 
+ /// 図鑑の右上の入口を、絵だけに縮めるかどうか。状態を持たない計算なので単体テストできる。
+ nonisolated enum MunicipalityShareEntryCollapse {
+-    /// 縮め始めるスクロール量(pt)。街の写真の枠(`MunicipalityHeroView.height`)と、その上の余白を越えたら縮める。
++    /// 縮め始めるスクロール量(pt)。写真はバーの下から始まるので、見えている写真がバーの高さまで減ったら縮める。
+     /// 写真が無い画面(住所だけの記録)は、見出しを少し越えたら縮める。
+-    static func threshold(hasHero: Bool, heroHeight: CGFloat, topPadding: CGFloat) -> CGFloat {
+-        hasHero ? heroHeight + topPadding : 44
++    static func threshold(hasHero: Bool, heroHeight: CGFloat) -> CGFloat {
++        hasHero ? heroHeight - 64 : 44
+     }
+ 
+     /// `contentOffsetY`は`ScrollGeometry.contentOffset.y`、`topInset`は`contentInsets.top`(ナビゲーションバーの分)。
+diff --git a/WAGhack/WAGhack/Shared/Exploration/TownReadingCard.swift b/WAGhack/WAGhack/Shared/Exploration/TownReadingCard.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..184296b8e770d8f5e8e58a8e5e3eb345b0e7cfa5
+--- /dev/null
++++ b/WAGhack/WAGhack/Shared/Exploration/TownReadingCard.swift
+@@ -0,0 +1,86 @@
++import SwiftUI
++
++/// 図鑑の読みもの。みどころと怪奇・都市伝説を1枚で切り替え、都市伝説では面を夜色にする。
++struct TownReadingCard: View {
++    let highlights: String
++    /// 語れる都市伝説がない街ではnil。切り替えを出さず、みどころだけにする。
++    let legend: String?
++
++    @State private var showsLegend: Bool
++    @State private var isExpanded = false
++    @Environment(\.accessibilityReduceMotion) private var reduceMotion
++
++    /// 閉じているときに見せる行数。スポットの下にも内容が続くので、最初は短く見せて全文は開いて読む。
++    private static let collapsedLineLimit = 5
++    /// これより短い文章は、閉じても数行に収まるので「続きを読む」を出さない。
++    /// 実際に行が切れるかを測るほどの精度は要らないため、文字数で決める。
++    private static let collapsibleLength = 110
++
++    init(highlights: String, legend: String?) {
++        self.highlights = highlights
++        self.legend = legend
++        _showsLegend = State(initialValue: legend != nil && highlights.isEmpty)
++    }
++
++    private var night: Bool { showsLegend && legend != nil }
++    private var content: String { night ? legend ?? "" : highlights }
++    private var ink: Color { night ? Pop.onNight : Pop.ink }
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 12) {
++            if legend != nil, !highlights.isEmpty {
++                HStack(spacing: 0) {
++                    segment("みどころ", symbol: "sparkles", legend: false)
++                    segment("都市伝説", symbol: "moon.stars.fill", legend: true)
++                }
++                .padding(3)
++                .background(night ? Color.white.opacity(0.12) : Pop.themeTint, in: Capsule())
++            } else {
++                MarkerHeading(night ? "怪奇・都市伝説" : "みどころ", size: 20,
++                              marker: night ? Pop.legend : Pop.yellow, foreground: ink)
++            }
++            // 元の文章は書き換えず、行数だけを絞る。
++            Text(content)
++                .font(.body)
++                .lineSpacing(6)
++                .lineLimit(isCollapsible && !isExpanded ? Self.collapsedLineLimit : nil)
++                .frame(maxWidth: .infinity, alignment: .topLeading)
++                .textSelection(.enabled)
++            if isCollapsible {
++                Button {
++                    isExpanded.toggle()
++                } label: {
++                    Label(isExpanded ? "閉じる" : "続きを読む", systemImage: isExpanded ? "chevron.up" : "chevron.down")
++                        .font(.subheadline.weight(.bold))
++                        .frame(minHeight: 32)
++                        .contentShape(Rectangle())
++                }
++                .buttonStyle(.plain)
++            }
++        }
++        .foregroundStyle(ink)
++        .padding(16)
++        .popCard(fill: night ? Pop.night : Pop.card, shadow: night ? Pop.legend.opacity(0.6) : Pop.yellow.opacity(0.7))
++        .accessibilityElement(children: .contain)
++        .sensoryFeedback(.selection, trigger: showsLegend)
++    }
++
++    private var isCollapsible: Bool { content.count > Self.collapsibleLength }
++
++    private func segment(_ title: String, symbol: String, legend: Bool) -> some View {
++        let selected = showsLegend == legend
++        return Button {
++            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showsLegend = legend }
++        } label: {
++            Label(title, systemImage: symbol)
++                .font(.subheadline.weight(.heavy))
++                .foregroundStyle(selected ? (night ? Pop.night : .white) : (night ? Pop.onNight.opacity(0.75) : Pop.muted))
++                .padding(.horizontal, 14)
++                .frame(minHeight: 38)
++                .background(selected ? (night ? TownPalette.lilac : TownPalette.teal) : .clear, in: Capsule())
++                .contentShape(Capsule())
++        }
++        .buttonStyle(.plain)
++        .accessibilityAddTraits(selected ? .isSelected : [])
++    }
++}
+diff --git a/WAGhack/WAGhack/Shared/Exploration/TownVisitStamp.swift b/WAGhack/WAGhack/Shared/Exploration/TownVisitStamp.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e2bc5e0d977664f508258303054be2bb82d7150
+--- /dev/null
++++ b/WAGhack/WAGhack/Shared/Exploration/TownVisitStamp.swift
+@@ -0,0 +1,65 @@
++import SwiftUI
++
++/// 白い字を載せても読める濃いティールと、夜色のカードで使う藤色。`Pop`の色より文字向きに調整してある。
++enum TownPalette {
++    static let teal = Color(red: 0.05, green: 0.51, blue: 0.59)
++    static let lilac = Color(red: 0.73, green: 0.69, blue: 1)
++}
++
++/// 図鑑の写真の角に押すスタンプ。訪れた街は朱色の消印、まだの街は押す場所だけを点線で見せる。
++struct TownVisitStamp: View {
++    enum Mark: Equatable {
++        /// 記録は最後に記録した日しか持たない。初訪問日と誤解されないよう、日付は入れない。
++        case visited
++        case waiting
++    }
++
++    let mark: Mark
++    let silhouette: SilhouetteMap?
++
++    static let size: CGFloat = 104
++    private static let vermilion = Color(red: 0.77, green: 0.22, blue: 0.14)
++    private static let paper = Color(red: 1, green: 0.98, blue: 0.93)
++
++    private var ink: Color { mark == .waiting ? TownPalette.teal : Self.vermilion }
++
++    var body: some View {
++        ZStack {
++            Circle().fill(mark == .waiting ? Color.white : Self.paper)
++            if mark == .waiting {
++                Circle().strokeBorder(ink, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
++            } else {
++                Circle().strokeBorder(ink, lineWidth: 4)
++                Circle().strokeBorder(ink, lineWidth: 1).padding(8)
++            }
++            VStack(spacing: 2) {
++                if let silhouette {
++                    shape(silhouette).frame(width: 40, height: 34)
++                }
++                switch mark {
++                case .visited:
++                    Text("訪問済み")
++                case .waiting:
++                    Text("これから")
++                }
++            }
++            .font(.system(size: 11, weight: .black))
++            .foregroundStyle(ink)
++        }
++        .frame(width: Self.size, height: Self.size)
++        .rotationEffect(.degrees(mark == .waiting ? 0 : -9))
++        .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
++        // 訪問の状態は見出しで読み上げる。
++        .accessibilityHidden(true)
++    }
++
++    @ViewBuilder
++    private func shape(_ map: SilhouetteMap) -> some View {
++        let outline = SilhouetteShape(rings: map.areas.flatMap(\.rings), aspectRatio: map.aspectRatio, smoothsCorners: false)
++        if mark == .waiting {
++            outline.stroke(ink, style: StrokeStyle(lineWidth: 1.4, lineJoin: .round, dash: [3, 2.5]))
++        } else {
++            outline.fill(ink, style: FillStyle(eoFill: true))
++        }
++    }
++}
+diff --git a/WAGhack/WAGhack/Shared/Exploration/WikipediaImageService.swift b/WAGhack/WAGhack/Shared/Exploration/WikipediaImageService.swift
+index 7cb6b04175388b6b005d25dae204eb500947d8aa..ef7ac30d85cb41f91214044d970df888b3d87afc 100644
+--- a/WAGhack/WAGhack/Shared/Exploration/WikipediaImageService.swift
++++ b/WAGhack/WAGhack/Shared/Exploration/WikipediaImageService.swift
+@@ -284,10 +284,10 @@ actor WikipediaImageService {
+         return try photoCandidates(from: data, leadFileTitle: nil)
+     }
+ 
+-    /// ヒーロー写真のサムネイル幅(px)。画面幅(最大約440pt)の2倍強。Wikimediaが用意している標準の幅に合わせる。
+-    private static let heroWidth = 960
+-    /// スポットのサムネイル幅(px)。72pt四方を3倍で描いても足りる、標準の幅のひとつ。
+-    private static let thumbnailWidth = 330
++    /// ヒーロー写真のサムネイル幅(px)。画面の幅いっぱい(最大約440pt)に3倍で描いて足りる、Wikimediaの標準の幅。
++    private static let heroWidth = 1280
++    /// スポットのサムネイル幅(px)。182pt幅のカードを3倍で描いてほぼ足りる、標準の幅のひとつ。
++    private static let thumbnailWidth = 500
+ 
+     private static func imageInfoQuery(thumbnailWidth: Int) -> [URLQueryItem] {
+         [
+diff --git a/WAGhack/WAGhack/Shared/Exploration/YorimichiSpotSection.swift b/WAGhack/WAGhack/Shared/Exploration/YorimichiSpotSection.swift
+index 30104e19d9a416915e8c5a945688b826b9277403..ab1f1cbb571e56f5b337a562597f728bb8ad92e2 100644
+--- a/WAGhack/WAGhack/Shared/Exploration/YorimichiSpotSection.swift
++++ b/WAGhack/WAGhack/Shared/Exploration/YorimichiSpotSection.swift
+@@ -1,101 +1,171 @@
+ import SwiftUI
+ 
+ /// 「この街でできること」。AIが総合評価したマスタのみどころを、行動の言葉と一緒に順位の順に並べる。
+-/// 最初は上位の数件だけを見せ、「もっと見る」で最大10件まで広げる。
++/// 最初は写真の大きいカードを横に並べ、「すべて見る」でおすすめの理由も添えた縦の一覧にする。
+ struct YorimichiSpotSection: View {
+     let state: MunicipalityDetailViewModel.SpotState
+     let visibleSpots: [YorimichiSpot]
+-    let hiddenSpotCount: Int
+     let photos: [YorimichiSpot.ID: WikimediaPhoto]
+     /// マップアプリで検索するときに名前へ添える地名。
+     let areaName: String
++    /// 画面の左右の余白。横に並べたカードは、この分だけ外へ広げて画面の端まで流す。
++    let sideInset: CGFloat
+     @Binding var isShowingAll: Bool
+ 
+     var body: some View {
+         VStack(alignment: .leading, spacing: 12) {
+-            HStack(spacing: 10) {
+-                PopIconBadge(systemImage: "figure.walk", fill: Pop.themeSoft)
+-                MarkerHeading("この街でできること", marker: Pop.themeSoft)
++            ViewThatFits(in: .horizontal) {
++                HStack(alignment: .firstTextBaseline) { heading; Spacer(minLength: 8); toggle }
++                VStack(alignment: .leading, spacing: 4) { heading; toggle }
+             }
+             switch state {
+             case .loading:
+-                // マスタを読む一瞬だけ、行の分の場所を確保する。
+-                YorimichiSpotRow(spot: Self.placeholderSpot, photo: nil, areaName: "", isInteractive: false)
++                // マスタを読む一瞬だけ、カードの分の場所を確保する。
++                YorimichiSpotCard(spot: Self.placeholderSpot, photo: nil)
+                     .redacted(reason: .placeholder)
+                     .accessibilityHidden(true)
+             case .loaded(let spots) where spots.isEmpty:
+                 Text("この街のスポットを見つけられませんでした")
+                     .font(.subheadline)
+                     .foregroundStyle(Pop.muted)
+-            case .loaded(let spots):
+-                ForEach(visibleSpots) { spot in
+-                    YorimichiSpotRow(spot: spot, photo: photos[spot.id], areaName: areaName)
+-                }
+-                if spots.count > MunicipalityDetailViewModel.collapsedSpotCount {
+-                    Button {
+-                        isShowingAll.toggle()
+-                    } label: {
+-                        Label(
+-                            isShowingAll ? "閉じる" : "もっと見る(あと\(hiddenSpotCount)件)",
+-                            systemImage: isShowingAll ? "chevron.up" : "chevron.down"
+-                        )
+-                        .font(.subheadline.weight(.bold))
+-                        .foregroundStyle(Pop.ink)
+-                        .frame(maxWidth: .infinity)
+-                        .padding(.vertical, 6)
+-                        .contentShape(Rectangle())
++            case .loaded:
++                if isShowingAll {
++                    ForEach(visibleSpots) { spot in
++                        SpotMapButton(spot: spot, areaName: areaName) {
++                            YorimichiSpotRow(spot: spot, photo: photos[spot.id])
++                        }
+                     }
+-                    .buttonStyle(.plain)
++                } else {
++                    carousel
+                 }
+             }
+         }
+         .accessibilityElement(children: .contain)
+     }
+ 
++    private var heading: some View {
++        MarkerHeading("この街でできること", size: 20, marker: Pop.themeSoft)
++    }
++
++    @ViewBuilder
++    private var toggle: some View {
++        if case .loaded(let spots) = state, spots.count > 1 {
++            Button {
++                withAnimation(.snappy(duration: 0.25)) { isShowingAll.toggle() }
++            } label: {
++                Text(isShowingAll ? "閉じる" : "すべて見る(\(spots.count))")
++                    .font(.subheadline.weight(.bold))
++                    .foregroundStyle(Pop.theme)
++                    .frame(minHeight: 32)
++                    .contentShape(Rectangle())
++            }
++            .buttonStyle(.plain)
++        }
++    }
++
++    private var carousel: some View {
++        ScrollView(.horizontal) {
++            HStack(alignment: .top, spacing: 13) {
++                ForEach(visibleSpots) { spot in
++                    SpotMapButton(spot: spot, areaName: areaName) {
++                        YorimichiSpotCard(spot: spot, photo: photos[spot.id])
++                    }
++                }
++            }
++            .fixedSize(horizontal: false, vertical: true)
++            .scrollTargetLayout()
++        }
++        .contentMargins(.horizontal, sideInset, for: .scrollContent)
++        .scrollTargetBehavior(.viewAligned)
++        .scrollIndicators(.hidden)
++        // カードのずらした影を枠で切らない。
++        .scrollClipDisabled()
++        .padding(.horizontal, -sideInset)
++        .padding(.bottom, 4)
++    }
++
+     private static let placeholderSpot = YorimichiSpot(
+         rank: 0, name: "みどころを読み込んでいます", experience: .landmark, action: nil, reason: "みどころを読み込んでいます"
+     )
+ }
+ 
+-/// スポット1件の行。左に写真(無ければカテゴリのアイコン)、中央に行動の言葉・施設名・おすすめの理由、右に地図の印。
+-/// 行全体が押せて、AppleマップかGoogleマップを選んで開く。黄色・夜色の読みものカードと競合しないよう、白い面に薄い枠だけを付ける。
+-struct YorimichiSpotRow: View {
++/// 押すと、AppleマップかGoogleマップを選んでスポットを開く。
++private struct SpotMapButton<Content: View>: View {
+     let spot: YorimichiSpot
+-    let photo: WikimediaPhoto?
+     let areaName: String
+-    /// 読み込み中の仮の行ではfalseにして、押せないようにする。
+-    var isInteractive = true
++    @ViewBuilder let content: Content
+ 
+-    @ScaledMetric(relativeTo: .body) private var thumbnailSize: CGFloat = 64
+     @State private var isMapChoicePresented = false
+     @Environment(\.openURL) private var openURL
+ 
+     var body: some View {
+-        if isInteractive {
+-            Button {
+-                isMapChoicePresented = true
+-            } label: {
+-                content
++        Button {
++            isMapChoicePresented = true
++        } label: {
++            content
++        }
++        .buttonStyle(.plain)
++        .accessibilityHint("マップアプリでこの場所を開きます")
++        .confirmationDialog(spot.name, isPresented: $isMapChoicePresented, titleVisibility: .visible) {
++            Button("Appleマップで開く") {
++                openURL(SpotMapLauncher.appleMapsURL(for: spot, in: areaName))
+             }
+-            .buttonStyle(.plain)
+-            .accessibilityHint("マップアプリでこの場所を開きます")
+-            .confirmationDialog(spot.name, isPresented: $isMapChoicePresented, titleVisibility: .visible) {
+-                Button("Appleマップで開く") {
+-                    openURL(SpotMapLauncher.appleMapsURL(for: spot, in: areaName))
+-                }
+-                Button("Googleマップで開く") {
+-                    openURL(SpotMapLauncher.googleMapsURL(for: spot, in: areaName))
+-                }
++            Button("Googleマップで開く") {
++                openURL(SpotMapLauncher.googleMapsURL(for: spot, in: areaName))
+             }
+-        } else {
+-            content
+         }
+     }
++}
++
++/// 横に並べるスポットのカード。写真が無ければカテゴリのアイコンの面にする。
++struct YorimichiSpotCard: View {
++    let spot: YorimichiSpot
++    let photo: WikimediaPhoto?
+ 
+-    private var content: some View {
++    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 182
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 0) {
++            SpotPhoto(spot: spot, photo: photo, symbolFont: .largeTitle)
++                .frame(height: 104)
++                .clipped()
++            VStack(alignment: .leading, spacing: 2) {
++                // 行動の言葉を決められない施設は、無理に体験を言い切らず施設名を主にする。
++                Text(spot.displayAction ?? spot.name)
++                    .font(.subheadline.weight(.heavy))
++                    .foregroundStyle(Pop.ink)
++                    .lineLimit(2)
++                Text(spot.displayAction == nil ? spot.experience.categoryLabel : spot.name)
++                    .font(.caption)
++                    .foregroundStyle(Pop.muted)
++                    .lineLimit(2)
++            }
++            .multilineTextAlignment(.leading)
++            .padding(.horizontal, 12)
++            .padding(.vertical, 10)
++        }
++        .frame(width: min(width, 280), alignment: .topLeading)
++        .frame(maxHeight: .infinity, alignment: .topLeading)
++        .clipShape(RoundedRectangle(cornerRadius: Pop.cornerRadius, style: .continuous))
++        .popCard()
++        .contentShape(RoundedRectangle(cornerRadius: Pop.cornerRadius, style: .continuous))
++        .accessibilityElement(children: .combine)
++    }
++}
++
++/// 「すべて見る」の行。左に写真、中央に行動の言葉・施設名・おすすめの理由、右に地図の印。
++struct YorimichiSpotRow: View {
++    let spot: YorimichiSpot
++    let photo: WikimediaPhoto?
++
++    @ScaledMetric(relativeTo: .body) private var thumbnailSize: CGFloat = 64
++
++    var body: some View {
+         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+         return HStack(spacing: 12) {
+-            thumbnail
++            SpotPhoto(spot: spot, photo: photo, symbolFont: .title3)
++                .frame(width: thumbnailSize, height: thumbnailSize)
++                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+             VStack(alignment: .leading, spacing: 2) {
+                 // 行動の言葉を決められない施設は、無理に体験を言い切らず施設名を主にする。
+                 if let action = spot.displayAction {
+@@ -116,12 +186,10 @@ struct YorimichiSpotRow: View {
+                     .lineLimit(2)
+             }
+             .frame(maxWidth: .infinity, alignment: .leading)
+-            if isInteractive {
+-                Image(systemName: "map.fill")
+-                    .font(.subheadline)
+-                    .foregroundStyle(Pop.theme)
+-                    .accessibilityHidden(true)
+-            }
++            Image(systemName: "map.fill")
++                .font(.subheadline)
++                .foregroundStyle(Pop.theme)
++                .accessibilityHidden(true)
+         }
+         .padding(10)
+         .background(Pop.card, in: shape)
+@@ -129,30 +197,36 @@ struct YorimichiSpotRow: View {
+         .contentShape(shape)
+         .accessibilityElement(children: .combine)
+     }
++}
+ 
+-    /// 写真の読み込み前後で行の高さが変わらないよう、枠の大きさは固定にする。
+-    private var thumbnail: some View {
+-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+-        return ZStack {
+-            shape.fill(Pop.themeTint)
+-            Image(systemName: spot.experience.systemImage)
+-                .font(.title3.weight(.bold))
+-                .foregroundStyle(Pop.theme)
+-            if let photo {
+-                AsyncImage(url: photo.imageURL, transaction: Transaction(animation: .easeOut(duration: 0.3))) { phase in
+-                    if case .success(let image) = phase {
+-                        image.resizable().scaledToFill()
+-                            .transition(.opacity)
+-                    } else {
+-                        // 読み込み中・失敗はアイコンのまま見せる。
+-                        Color.clear
++/// スポットの写真。枠の大きさは呼び出し側で固定し、読み込みの前後で高さを変えない。
++private struct SpotPhoto: View {
++    let spot: YorimichiSpot
++    let photo: WikimediaPhoto?
++    let symbolFont: Font
++
++    var body: some View {
++        Color.clear
++            .overlay {
++                Image(systemName: spot.experience.systemImage)
++                    .font(symbolFont.weight(.bold))
++                    .foregroundStyle(Pop.theme)
++            }
++            .overlay {
++                if let photo {
++                    AsyncImage(url: photo.imageURL, transaction: Transaction(animation: .easeOut(duration: 0.3))) { phase in
++                        if case .success(let image) = phase {
++                            image.resizable().scaledToFill()
++                                .transition(.opacity)
++                        } else {
++                            // 読み込み中・失敗はアイコンのまま見せる。
++                            Color.clear
++                        }
+                     }
+                 }
+             }
+-        }
+-        .frame(width: thumbnailSize, height: thumbnailSize)
+-        .clipShape(shape)
+-        .accessibilityHidden(true)
++            .background(Pop.themeTint)
++            .accessibilityHidden(true)
+     }
+ }
+ 
+diff --git a/WAGhack/WAGhackTests/ShareCardLayoutTests.swift b/WAGhack/WAGhackTests/ShareCardLayoutTests.swift
+index 3a549072430418d7029ae7a89cc5d8e0a58288c4..e4ab5cdc2a673a3202f9d50233b33f84c1d838d0 100644
+--- a/WAGhack/WAGhackTests/ShareCardLayoutTests.swift
++++ b/WAGhack/WAGhackTests/ShareCardLayoutTests.swift
+@@ -505,16 +505,16 @@ struct ShareCardLayoutTests {
+     // MARK: - 図鑑の入口
+ 
+     @Test func 街の写真の枠を越えるまでは文字付きで越えたら絵だけにする() {
+-        let threshold = MunicipalityShareEntryCollapse.threshold(hasHero: true, heroHeight: 172, topPadding: 16)
+-        #expect(threshold == 188)
++        let threshold = MunicipalityShareEntryCollapse.threshold(hasHero: true, heroHeight: 246)
++        #expect(threshold == 182)
+         // 開いた直後は contentOffset.y == -contentInsets.top。
+         #expect(!MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: -100, topInset: 100, threshold: threshold))
+-        #expect(!MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 88, topInset: 100, threshold: threshold))
+-        #expect(MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 89, topInset: 100, threshold: threshold))
++        #expect(!MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 82, topInset: 100, threshold: threshold))
++        #expect(MunicipalityShareEntryCollapse.isCollapsed(contentOffsetY: 83, topInset: 100, threshold: threshold))
+     }
+ 
+     @Test func 写真の無い画面は見出しを少し越えたら絵だけにする() {
+-        #expect(MunicipalityShareEntryCollapse.threshold(hasHero: false, heroHeight: 172, topPadding: 16) == 44)
++        #expect(MunicipalityShareEntryCollapse.threshold(hasHero: false, heroHeight: 246) == 44)
+     }
+ 
+     // MARK: - 部品
+diff --git a/WAGhack/WAGhackTests/TownDesignSampleRenderer.swift b/WAGhack/WAGhackTests/TownDesignSampleRenderer.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..da382a9b8aa01e085e35e3748a4edb56ac8fef07
+--- /dev/null
++++ b/WAGhack/WAGhackTests/TownDesignSampleRenderer.swift
+@@ -0,0 +1,81 @@
++import SwiftData
++import SwiftUI
++import Testing
++import UIKit
++@testable import WAGhack
++
++/// 市区町村詳細の見本。ふだんのテストでは動かさない。
++///
++/// `TEST_RUNNER_TOWN_DESIGN_SAMPLE_DIR=/path/to/dir xcodebuild test -only-testing:WAGhackTests/TownDesignSampleRenderer ...`
++/// 詳細の写真はアプリと同じWikipediaから取る。訪問記録は架空のもの。
++@MainActor
++struct TownDesignSampleRenderer {
++    private nonisolated static let outputDirectory = ProcessInfo.processInfo.environment["TOWN_DESIGN_SAMPLE_DIR"]
++    private static let windowSize = CGSize(width: 402, height: 874)
++
++    private static let highlights = "鎌倉市は、鎌倉時代に約150年にわたって幕府が置かれた武士の都だ。"
++    private static let legend = "鎌倉幕府が滅んだ日、870人余りが一つの寺で自ら命を絶った――。"
++
++    @Test(.enabled(if: outputDirectory != nil))
++    func 詳細画面の見本を書き出す() async throws {
++        let container = try ModelContainer(
++            for: SavedPlace.self, Municipality.self, VisitedPrefecture.self,
++            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
++        )
++        let store = SilhouetteMapStore()
++        let spots = #"[{"name":"鶴岡八幡宮","category":"shrine","action":"武家の古都に参拝する","reason":"源頼朝ゆかりの、鎌倉の中心に建つ神社。"},{"name":"高徳院","category":"temple","action":"鎌倉大仏を見上げる","reason":"露座の大仏で知られる鎌倉を象徴する寺。"},{"name":"架空の名所","category":"town","action":"食べ歩きを楽しむ","reason":"写真のないスポットの見本。"}]"#
++        let long = String(repeating: Self.highlights, count: 5)
++        func town(_ code: String, _ prefecture: String, _ name: String, spots: String, legend: String) -> Municipality {
++            let town = Municipality(code: code, prefectureName: prefecture, municipalityName: name, prefectureKana: "", municipalityKana: "",
++                                    isPrefecture: false, prefectureCode: String(code.prefix(2)), historyTrivia: legend,
++                                    famousThingsTrivia: long, spotsJSON: spots)
++            container.mainContext.insert(town)
++            return town
++        }
++        let kamakura = town("14204", "神奈川県", "鎌倉市", spots: spots, legend: String(repeating: Self.legend, count: 5))
++        let zushi = town("14208", "神奈川県", "逗子市", spots: spots, legend: Self.legend)
++        let empty = town("46219", "鹿児島県", "いちき串木野市", spots: "", legend: "")
++        let visit = SavedPlace(address: "", latitude: 0, longitude: 0, municipality: kamakura)
++        container.mainContext.insert(visit)
++        let old = SavedPlace(address: "", latitude: 0, longitude: 0, municipality: empty)
++        container.mainContext.insert(old)
++        try container.mainContext.save()
++
++        for (name, town, style) in [
++            ("detail-visited", kamakura, UIUserInterfaceStyle.light),
++            ("detail-unvisited", zushi, .light),
++            ("detail-no-spots", empty, .light),
++            ("detail-visited-dark", kamakura, .dark),
++        ] {
++            let screen = NavigationStack(path: .constant([0])) {
++                Color.clear.navigationDestination(for: Int.self) { _ in
++                    MunicipalityDetailScreen(municipality: town, fallbackName: town.municipalityName)
++                }
++            }
++            .environment(store)
++            .modelContainer(container)
++            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
++            let window = UIWindow(windowScene: scene)
++            window.frame = CGRect(origin: .zero, size: Self.windowSize)
++            window.rootViewController = UIHostingController(rootView: screen)
++            window.windowLevel = .alert + 1
++            window.overrideUserInterfaceStyle = style
++            window.makeKeyAndVisible()
++            // 代表写真とスポットの写真は1件ずつ届く。
++            try await Task.sleep(for: .seconds(9))
++            let format = UIGraphicsImageRendererFormat()
++            format.scale = 2
++            let image = UIGraphicsImageRenderer(size: Self.windowSize, format: format).image { _ in
++                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
++            }
++            window.isHidden = true
++            try write(image, name: name)
++        }
++    }
++
++    private func write(_ image: UIImage, name: String) throws {
++        let directory = URL(fileURLWithPath: try #require(Self.outputDirectory))
++        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++        try #require(image.pngData()).write(to: directory.appendingPathComponent(name + ".png"))
++    }
++}
