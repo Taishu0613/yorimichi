@@ -45,16 +45,17 @@ struct AutoRecordSettingsSection: View {
     }
 
     private func purchaseRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        // .primaryなどはボタンの中ではテーマ色の濃淡になり、文字が薄くなる。
         Button(action: action) {
             HStack {
                 Label(title, systemImage: systemImage)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                 Spacer()
                 Text("有料")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.secondary)
                     .accessibilityHidden(true)
             }
         }
