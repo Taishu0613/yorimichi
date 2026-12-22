@@ -6,7 +6,7 @@ nonisolated enum AlertBoundaryResult: Equatable, Sendable {
     case inside(String)
     /// 境界付近・海上・所属未定地は通知や自動記録を保留する。
     case uncertain
-    /// 索引が使えない・読み出し上限超過時だけ、従来の頻度で住所を照合できる。
+    /// 索引が使えない・読み込みに失敗した時だけ、従来の頻度で住所を照合できる。
     case unavailable
 }
 
@@ -16,6 +16,12 @@ actor AlertBoundaryLookup {
     private var index: Data?
     private var invalidIndex = false
     private var anchor: (center: CLLocationCoordinate2D, radius: Double, code: String)?
+
+    /// 一度に読む候補の合計の上限。同梱索引の候補合計の最大値(約623KiB)を上回る値にしてある。
+    /// 以前の64KiBでは、長崎市・石巻市・今治市・鳥羽市など島の多い沿岸の約90市町村が1件だけで上限を超え、
+    /// 端末内で判定できずに通信での住所照合へ戻っていた。読むのは位置が届いた時だけで、街の中にいる間は
+    /// 前回の結果(anchor)を使うため読み直さない。
+    static let candidateByteLimit = 786_432
 
     init(root: URL = Bundle.main.resourceURL ?? Bundle.main.bundleURL) {
         self.root = root
@@ -86,7 +92,7 @@ actor AlertBoundaryLookup {
             func word(_ offset: Int) -> UInt32 {
                 UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
             }
-            var remaining = 65_536
+            var remaining = Self.candidateByteLimit
             var rows: [Row] = []
             for i in stride(from: 32, to: bytes.count, by: 28) {
                 guard Double(Int32(bitPattern: word(i))) <= x, Double(Int32(bitPattern: word(i + 8))) >= x,
