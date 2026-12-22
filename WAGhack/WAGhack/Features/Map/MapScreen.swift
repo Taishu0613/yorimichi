@@ -165,8 +165,19 @@ struct MapScreen: View {
             && !ceremony.isPresentingVisit
     }
 
+    var travelArrival: MapSheetState.TravelArrival? {
+        guard let destination = sheets.pendingTravel else { return nil }
+        return MapSheetState.arrival(
+            code: destination.code,
+            isRecorded: savedPlaces.contains { $0.municipality?.code == destination.code },
+            currentCode: viewModel.currentVisit?.municipality.code,
+            deferredCode: ceremony.deferredCode,
+            isLocating: viewModel.locationIssue == nil && viewModel.errorMessage == nil
+        )
+    }
+
     var canOpenTravelDetail: Bool {
-        sheets.pendingTravelCode != nil && scenePhase == .active && isFooterVisible
+        travelArrival != nil && travelArrival != .wait && scenePhase == .active && isFooterVisible
             && isMasterReady && !municipalities.isEmpty && !ceremony.isPresentingVisit
             && sharingBadge == nil && shareMilestoneScope == nil && areaEffect.phase != .placing
     }
@@ -174,12 +185,12 @@ struct MapScreen: View {
     var body: some View {
         mapLayer(prefecture: headerPrefecture, summary: summary)
             .onOpenURL { url in
-                guard let code = TravelDetailLink.code(from: url) else { return }
-                sheets.pendingTravelCode = code
+                guard let destination = TravelDetailLink.destination(from: url) else { return }
+                sheets.pendingTravel = destination
             }
             .modifier(MapOpenRequest(open: showMap))
-            .onChange(of: canOpenTravelDetail) { _, ready in
-                if ready { openTravelDetailIfReady() }
+            .onChange(of: [canOpenTravelDetail, travelArrival == .invite]) { _, ready in
+                if ready.contains(true) { openTravelDetailIfReady() }
             }
             .task { await silhouetteStore.loadJapanMapIfNeeded() }
             // 現在地の都道府県が変わったら、その県の市区町村の地図を用意する。

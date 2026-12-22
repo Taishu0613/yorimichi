@@ -1,21 +1,31 @@
 import Foundation
 
 nonisolated enum TravelDetailLink {
-    private static let prefix = "yorimichi-travel://municipality/"
+    /// 開く街と、都市伝説を読んでいる途中だったか。
+    struct Destination: Hashable, Sendable {
+        let code: String
+        var showsLegend = false
+    }
 
+    private static let highlights = "yorimichi-travel://municipality/"
+    private static let legend = "yorimichi-travel://legend/"
+
+    /// 未記録の街でも読み物の続きを読めるようにする。記録に誘うか詳細を開くかはアプリ側で決める。
     static func url(for guide: TravelAttributes.Guide?) -> URL? {
-        guard let guide, guide.isRecorded, isValidCode(guide.code) else { return nil }
-        return URL(string: prefix + guide.code)
+        guard let guide, isValidCode(guide.code) else { return nil }
+        let showsLegend = guide.showsLegend && guide.legend != nil
+        return URL(string: (showsLegend ? legend : highlights) + guide.code)
     }
 
     /// クエリ・追加パス・エスケープ表現を許さないため、デコード前の文字列を照合する。
-    /// 外部からも開けるので、訪問済みかどうかは遷移先で保存データから再確認する。
-    static func code(from url: URL) -> String? {
+    /// 外部からも開けるので、街が実在するか、訪問済みかどうかは遷移先でマスタと保存データから確認する。
+    static func destination(from url: URL) -> Destination? {
         let raw = url.absoluteString
-        guard raw.hasPrefix(prefix) else { return nil }
-        let code = String(raw.dropFirst(prefix.count))
-        guard isValidCode(code) else { return nil }
-        return code
+        for (prefix, showsLegend) in [(highlights, false), (legend, true)] where raw.hasPrefix(prefix) {
+            let code = String(raw.dropFirst(prefix.count))
+            return isValidCode(code) ? Destination(code: code, showsLegend: showsLegend) : nil
+        }
+        return nil
     }
 
     private static func isValidCode(_ code: String) -> Bool {

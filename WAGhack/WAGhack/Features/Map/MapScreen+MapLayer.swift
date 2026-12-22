@@ -212,7 +212,7 @@ extension MapScreen {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let travel = mapTravel, let place = travel.place {
                         // 地図の高さ計測で、非表示の旅行標識の状態までSwiftUIがコピーしないようにする。
-                        AnyView(MapTripBadge(place: place, travel: travel, open: openTripTown)
+                        AnyView(MapTripBadge(place: place, travel: travel, open: { openTripTown($0) })
                             .id(travel.activityID)
                             .frame(maxWidth: .infinity, alignment: .center))
                     } else if let currentLocationName {

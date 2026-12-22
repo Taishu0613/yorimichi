@@ -5,7 +5,8 @@ enum MapSheetRoute: Hashable {
     /// 東京23区の制覇率のページ(1.8.0 (32))。東京都の一覧の上に積む。
     case tokyoSpecialWards
     case municipalityDetail(SavedPlace)
-    case currentMunicipalityDetail(Municipality)
+    /// `showsLegend`は、ロック画面で都市伝説を読んでいた人をその続きへ案内するとき。
+    case currentMunicipalityDetail(Municipality, showsLegend: Bool = false)
     /// 政令指定都市まるごとの詳細(区の一覧)。`code`は市そのものの行政区域コード(例: 名古屋市 23100)。
     case designatedCityDetail(code: String)
     case badgeCollection
@@ -24,10 +25,10 @@ enum MapSheetRoute: Hashable {
         }
     }
 
-    static func municipalityDetailRoutes(_ municipality: Municipality) -> [MapSheetRoute] {
+    static func municipalityDetailRoutes(_ municipality: Municipality, showsLegend: Bool = false) -> [MapSheetRoute] {
         [
             .prefecture(code: municipality.prefectureCode, name: municipality.prefectureName),
-            .currentMunicipalityDetail(municipality),
+            .currentMunicipalityDetail(municipality, showsLegend: showsLegend),
         ]
     }
 

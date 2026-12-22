@@ -147,12 +147,10 @@ private struct TravelCard: View {
                         .minimumScaleFactor(0.85)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentTransition(.opacity)
-                    if guide.isRecorded {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.bold())
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -162,6 +160,8 @@ private struct TravelCard: View {
         .padding(.vertical, station ? (condensed ? 5 : 8) : (condensed ? 7 : 12))
         .background(station ? Color.white : Self.signGreen, in: RoundedRectangle(cornerRadius: condensed ? 15 : 20))
         .clipShape(RoundedRectangle(cornerRadius: condensed ? 15 : 20))
+        // ライブアクティビティは高さ160ptで切られる。読み物とボタンが欠けない大きさまでに抑える。
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .overlay {
             if !station {
                 RoundedRectangle(cornerRadius: condensed ? 12 : 16)

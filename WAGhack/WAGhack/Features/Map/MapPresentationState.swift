@@ -44,11 +44,21 @@ final class MapSheetState {
     var isSheetExpanded = false
     var sheetPath: [MapSheetRoute] = []
     /// 起動・案内画面の終了を待つ間も、タップされた街を現在地と区別する。
-    var pendingTravelCode: String?
+    var pendingTravel: TravelDetailLink.Destination?
 
-    func recordedDestination(in places: [SavedPlace]) -> Municipality? {
-        guard let pendingTravelCode else { return nil }
-        return places.first { $0.municipality?.code == pendingTravelCode }?.municipality
+    enum TravelArrival: Equatable {
+        /// 現在地を確かめている途中。記録に誘うべき街かがまだ分からない。
+        case wait
+        /// 今いる未記録の街。地図が出す記録の誘いに任せる。
+        case invite
+        case open
+    }
+
+    /// 未記録の街にいる間は記録を優先し、見送った後や街を離れた後は詳細を開く。
+    static func arrival(code: String, isRecorded: Bool, currentCode: String?, deferredCode: String?, isLocating: Bool) -> TravelArrival {
+        if isRecorded { return .open }
+        guard let currentCode else { return isLocating ? .wait : .open }
+        return currentCode == code && deferredCode != code ? .invite : .open
     }
     /// フッター右端の歯車から開く設定画面。開いている間は儀式・誘いのシートを出さず、閉じた時に回収する。
     var isSettingsPresented = false {

@@ -29,7 +29,7 @@ extension MapScreen {
         VStack(spacing: 10) {
             if let travel = mapTravel, travel.place?.guide != nil, viewModel.locationIssue == nil {
                 MapTripReading(travel: travel, compact: deferredMunicipality != nil || camera.mapHeight < 700) { code in
-                    sheets.pendingTravelCode = code
+                    openTripTown(code, detent: .large, showsLegend: travel.place?.guide?.showsLegend == true)
                 }
             }
             currentPlaceControls

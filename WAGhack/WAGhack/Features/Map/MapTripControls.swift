@@ -12,6 +12,9 @@ struct MapTripControl: View {
     @State private var swipe = TripStartSwipe()
     @GestureState private var touching = false
     @State private var hold = TripHoldHaptic()
+    @State private var pressedAt: Date?
+    @State private var hint = 0
+    @State private var isHinting = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
@@ -83,10 +86,13 @@ struct MapTripControl: View {
         .frame(minHeight: 48)
         .glassEffect(.regular.tint(swipe.isReady ? tripControlTint : Pop.themeTint.opacity(0.75)), in: Capsule())
         .offset(y: -swipe.lift)
+        .phaseAnimator([CGFloat(0), -12, 0], trigger: hint) { content, y in
+            content.offset(y: reduceMotion ? 0 : y)
+        } animation: { _ in .spring(duration: 0.24, bounce: 0.35) }
         .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.22), value: swipe.isReady)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: swipe.isHolding)
         .background {
-            if swipe.isHolding && !swipe.isReady {
+            if (swipe.isHolding || isHinting) && !swipe.isReady {
                 Capsule()
                     .fill(.ultraThinMaterial)
                     .overlay {
@@ -104,8 +110,25 @@ struct MapTripControl: View {
         }
         .contentShape(Capsule())
         .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .updating($touching) { _, touching, _ in touching = true })
+            .updating($touching) { _, touching, _ in touching = true }
+            .onChanged { value in
+                if pressedAt == nil { pressedAt = value.time }
+            }
+            .onEnded { value in
+                guard let start = pressedAt else { return }
+                // 普通のタップでは始めず、上へ動かす行き先を見せて操作を伝える。
+                guard TripStartSwipe.isTap(duration: value.time.timeIntervalSince(start), offset: value.translation),
+                      phase == .active, !travel.isEnding, travel.place == nil else { return }
+                hint += 1
+            })
+        .task(id: hint) {
+            guard hint > 0 else { return }
+            withAnimation(.easeOut(duration: 0.18)) { isHinting = true }
+            do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
+            withAnimation(.easeOut(duration: 0.18)) { isHinting = false }
+        }
         .onChange(of: touching) { _, down in
+            if !down { pressedAt = nil }
             if down && phase == .active && !travel.isEnding && travel.place == nil { hold.begin() }
             else { hold.end() }
         }
@@ -155,23 +178,19 @@ struct MapTripReading: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header(guide, id: id)
                     if !collapsed {
-                        if guide.isRecorded {
-                            Button {
-                                guard travel.activityID == id, travel.place?.guide == guide else { return }
-                                open(guide.code)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    reading(guide)
-                                    Image(systemName: "chevron.right").font(.caption.bold())
-                                }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                        Button {
+                            guard travel.activityID == id, travel.place?.guide == guide else { return }
+                            open(guide.code)
+                        } label: {
+                            HStack(spacing: 6) {
+                                reading(guide)
+                                Image(systemName: "chevron.right").font(.caption.bold())
                             }
-                            .accessibilityHint("市区町村の詳細を開きます")
-                            .accessibilityIdentifier("TripRead")
-                        } else {
-                            reading(guide)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
+                        .accessibilityHint("市区町村の詳細を開きます")
+                        .accessibilityIdentifier("TripRead")
                     }
                 }
                 .padding(.leading, 16)

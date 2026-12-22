@@ -13,6 +13,8 @@ struct MunicipalityDetailScreen: View {
     let fallbackName: String
     /// 政令指定都市そのものを開いたときの区の訪問状況。渡されたら区の一覧を出す。
     var designatedCity: DesignatedCityExploration? = nil
+    /// ロック画面で都市伝説を読んでいた人には、その続きが見える位置から始める。
+    var opensLegend = false
 
     /// マップのシート内でだけ渡される。プレビューなど渡されない場所では形を出さない。
     @Environment(SilhouetteMapStore.self) private var silhouetteStore: SilhouetteMapStore?
@@ -94,6 +96,24 @@ struct MunicipalityDetailScreen: View {
     }
 
     var body: some View {
+        ScrollViewReader { scroll in
+            page.task {
+                guard opensLegend, !didOpenLegend else { return }
+                didOpenLegend = true
+                // シートとスポットの高さが決まってから送る。
+                try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
+                    scroll.scrollTo(Self.legendID, anchor: .top)
+                }
+            }
+        }
+    }
+
+    private static let legendID = "legend"
+    @State private var didOpenLegend = false
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if target != nil {
@@ -124,6 +144,7 @@ struct MunicipalityDetailScreen: View {
 
                 TriviaCard(style: .highlights, content: municipality?.famousThingsTrivia ?? "")
                 TriviaCard(style: .legend, content: municipality?.historyTrivia ?? "")
+                    .id(Self.legendID)
 
                 if let designatedCity {
                     WardsCard(city: designatedCity)

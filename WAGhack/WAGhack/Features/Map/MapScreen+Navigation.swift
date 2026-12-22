@@ -46,31 +46,36 @@ extension MapScreen {
     /// ロック画面の表示後に記録が消えていたら画面を変えない。設定とは同時に提示しない。
     @discardableResult
     func openTravelDetailIfReady() -> Bool {
-        guard canOpenTravelDetail else { return false }
-        guard let municipality = sheets.recordedDestination(in: savedPlaces) else {
-            sheets.pendingTravelCode = nil
+        // 誘いのシートが先に出ていても、閉じた後に詳細を重ねて開かないよう、ここで行き先を手放す。
+        if travelArrival == .invite {
+            sheets.pendingTravel = nil
+            return false
+        }
+        guard canOpenTravelDetail, let destination = sheets.pendingTravel else { return false }
+        guard let municipality = municipalities.first(where: { $0.code == destination.code }) else {
+            sheets.pendingTravel = nil
             return false
         }
         if sheets.isSettingsPresented {
             sheets.isSettingsPresented = false
             return true
         }
-        sheets.pendingTravelCode = nil
-        showMunicipalityDetail(municipality, detent: .large)
+        sheets.pendingTravel = nil
+        showMunicipalityDetail(municipality, detent: .large, showsLegend: destination.showsLegend)
         return true
     }
 
     /// Siriやショートカットの「地図を開く」。記録や設定を閉じ、見ていた範囲のまま地図を出す。
     func showMap() {
         sheets.cancelPending()
-        sheets.pendingTravelCode = nil
+        sheets.pendingTravel = nil
         sheets.isSettingsPresented = false
         sheets.isSheetExpanded = false
     }
 
-    func openTripTown(_ code: String) {
+    func openTripTown(_ code: String, detent: PresentationDetent = .medium, showsLegend: Bool = false) {
         guard let town = municipalities.first(where: { $0.code == code }) else { return }
-        showMunicipalityDetail(town, detent: .medium)
+        showMunicipalityDetail(town, detent: detent, showsLegend: showsLegend)
         requestCurrentAreaFocus(town)
     }
 
@@ -103,9 +108,9 @@ extension MapScreen {
     /// 市区町村詳細を、都道府県一覧(旅の記録)のナビゲーション階層に乗せて開く。現在地バッジ・
     /// 記録儀式シートの「みどころを見る」など、どこから開いても同じ階層(詳細→都道府県一覧→
     /// 旅の記録)に合流させ、その階層をそのまま遡って戻れるようにする(孤立した画面にしない)。
-    private func showMunicipalityDetail(_ municipality: Municipality, detent: PresentationDetent) {
+    private func showMunicipalityDetail(_ municipality: Municipality, detent: PresentationDetent, showsLegend: Bool = false) {
         selectedPlaceID = nil
-        sheets.sheetPath = MapSheetRoute.municipalityDetailRoutes(municipality)
+        sheets.sheetPath = MapSheetRoute.municipalityDetailRoutes(municipality, showsLegend: showsLegend)
         presentSheet(at: detent)
     }
 
@@ -186,8 +191,10 @@ private struct MapRecordsNavigation: View {
                         TokyoSpecialWardsExplorationScreen()
                     case .municipalityDetail(let place):
                         MunicipalityDetailScreen(municipality: place.municipality, fallbackName: place.address)
-                    case .currentMunicipalityDetail(let municipality):
-                        MunicipalityDetailScreen(municipality: municipality, fallbackName: municipality.municipalityName)
+                    case .currentMunicipalityDetail(let municipality, let showsLegend):
+                        MunicipalityDetailScreen(
+                            municipality: municipality, fallbackName: municipality.municipalityName, opensLegend: showsLegend
+                        )
                     case .designatedCityDetail(let code):
                         if let city = summary.prefectures.lazy.flatMap(\.designatedCities).first(where: { $0.code == code }) {
                             MunicipalityDetailScreen(

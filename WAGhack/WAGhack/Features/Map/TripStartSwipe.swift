@@ -8,6 +8,11 @@ struct TripStartSwipe {
     static let socketHeight: CGFloat = 68
     private(set) var lift: CGFloat = 0
 
+    /// 長押しになる前に、ほとんど動かさず離したか。
+    static func isTap(duration: Double, offset: CGSize) -> Bool {
+        duration < MapLongPressGesture.minimumPressDuration && hypot(offset.width, offset.height) < 10
+    }
+
     private static func canStart(_ offset: CGSize) -> Bool {
         offset.height <= -48 && abs(offset.width) <= 48
     }

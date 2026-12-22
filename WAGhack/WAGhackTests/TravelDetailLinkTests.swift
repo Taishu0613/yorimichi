@@ -7,12 +7,23 @@ struct TravelDetailLinkTests {
     func 記録済みの市区町村コードを先頭のゼロも含めて復元する(code: String) throws {
         let url = try #require(TravelDetailLink.url(for: guide(code)))
         #expect(url.absoluteString == "yorimichi-travel://municipality/" + code)
-        #expect(TravelDetailLink.code(from: url) == code)
+        #expect(TravelDetailLink.destination(from: url) == .init(code: code))
     }
 
-    @Test func 未記録とガイド未取得ではリンクを作らない() {
+    @Test func ガイド未取得ではリンクを作らず未記録では作る() {
         #expect(TravelDetailLink.url(for: nil) == nil)
-        #expect(TravelDetailLink.url(for: guide("14103", recorded: false)) == nil)
+        #expect(TravelDetailLink.url(for: guide("14103", recorded: false)) != nil)
+    }
+
+    @Test func 都市伝説を表示中なら都市伝説へのリンクにする() throws {
+        var town = guide("14103", legend: "伝説")
+        town.showsLegend = true
+        let url = try #require(TravelDetailLink.url(for: town))
+        #expect(TravelDetailLink.destination(from: url) == .init(code: "14103", showsLegend: true))
+        town = guide("14103")
+        town.showsLegend = true
+        let plain = try #require(TravelDetailLink.url(for: town))
+        #expect(TravelDetailLink.destination(from: plain)?.showsLegend == false)
     }
 
     @Test(arguments: ["", "1410", "141030", "14a03", "１４１０３", "1410/", "1410?"])
@@ -32,32 +43,41 @@ struct TravelDetailLinkTests {
         "yorimichi-travel://municipality/１４１０３",
         "yorimichi-travel://municipality/1410A",
         "yorimichi-travel://municipality/1410",
-        "yorimichi-travel://municipality/141030"
+        "yorimichi-travel://municipality/141030",
+        "yorimichi-travel://legend/14103/",
+        "yorimichi-travel://legend/1410"
     ])
     func 指定形式以外のリンクを拒否する(raw: String) throws {
         let url = try #require(URL(string: raw))
-        #expect(TravelDetailLink.code(from: url) == nil)
+        #expect(TravelDetailLink.destination(from: url) == nil)
     }
 
-    private func guide(_ code: String, recorded: Bool = true) -> TravelAttributes.Guide {
+    private func guide(_ code: String, recorded: Bool = true, legend: String? = nil) -> TravelAttributes.Guide {
         TravelAttributes.Guide(
-            code: code, isRecorded: recorded, percentage: "", highlight: "", legend: nil
+            code: code, isRecorded: recorded, percentage: "", highlight: "", legend: legend
         )
     }
 }
 
 @MainActor
 struct TravelDetailDestinationTests {
-    @Test func タップした街を記録から再確認して削除済みなら開かない() {
-        let sheets = MapSheetState()
-        let town = Municipality(code: "14103", prefectureName: "神奈川県", municipalityName: "横浜市西区",
-                                prefectureKana: "", municipalityKana: "", isPrefecture: false, prefectureCode: "14",
-                                historyTrivia: "", famousThingsTrivia: "")
-        let place = SavedPlace(address: "", latitude: 0, longitude: 0, municipality: town)
-        sheets.pendingTravelCode = "13101"
-        #expect(sheets.recordedDestination(in: [place]) == nil)
-        sheets.pendingTravelCode = "14103"
-        #expect(sheets.recordedDestination(in: [place]) === town)
-        #expect(sheets.recordedDestination(in: []) == nil)
+    private func arrival(recorded: Bool = false, current: String?, deferred: String? = nil, locating: Bool = true) -> MapSheetState.TravelArrival {
+        MapSheetState.arrival(code: "14103", isRecorded: recorded, currentCode: current, deferredCode: deferred, isLocating: locating)
+    }
+
+    @Test func 記録済みの街は現在地を待たずに開く() {
+        #expect(arrival(recorded: true, current: nil) == .open)
+        #expect(arrival(recorded: true, current: "14103") == .open)
+    }
+
+    @Test func 未記録の街にいる間は記録の誘いに任せる() {
+        #expect(arrival(current: nil) == .wait)
+        #expect(arrival(current: "14103") == .invite)
+    }
+
+    @Test func 未記録でも見送った後や街を離れた後は開く() {
+        #expect(arrival(current: "14103", deferred: "14103") == .open)
+        #expect(arrival(current: "13101") == .open)
+        #expect(arrival(current: nil, locating: false) == .open)
     }
 }

@@ -7,8 +7,8 @@
 | Apple Watch | WristSession → WCSession → WristBridge（StoreKit再確認・境界・SwiftData）→ WristFacts / WristJourney → WristDetail。MapVisitRecorderが保存する初回日時・回数はVisitBackupの任意項目。TravelModeStoreから旅行IDを渡し、通知閲覧には付けない。iPhoneの旅行・初訪問判定 → applicationContext → Watchの共有キーチェーン → WatchFace。通知のwristTownは受信日時と一緒に別途照会し文字盤を変更しない | WristTests |
 | 県境の通知 | TravelModeStore → BorderCrossing → BorderNotice → iPhoneまたはWatch | BorderTests |
 | 高速移動時の旅行 | NewMunicipalityAlertMonitor（大幅な位置変化）/ 前面の測位 → TravelAutomation → TravelAutomationPolicy → TravelModeStore / 開始通知（タップ時の完了処理はMainActor） | TravelAutomationPolicyTests |
-| 旅行モードのタップ | TravelWidget → TravelShared/TravelDetailLink → MapScreen.onOpenURL → MapSheetState（保存先照合）→ MapScreen+Navigation → MunicipalityDetailScreen | TravelDetailLinkTests、MapSheetRouteTests |
-| 地図の旅行操作 | MapScreen → MapTripControl・MapTripReading・MapTripBadge → TravelModeStore。街が変わると3秒間標識を表示。「旅行中」で再表示。ロック画面と同じGuideを使い、本文の詳細は保存先照合を通す | TravelModeTests、BorderTests、TravelDetailLinkTests |
+| 旅行モードのタップ | TravelWidget → TravelShared/TravelDetailLink → MapScreen.onOpenURL → MapSheetState.arrival（待つ・記録の誘い・詳細の判定）→ MapScreen+Navigation → MunicipalityDetailScreen | TravelDetailLinkTests、MapSheetRouteTests |
+| 地図の旅行操作 | MapScreen → MapTripControl・MapTripReading・MapTripBadge → TravelModeStore。街が変わると3秒間標識を表示。「旅行中」で再表示。ロック画面と同じGuideを使い、本文からは直接詳細を開く | TravelModeTests、BorderTests、TravelDetailLinkTests |
 | 旅行モード | SettingsScreen → TravelModeSection → TravelModeStore（WAGhackApp所有）→ AlertBoundaryLookup・TravelGuide（保存時にも再計算）→ TravelShared/TravelAttributes → TravelShared/TravelHighlight。TravelLegendIntent → TravelModeStore が図鑑の読み物（famousThingsTrivia／historyTrivia）を切替 | TravelModeTests、AlertBoundaryLookupTests |
 | Siriの街案内・旅行操作 | WAGhackApp → AppDependencyManager（TravelModeStore・ModelContainer）→ VoiceIntents → VoiceLocation → AlertBoundaryLookup → Municipality。踏破率はVisitQuery、開始・終了はTravelModeStore | VoiceLocationTests、VisitQueryTests、TravelModeTests |
 | Siri・ショートカット | WAGhackApp → AppDependencyManager（ModelContainer）→ Features/AppIntents（VisitedMunicipalityCountIntent・VisitSearchIntents）→ VisitQuery → ExplorationProgressCalculator | VisitCountQueryTests、VisitQueryTests、VisitPeriodTests、ExplorationProgressTests |
@@ -68,7 +68,7 @@ RecordPrefectureRow は Shapes.xcassets の TravelShape（県別SVG）を旅行�
 
 TripHaptic.playbackFinished は Core Haptics の内部キューから直接呼ばれる。nonisolated と @Sendable を保ち、エンジンの参照と連打防止フラグの解除だけを MainActor で実行する。
 
-地図での旅行開始は MapLongPressGesture → TripStartSwipe → TravelModeStore.start。押下中は TripHoldHaptic が連続振動し、解放・割込・画面消失時に停止。長押し後は認識器の位置を固定し、ボタンのみ指に追従。上48pt以上・左右48pt以内で68pt上の枠に吸着し、離すと開始。MapTripBadge は旅行中に最初の街が判明したときも標識を3秒間表示。アクセシビリティの決定操作と設定画面からも開始可能。TravelCard はロック画面と展開したDynamic Islandで緑の道路標識を共用する。
+地図での旅行開始は MapLongPressGesture → TripStartSwipe → TravelModeStore.start。押下中は TripHoldHaptic が連続振動し、解放・割込・画面消失時に停止。長押し後は認識器の位置を固定し、ボタンのみ指に追従。上48pt以上・左右48pt以内で68pt上の枠に吸着し、離すと開始。MapTripBadge は旅行中に最初の街が判明したときも標識を3秒間表示。アクセシビリティの決定操作と設定画面からも開始可能。短いタップ（TripStartSwipe.isTap）では開始せず、ボタンを跳ねさせて行き先の枠を1.6秒見せる。TravelCard はロック画面と展開したDynamic Islandで緑の道路標識を共用する。
 
 TravelSignStyle は TravelModeStore が travel.signStyle に保存し、進行中の旅行の ContentState に反映する。地図の標識、ロック画面、展開した Dynamic Island で共有し、旧版は高速道路風。駅名標の読みは市区町村マスタから取得する。
 

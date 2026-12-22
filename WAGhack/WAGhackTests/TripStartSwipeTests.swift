@@ -55,4 +55,10 @@ struct TripStartSwipeTests {
         swipe.handle(.cancelled)
         #expect(swipe.lift == 0 && !swipe.isHolding)
     }
+
+    @Test func 短く動かさず離した時だけタップとして案内する() {
+        #expect(TripStartSwipe.isTap(duration: 0.1, offset: .zero))
+        #expect(!TripStartSwipe.isTap(duration: 0.5, offset: .zero))
+        #expect(!TripStartSwipe.isTap(duration: 0.1, offset: up))
+    }
 }
