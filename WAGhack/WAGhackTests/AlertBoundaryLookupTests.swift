@@ -23,11 +23,14 @@ struct AlertBoundaryLookupTests {
         #expect(await lookup.lookup(sample(141.35, 43.06)) == .inside("01101"))
     }
 
-    @Test func 海や境界付近では保留し大きな離島と索引欠損は従来経路へ戻す() async {
+    @Test func 海や境界付近では保留し索引欠損だけ従来経路へ戻す() async {
         let lookup = AlertBoundaryLookup()
         #expect(await lookup.lookup(sample(150, 39)) == .uncertain)
         #expect(await lookup.lookup(sample(139.76, 35.66)) == .uncertain)
-        #expect(await lookup.lookup(sample(142.19, 27.08)) == .unavailable)
+        // 島の多い市町村も端末内で判定する(以前は候補が64KiBを超えて住所照合へ戻っていた)。
+        #expect(await lookup.lookup(sample(142.19, 27.08)) != .unavailable)
+        #expect(await lookup.lookup(sample(129.8696, 32.7523)) == .inside("42201"))
+        #expect(await lookup.lookup(sample(141.3028, 38.4345)) == .inside("04202"))
         let missing = AlertBoundaryLookup(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         #expect(await missing.lookup(sample(139.76)) == .unavailable)
     }

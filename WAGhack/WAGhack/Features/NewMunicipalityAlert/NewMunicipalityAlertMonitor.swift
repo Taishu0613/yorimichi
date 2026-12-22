@@ -47,6 +47,9 @@ final class NewMunicipalityAlertMonitor: NSObject {
     private static let prefectureHistoryKey = "newMunicipalityAlert.prefectureHistory"
     private static let autoRecordKey = "autoRecord.isEnabled"
     private static let flightStateKey = "newMunicipalityAlert.flightState"
+    /// 境界の近くで保留した位置の精度がこれより粗ければ、GPSで測り直す(m)。Wi-Fiの位置(65m前後)は測り直し、
+    /// GPSの位置(5〜20m)はそれ以上良くならないので測り直さない。
+    static let borderRetryAccuracy: CLLocationAccuracy = 30
     /// ユーザーが選んだモード。端末ごとの設定なのでUserDefaultsに保存する。
     private(set) var mode: NewMunicipalityAlertMode
     private(set) var locationAuthorization: CLAuthorizationStatus
@@ -219,6 +222,10 @@ final class NewMunicipalityAlertMonitor: NSObject {
             case .uncertain:
                 if location.horizontalAccuracy > AutoRecordPolicy.maximumHorizontalAccuracy {
                     requestBetterLocation(location)
+                } else if location.horizontalAccuracy > Self.borderRetryAccuracy {
+                    // 境界の近くで判定を保留した。裏では次の「大幅な位置の変化」まで数分〜来ないこともあり、
+                    // 境界近くの目的地に着いて止まると初訪問に気づけない。GPSで1回だけ測り直す(1分に1回まで)。
+                    requestBetterLocation(location, accuracy: kCLLocationAccuracyNearestTenMeters)
                 }
                 return
             case .inside(let code):
@@ -509,14 +516,14 @@ extension NewMunicipalityAlertMonitor: CLLocationManagerDelegate {
         checkAfterPreciseLocationRequest(location)
     }
 
-    private func requestBetterLocation(_ location: CLLocation) {
+    private func requestBetterLocation(_ location: CLLocation, accuracy: CLLocationAccuracy = kCLLocationAccuracyHundredMeters) {
         guard coarseLocationAwaitingPrecision == nil,
               checks.allowPrecision(at: .now, tracking: isHighSpeedTracking) else { return }
         coarseLocationAwaitingPrecision = location
         precisionBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "NewMunicipalityAlert.precise") { [weak self] in
             self?.finishPreciseLocationRequest()
         }
-        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        locationManager.desiredAccuracy = accuracy
         locationManager.requestLocation()
     }
 
