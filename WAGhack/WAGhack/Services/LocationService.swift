@@ -49,10 +49,16 @@ final class LocationService {
                 return nil
             }
             while let result = try await group.next() {
-                // 待ちきれなかった(nil)場合は、まだ1件も届いていなければ届くまで待ち続ける(従来どおり)。
                 if let location = result ?? latest.location {
                     group.cancelAll()
                     return location
+                }
+                // 待ちきれず、まだ1件も届いていない。測位できないと知らされていれば失敗にし、
+                // そうでなければ届くまで待ち続ける(従来どおり)。
+                latest.hasTimedOut = true
+                if latest.isUnavailable {
+                    group.cancelAll()
+                    throw LocationServiceError.locationUnavailable
                 }
             }
             throw LocationServiceError.locationUnavailable
@@ -82,11 +88,16 @@ final class LocationService {
             if update.authorizationDenied { throw LocationServiceError.authorizationDenied }
 
             if update.locationUnavailable {
+                // 測位を始めた直後や屋内では一時的に知らされることがあり、すぐ失敗にすると数秒後に届く位置を
+                // 待たずにエラーを見せてしまう。待ち時間(`maximumWaitForFreshLocation`)を過ぎるまでは待ち続ける。
+                latest.isUnavailable = true
+                guard latest.hasTimedOut else { continue }
                 if let location = latest.location { return location }
                 throw LocationServiceError.locationUnavailable
             }
 
             guard let location = update.location, location.horizontalAccuracy >= 0 else { continue }
+            latest.isUnavailable = false
             if Self.isFreshAndPrecise(location, now: .now) {
                 return location
             }
@@ -134,6 +145,10 @@ final class LocationService {
 @MainActor
 private final class LatestLocation {
     var location: CLLocation?
+    /// 最後の知らせが「今は測位できない」だったか。
+    var isUnavailable = false
+    /// 新しく精度の足りた位置を待つ時間を過ぎたか。
+    var hasTimedOut = false
 }
 
 enum LocationServiceError: LocalizedError {

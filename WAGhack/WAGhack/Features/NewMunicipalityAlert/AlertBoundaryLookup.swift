@@ -6,7 +6,7 @@ nonisolated enum AlertBoundaryResult: Equatable, Sendable {
     case inside(String)
     /// 境界付近・海上・所属未定地は通知や自動記録を保留する。
     case uncertain
-    /// 索引が使えない・読み出し上限超過時だけ、従来の頻度で住所を照合できる。
+    /// 索引が使えない・読み込みに失敗した時だけ、従来の頻度で住所を照合できる。
     case unavailable
 }
 
@@ -23,14 +23,13 @@ actor AlertBoundaryLookup {
     private let root: URL
     private var index: Data?
     private var invalidIndex = false
-    // 通知・自動記録は従来どおり64KiB。旅行中と、WatchやSiriで街を尋ねた時は離島の多い県でも判定できるよう
-    // 同梱索引の候補合計の最大値（約623KiB）を上回る枠を用意する。
-    private enum Purpose: Int {
-        case alert = 65_536
-        case travel = 786_432
-    }
+    private var anchor: (center: CLLocationCoordinate2D, radius: Double, code: String)?
 
-    private var anchor: (purpose: Purpose, center: CLLocationCoordinate2D, radius: Double, code: String)?
+    /// 一度に読む候補の合計の上限。同梱索引の候補合計の最大値(約623KiB)を上回る値にしてある。
+    /// 以前の64KiBでは、長崎市・石巻市・今治市・鳥羽市など島の多い沿岸の約90市町村が1件だけで上限を超え、
+    /// 初訪問の通知と自動記録が通信での住所照合へ戻っていた。読むのは位置が届いた時だけで、街の中にいる間は
+    /// 前回の結果(anchor)を使うため読み直さない。
+    static let candidateByteLimit = 786_432
 
     init(root: URL = Bundle.main.resourceURL ?? Bundle.main.bundleURL) {
         self.root = root
@@ -42,31 +41,27 @@ actor AlertBoundaryLookup {
     }
 
     func lookup(_ location: CLLocation) -> AlertBoundaryResult {
-        switch resolve(location, for: .alert) {
+        switch travelLookup(location) {
         case .inside(let code): .inside(code)
         case .near, .uncertain: .uncertain
         case .unavailable: .unavailable
         }
     }
 
-    func travelLookup(_ location: CLLocation) -> TravelBoundaryResult {
-        resolve(location, for: .travel)
-    }
-
     /// WatchとSiriの単発の問い合わせ用。境界までの余裕がない点では答えない。
     func currentTown(_ location: CLLocation) -> String? {
-        guard case .inside(let code) = resolve(location, for: .travel) else { return nil }
+        guard case .inside(let code) = travelLookup(location) else { return nil }
         return code
     }
 
-    private func resolve(_ location: CLLocation, for purpose: Purpose) -> TravelBoundaryResult {
+    func travelLookup(_ location: CLLocation) -> TravelBoundaryResult {
         let point = location.coordinate
         guard CLLocationCoordinate2DIsValid(point), (0...1_000).contains(location.horizontalAccuracy) else {
             return .uncertain
         }
         // 測位精度は誤差の上限ではない。LOD4の簡略化(20m)も考慮して余裕を取る。
         let margin = location.horizontalAccuracy + 50
-        if let anchor, anchor.purpose == purpose, Self.distance(point, anchor.center) + margin < anchor.radius {
+        if let anchor, Self.distance(point, anchor.center) + margin < anchor.radius {
             return .inside(anchor.code)
         }
         anchor = nil
@@ -85,7 +80,7 @@ actor AlertBoundaryLookup {
                 return .unavailable
             }
         }
-        guard let index, let matches = Self.candidates(in: index, at: point, byteLimit: purpose.rawValue) else { return .unavailable }
+        guard let index, let matches = Self.candidates(in: index, at: point) else { return .unavailable }
         do {
             var match: (radius: Double, code: String)?
             for row in matches {
@@ -94,13 +89,12 @@ actor AlertBoundaryLookup {
                 // 所属未定地のコードは都道府県と重複する。複数区域に重なる点も確定しない。
                 guard row.code % 1_000 != 0, match == nil else { return .uncertain }
                 let radius = Self.clearance(from: point, in: polygon)
-                if purpose == .alert && radius <= margin { return .uncertain }
                 match = (radius, area.code)
             }
             guard let match else { return .uncertain }
             // 最後まで候補を走査し、重複区域を除外してから表示候補にする。候補は再利用しない。
             guard match.radius > margin else { return .near(match.code) }
-            anchor = (purpose, point, match.radius, match.code)
+            anchor = (point, match.radius, match.code)
             return .inside(match.code)
         } catch {
             return .unavailable
@@ -114,14 +108,14 @@ actor AlertBoundaryLookup {
     }
 
     /// SHA256の後に28バイトずつ。緯度経度は外側に丸めた百万分の一度。候補全体の上限を読む前に確認する。
-    private static func candidates(in index: Data, at point: CLLocationCoordinate2D, byteLimit: Int) -> [Row]? {
+    private static func candidates(in index: Data, at point: CLLocationCoordinate2D) -> [Row]? {
         let x = point.longitude * 1_000_000
         let y = point.latitude * 1_000_000
         return index.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> [Row]? in
             func word(_ offset: Int) -> UInt32 {
                 UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
             }
-            var remaining = byteLimit
+            var remaining = candidateByteLimit
             var rows: [Row] = []
             for i in stride(from: 32, to: bytes.count, by: 28) {
                 guard Double(Int32(bitPattern: word(i))) <= x, Double(Int32(bitPattern: word(i + 8))) >= x,

@@ -62,7 +62,7 @@ SavedPlacesScreen は MapScreen の ExplorationSummary と SwiftData の記録�
 
 RecordPrefectureRow は Shapes.xcassets の TravelShape（県別SVG）を旅行モードと共用する。VisitStamp は県ごとにLOD3（50m）の境界を読み、96pt基準に間引いて保持し、角を丸めず描く。
 
-旅行中は AlertBoundaryLookup.travelLookup（候補合計768KiBまで）→ TravelBoundaryPolicy → TravelModeStore → 地図とライブアクティビティ。境界付近は精度80m以内で同じ街を1〜20秒間隔、15m以上離れた2点で確認。表示中の街と同じなら1点、まだ街を出していなければ止まったままの2点で確認する。表示変更後12秒は候補だけで再変更しない。確定した点はすぐ反映し、県境通知とWatchへの送信は確定時のみ。通知・自動記録の照合は従来の64KiB上限を維持。WristBridge と VoiceLocation は AlertBoundaryLookup.currentTown（同じ768KiB）で、確定した街だけを答える。
+旅行中は AlertBoundaryLookup.travelLookup（候補合計768KiBまで）→ TravelBoundaryPolicy → TravelModeStore → 地図とライブアクティビティ。境界付近は精度80m以内で同じ街を1〜20秒間隔、15m以上離れた2点で確認。表示中の街と同じなら1点、まだ街を出していなければ止まったままの2点で確認する。表示変更後12秒は候補だけで再変更しない。確定した点はすぐ反映し、県境通知とWatchへの送信は確定時のみ。通知・自動記録の照合も同じ上限を使う。WristBridge と VoiceLocation は AlertBoundaryLookup.currentTown（同じ768KiB）で、確定した街だけを答える。
 
 旅行中の標識と通知。設定からの開始・標識再表示・終了は TripHaptic を使用。地図は表示中の街、背景の BorderNotice は確定した街を参照。TripArrivals が初回と同じ街への往復を抑制し、県境と市区町村は1件に統合。初訪問との重複は同じ街で60秒抑え、初訪問が後なら BorderNotice.postFirstVisit が旅行の通知と置き換える。音は BorderNotice.rings が県境と未記録の街に限る。TripLimitNotice は8時間の時間制限による終了を知らせ、タップは TravelAutomation が受けて旅行を始め直す。
 
