@@ -12,11 +12,20 @@ final class LocationService {
     private let locationManager = CLLocationManager()
     private let logger = Logger(subsystem: "com.wakasugi.yorimichi", category: "Location")
 
+    var authorizationStatus: CLAuthorizationStatus { locationManager.authorizationStatus }
+
+    // 端末全体の設定確認は同期処理なので、画面操作を止めないようメインアクターから外す。
+    @concurrent
+    private static func servicesEnabled() async -> Bool {
+        CLLocationManager.locationServicesEnabled()
+    }
+
     func currentLocation() async throws -> CLLocation {
-        guard CLLocationManager.locationServicesEnabled() else {
+        guard await Self.servicesEnabled() else {
             throw LocationServiceError.servicesDisabled
         }
 
+        try Task.checkCancellation()
         switch locationManager.authorizationStatus {
         case .denied:
             throw LocationServiceError.authorizationDenied
@@ -68,13 +77,9 @@ final class LocationService {
     private func waitForFreshPreciseLocation(recordingInto latest: LatestLocation) async throws -> CLLocation? {
         // iOS 17以降のAsyncSequenceを使い、必要な1件を得た時点で監視を終了する。
         for try await update in CLLocationUpdate.liveUpdates(.default) {
-            if update.authorizationDenied || update.authorizationDeniedGlobally {
-                throw LocationServiceError.authorizationDenied
-            }
-
-            if update.authorizationRestricted {
-                throw LocationServiceError.authorizationRestricted
-            }
+            if update.authorizationDeniedGlobally { throw LocationServiceError.servicesDisabled }
+            if update.authorizationRestricted { throw LocationServiceError.authorizationRestricted }
+            if update.authorizationDenied { throw LocationServiceError.authorizationDenied }
 
             if update.locationUnavailable {
                 if let location = latest.location { return location }

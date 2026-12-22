@@ -12,6 +12,35 @@ extension MapScreen {
         return !hasMunicipalityRecord && !hasExplicitRecord
     }
 
+    var deferredMunicipality: Municipality? {
+        guard let municipality = viewModel.currentVisit?.municipality,
+              ceremony.deferredCode == municipality.code, !isCurrentPlaceVisited else { return nil }
+        return municipality
+    }
+
+    func deferCurrentVisit() {
+        guard let municipality = viewModel.currentVisit?.municipality else { return }
+        ceremony.deferVisit(code: municipality.code)
+    }
+
+    func resumeCurrentVisit() {
+        guard deferredMunicipality != nil, !viewModel.isBusy else { return }
+        ceremony.resumeVisit()
+        if isFirstPrefectureVisit {
+            presentPrefectureIntro()
+        } else {
+            ceremony.isMunicipalityInvitationPresented = true
+        }
+    }
+
+    /// 市区町村を記録すれば都道府県も訪問済みになる。県単独のデータは作らない。
+    func recordFirstTown() {
+        guard !viewModel.isBusy, viewModel.currentVisit != nil else { return }
+        ceremony.isPrefectureIntroPresented = false
+        preferredProgressPage = .municipalities
+        saveVisit(trigger: .firstVisitInvitation)
+    }
+
     func refreshLocation() {
         guard !viewModel.isBusy else { return }
         camera.focusTask?.cancel()
@@ -49,7 +78,7 @@ extension MapScreen {
     /// 現在地が初めての都道府県に変わったら、記録ボタンを待たずに真っ先にこのシートを見せる。
     /// ピン選択中や旅の記録を広げている最中、設定を開いている最中は、そちらの表示を優先して割り込まない。
     func handlePrefectureVisitChange() {
-        guard !sheets.isSheetExpanded, !sheets.isSettingsPresented, selectedPlace == nil, isFirstPrefectureVisit else { return }
+        guard !sheets.isSheetExpanded, !sheets.isSettingsPresented, selectedPlace == nil, isFirstPrefectureVisit, deferredMunicipality == nil else { return }
         performAfterJapanIntro { presentPrefectureIntro() }
     }
 
@@ -66,7 +95,7 @@ extension MapScreen {
     func handleMunicipalityVisitChange(pulsesFirst: Bool = false) {
         guard !sheets.isSheetExpanded, !sheets.isSettingsPresented, selectedPlace == nil,
               let code = viewModel.currentVisit?.municipality.code,
-              !isCurrentPlaceVisited, !isFirstPrefectureVisit
+              !isCurrentPlaceVisited, !isFirstPrefectureVisit, ceremony.deferredCode != code
         else { return }
         guard pulsesFirst else {
             performAfterJapanIntro { ceremony.isMunicipalityInvitationPresented = true }
@@ -137,14 +166,14 @@ extension MapScreen {
             guard !Task.isCancelled else { return }
             if let action {
                 action()
-            } else if viewModel.currentVisit == nil {
+            } else if viewModel.currentVisit == nil, viewModel.locationIssue == nil {
                 refreshLocation()
             }
         }
     }
 
     /// 都道府県の記録と市区町村の記録は完全に独立している。ここでは都道府県だけを記録し、
-    /// 現在地の市区町村自体は(この後改めて「この場所を記録する」を押すまで)保存しない。
+    /// 現在地の市区町村自体は(この後改めて街の記録ボタンを押すまで)保存しない。
     /// 都道府県ごと初めての場合、市区町村も必ず未訪問なので、確認直後にその誘いのシートへ繋げる。
     func confirmPrefectureVisit() {
         ceremony.isPrefectureIntroPresented = false

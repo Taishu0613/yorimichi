@@ -104,8 +104,7 @@ extension MapScreen {
         sheets.reset()
         selectedPlaceID = nil
         // ピン選択中・旅の記録展開中(「みどころを見る」からの遷移含む)は儀式シートの表示を
-        // 見送っているため、フッターに戻った直後に改めて提示し直す。誘いシートを記録の
-        // 唯一の入口にするには、見送った分をここで必ず回収する必要がある。
+        // 保留するため、フッターに戻った時に再判定する。本人が見送った街では再表示しない。
         handlePrefectureVisitChange()
         handleMunicipalityVisitChange()
     }

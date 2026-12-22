@@ -7,6 +7,15 @@ import Observation
 @Observable
 final class SavedPlacesStore {
     var deletionErrorMessage: String?
+    private(set) var pendingDeletion: [SavedPlace] = []
+
+    func requestDeletion(_ places: [SavedPlace]) {
+        pendingDeletion = places
+    }
+
+    func cancelDeletion() {
+        pendingDeletion = []
+    }
 
     // 集計の控えは画面の`body`の中で書き換えるので、観測の対象から外す。観測していると、書き換えるたびに
     // その画面の描き直しが起き、描き直しがさらに描き直しを呼ぶ形になりうる(iOS 27の実機で、旅の記録から

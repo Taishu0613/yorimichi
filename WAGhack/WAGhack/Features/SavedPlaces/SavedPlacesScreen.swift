@@ -58,6 +58,29 @@ struct SavedPlacesScreen: View {
                 .padding(16)
                 .popCard(shadow: Pop.yellow.opacity(0.7))
 
+                if !savedPlaces.isEmpty {
+                    PopSectionHeader(title: "最近の記録", marker: Pop.themeSoft)
+                    ForEach(savedPlaces.prefix(3)) { place in
+                        PopNavigationCard {
+                            MunicipalityDetailScreen(municipality: place.municipality, fallbackName: place.address)
+                        } label: {
+                            HStack(spacing: 12) {
+                                if let municipality = place.municipality {
+                                    VisitStamp(code: municipality.code, store: silhouetteStore, size: 48)
+                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(place.displayName).font(.headline)
+                                    Text(place.savedAt, style: .date)
+                                        .font(.subheadline)
+                                        .foregroundStyle(Pop.muted)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    PopFootnote("地図で街を長押しして、浮かんだ形を上にはらうと、街の図鑑が開きます。")
+                }
+
                 ShareMapEntryCard { isPresentingShare = true }
 
                 PopFootnote("都道府県を記録するか、1つでも市区町村を訪れると制覇としてカウントします。政令指定都市は区単位で数え、区を1つ訪れると市も訪問済みになります。")
@@ -68,7 +91,7 @@ struct SavedPlacesScreen: View {
                 PopSectionHeader(title: "記録した都道府県")
 
                 if summary.visitedPrefectures.isEmpty {
-                    Label("マップの「この場所を記録する」から旅をはじめよう", systemImage: "location.circle")
+                    Label("地図で今いる街の名前を確認して、最初の街を記録しましょう。", systemImage: "location.circle")
                         .font(.subheadline)
                         .foregroundStyle(Pop.muted)
                 }
@@ -94,7 +117,7 @@ struct SavedPlacesScreen: View {
                         // カードはListのスワイプ削除が使えないため、長押しのメニューから削除する。
                         .contextMenu {
                             Button("記録を削除", systemImage: "trash", role: .destructive) {
-                                store.delete([place], from: modelContext)
+                                store.requestDeletion([place])
                             }
                         }
                     }
@@ -120,6 +143,7 @@ struct SavedPlacesScreen: View {
             // 旅の記録は日本全体の記録なので全国のカードから始める。都道府県・政令指定都市にはシェア画面で切り替えられる。
             ShareCardSheet(entry: .region(.japan), silhouetteStore: silhouetteStore)
         }
+        .confirmVisitDeletion(store: store, context: modelContext)
         .alert("削除できませんでした", isPresented: Binding(
             get: { store.deletionErrorMessage != nil },
             set: { if !$0 { store.deletionErrorMessage = nil } }

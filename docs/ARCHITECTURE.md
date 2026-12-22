@@ -4,7 +4,14 @@
 | 症状 | 入口 → 実装 | 関連テスト |
 |---|---|---|
 | 起動・同期 | WAGhackApp → ContentView → Services/MunicipalityMasterImporter と MunicipalityMasterStore | MunicipalityMasterSyncGateTests、WAGhackTests |
+| 更新履歴・新着 | SettingsScreen → AppUpdate・UpdateHistoryScreen | AppUpdateTests |
+| 初回案内・再読 | ContentView → TutorialGate → TutorialScreen、設定の SettingsScreen → TutorialScreen | TutorialGateTests |
+| レビュー | MapScreen+Footer → ReviewRequestGate → MapScreen の reviewRequest、SettingsScreen → App Store | ReviewRequestGateTests |
 | 地図移動・長押し | Features/Map/MapScreen+MapLayer → MapScreen+Camera・MapScreen+LongPress → MunicipalityBoundaries/MunicipalityPuzzleStore → Data/BoundaryRepository | MunicipalityBoundaryTests、BoundaryFrameNetworkTests、BoundaryRenderingTests |
+| 位置情報の再許可 | LocationService → MapViewModel.locationIssue → JapanFirstVisitSheet・MapCurrentPlaceCard → LocationAccessGuide、復帰時は MapScreen で再判定 | LocationAccessIssueTests |
+| 見送り・再開 | MapScreen+Visits → MapVisitPresentation → MapScreen+Footer・MapCurrentPlaceCard | VisitExperienceTests |
+| 訪問スタンプ | MapScreen+MapLayer → VisitMarkers・VisitStamp → SilhouetteMapStore、初訪問とSavedPlacesScreenで共用 | VisitExperienceTests |
+| 削除確認 | SavedPlacesScreen・PrefectureExplorationScreen・TokyoSpecialWardsExplorationScreen → VisitDeletion → SavedPlacesStore | VisitExperienceTests |
 | 現在地・記録 | MapViewModel → AddressResolver、MunicipalityMatcher → MapVisitRecorder | MapVisitRecorderTests |
 | 旅の記録・踏破率 | Features/SavedPlaces → Shared/Exploration/ExplorationProgress | ExplorationProgressTests |
 | 通知・自動記録 | Features/NewMunicipalityAlert → AlertCheckPolicy・AlertBoundaryLookup → Premium/PremiumStore、MapVisitRecorder | AlertBoundaryLookupTests、AlertCheckPolicyTests、NewMunicipalityAlertPolicyTests、AutoRecordTests |

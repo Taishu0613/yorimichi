@@ -5,6 +5,9 @@ import SwiftUI
 extension MapScreen {
     var footer: some View {
         MapCurrentPlaceCard(
+            locationIssue: viewModel.locationIssue,
+            deferredTown: deferredMunicipality?.municipalityName,
+            resumeVisit: resumeCurrentVisit,
             // 記録中・更新済みの間は、currentVisitの差し替えや@Queryへの反映のタイミングに左右されず
             // ボタン自体を残し、押したボタンの状態遷移を最後まで見届けられるようにする。
             isVisited: isCurrentPlaceVisited || rerecordButtonPhase != .idle,
@@ -40,11 +43,14 @@ extension MapScreen {
         .sheet(isPresented: $ceremony.isPrefectureIntroPresented) {
             PrefectureFirstVisitSheet(
                 prefectureName: viewModel.currentVisit?.municipality.prefectureName ?? "",
-                confirm: confirmPrefectureVisit
+                townName: viewModel.currentVisit?.municipality.municipalityName ?? "",
+                recordTown: recordFirstTown,
+                confirm: confirmPrefectureVisit,
+                deferVisit: deferCurrentVisit
             )
             .measuredSheetHeight($ceremony.prefectureIntroHeight)
             .presentationBackground(Pop.paper)
-            // ボタン(confirm)以外では閉じられないようにする。ドラッグで動かせる見た目も紛らわしいので消す。
+            // 見送るときは明示的なボタンで街のコードを記憶する。
             .interactiveDismissDisabled()
         }
         .sheet(isPresented: $ceremony.isMunicipalityInvitationPresented) {
@@ -58,7 +64,7 @@ extension MapScreen {
                             ceremony.isMunicipalityInvitationPresented = false
                             handleSaveTap()
                         }),
-                        dismiss: { ceremony.isMunicipalityInvitationPresented = false },
+                        dismiss: deferCurrentVisit,
                         showDetail: {
                             ceremony.isMunicipalityInvitationPresented = false
                             showMunicipalityDetailAfterCeremony(municipality)
@@ -68,15 +74,18 @@ extension MapScreen {
             }
             .measuredSheetHeight($ceremony.municipalityInvitationHeight)
             .presentationBackground(Pop.paper)
-            // 記録する/みどころを見る、以外では閉じられないようにする。この誘いシートが
-            // 未訪問の場所を記録する唯一の入口なので、スワイプで取りこぼせないようにする。
+            // 「今は記録しない」でのみ見送りを記憶し、閉じた後に地図へ再開ボタンを出す。
             .interactiveDismissDisabled()
         }
         .sheet(isPresented: $ceremony.isMunicipalityCelebrationPresented, onDismiss: {
             // 「みどころを見る」で詳細へ進んだ場合(sheetPathが積まれている)は、読んでいる最中に割り込まない。
             // その場合の案内は次の初訪問のお祝いの後に回る。
             if sheets.sheetPath.isEmpty {
-                onFirstVisitCelebrationFinished(savedPlaces.lazy.filter { $0.municipality != nil }.count)
+                onFirstVisitCelebrationFinished()
+                // 通知の案内が開けば地図が非アクティブになり、評価の依頼は次の初訪問に回る。
+                reviewRequestGate.firstVisitCelebrationDidFinish(
+                    visitedMunicipalityCount: savedPlaces.lazy.filter { $0.municipality != nil }.count
+                )
             }
         }) {
             // 誘いシートと同じ理由で、measuredSheetHeightは`if let`の外(Group)に付ける。
@@ -100,6 +109,7 @@ extension MapScreen {
                     )
                 }
             }
+            .environment(silhouetteStore)
             .measuredSheetHeight($ceremony.municipalityCelebrationHeight)
             .presentationBackground(Pop.paper)
         }
@@ -115,10 +125,14 @@ private struct MeasuredSheetHeight: ViewModifier {
     @Binding var height: CGFloat
 
     func body(content: Content) -> some View {
-        content
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .presentationDetents([.height(height)])
+        // 小さな端末や大きな文字でも、末尾の「今は記録しない」までたどり着けるようにする。
+        ScrollView {
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
     }
 }
 

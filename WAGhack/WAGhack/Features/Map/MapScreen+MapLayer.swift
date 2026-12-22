@@ -106,13 +106,9 @@ extension MapScreen {
                 )
                 UserAnnotation()
                 if showsPlacePins {
-                    ForEach(savedPlaces) { place in
-                        Marker(place.displayName, systemImage: "checkmark", coordinate: place.coordinate)
-                            .tint(selectedPlaceID == place.persistentModelID ? .teal : .orange)
-                            .tag(place.persistentModelID)
-                    }
+                    VisitMarkers(places: savedPlaces, selection: selectedPlaceID, store: silhouetteStore, stampRegion: stampRegion)
                 }
-                // Markerとは別に、再記録した場所の上に吹き出しを重ねる。Marker自体の見た目は変えない。
+                // 再記録した場所の上に吹き出しを重ねる。
                 // 選択用のtagを付けないので、地図の選択(selectedPlaceID)には関わらない。
                 // 記録した直後の手応えなので、ピンを隠していても出す。
                 if let confirmation = ceremony.rerecordConfirmation, confirmation.stage != .updated,

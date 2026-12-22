@@ -92,6 +92,24 @@ final class MapSheetState {
 
 @MainActor @Observable
 final class MapVisitPresentation {
+    // 測位をやり直す一瞬のnilや設定の開閉では、見送った街を再び勧めない。
+    private(set) var deferredCode: String?
+
+    func deferVisit(code: String) {
+        deferredCode = code
+        arrivalTask?.cancel()
+        isMunicipalityInvitationPresented = false
+        isPrefectureIntroPresented = false
+    }
+
+    func updateDestination(_ code: String?) {
+        if let code, code != deferredCode { deferredCode = nil }
+    }
+
+    func resumeVisit() {
+        deferredCode = nil
+    }
+
     var isJapanIntroPresented = false
     var isPrefectureIntroPresented = false
     var isMunicipalityInvitationPresented = false

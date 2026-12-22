@@ -10,6 +10,9 @@ struct SettingsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isAutoRecordPurchasePresented = false
 
+    @AppStorage("updates.lastReadVersion") private var lastReadVersion = ""
+    @State private var isTutorialPresented = false
+
     var body: some View {
         NavigationStack {
             List {
@@ -18,12 +21,41 @@ struct SettingsScreen: View {
                 SoundSettingsSection()
                 VisitBackupSection()
 
+                Section {
+                    NavigationLink {
+                        UpdateHistoryScreen()
+                            .onAppear {
+                                if AppUpdate.hasUnread(lastReadVersion: lastReadVersion) {
+                                    lastReadVersion = AppUpdate.latest.version
+                                }
+                            }
+                    } label: {
+                        Label("アップデートのお知らせ", systemImage: "megaphone")
+                    }
+                    .badge(AppUpdate.hasUnread(lastReadVersion: lastReadVersion) ? Text("新着") : nil)
+                    Button {
+                        isTutorialPresented = true
+                    } label: {
+                        Label("使い方を見返す", systemImage: "book.closed")
+                    }
+                    Link(destination: ReviewRequestGate.ratingURL) {
+                        Label("App Storeで評価する", systemImage: "star")
+                    }
+                } header: {
+                    PopSectionHeader(title: "よりみちについて", marker: Pop.themeSoft)
+                } footer: {
+                    Text("星だけの評価でも大丈夫です。コメントは任意です。")
+                }
+
                 // マップの市区町村ポリゴンの出典(CC BY 4.0の表示義務)。地図の上は操作部品で埋まっているため、ここに置く。
                 Section {
                     BoundaryAttributionView()
                 } header: {
                     PopSectionHeader(title: "地図の境界データ", marker: Pop.themeSoft)
                 }
+            }
+            .fullScreenCover(isPresented: $isTutorialPresented) {
+                TutorialScreen(isReplay: true) { isTutorialPresented = false }
             }
             .autoRecordPurchaseSheet(isPresented: $isAutoRecordPurchasePresented)
             // 行のボタンや閉じるボタンの色を、地図のポリゴンと同じテーマ色にそろえる(既定の青にしない)。

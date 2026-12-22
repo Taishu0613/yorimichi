@@ -51,7 +51,7 @@ enum BadgeCatalog {
             unit: "市区町村",
             artwork: BadgeArtwork(symbolName: "shoeprints.fill", secondarySymbolName: "signpost.right.fill", primary: .teal, accent: .mint),
             conditionText: { _ in "市区町村をひとつ訪れる" },
-            hint: "地図の下の「この場所を記録する」から、今いる街を記録してみよう。"
+            hint: "地図に出た街の名前を確かめて、今いる街を記録してみよう。"
         ),
         BadgeDefinition(
             id: .footprintCollector,

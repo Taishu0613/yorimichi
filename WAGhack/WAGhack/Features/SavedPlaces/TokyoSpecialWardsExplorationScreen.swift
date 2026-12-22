@@ -33,7 +33,7 @@ struct TokyoSpecialWardsExplorationScreen: View {
 
                     PopSectionHeader(title: "訪れた区", marker: TokyoSpecialWardsStyle.listColor.opacity(0.35))
                     if visitedWards.isEmpty {
-                        Text("マップの「この場所を記録する」から23区めぐりをはじめよう")
+                        Text("東京23区に着いたら、地図から今いる区を記録してみましょう。")
                             .font(.subheadline)
                             .foregroundStyle(Pop.muted)
                     }
@@ -57,6 +57,7 @@ struct TokyoSpecialWardsExplorationScreen: View {
         .background(Pop.paper.ignoresSafeArea())
         .navigationTitle(TokyoSpecialWards.name)
         .navigationBarTitleDisplayMode(.inline)
+        .confirmVisitDeletion(store: store, context: modelContext)
         .alert("削除できませんでした", isPresented: Binding(
             get: { store.deletionErrorMessage != nil },
             set: { if !$0 { store.deletionErrorMessage = nil } }
@@ -81,7 +82,7 @@ extension TokyoSpecialWardsExplorationScreen {
             .contextMenu {
                 Button("訪問を削除", systemImage: "trash", role: .destructive) {
                     let visits = savedPlaces.filter { $0.municipality?.code == ward.code }
-                    store.delete(visits, from: modelContext)
+                    store.requestDeletion(visits)
                 }
             }
         }
