@@ -70,7 +70,7 @@ enum NewMunicipalityAlertMessage {
 /// 開発者のサーバーは無く、SwiftDataはCloudKitで同期していないので、下の2文は実装と一致している。
 /// 通信先やデータの保存先を変えるときは、この文言も見直すこと。
 enum LocationUsageAssurance {
-    static let battery = "ふだんは大まかな位置の変化を受け取り、必要なときだけ位置を確かめ直します。高速移動を検知すると一時的に位置を追い、移動が落ち着くと通常の監視に戻ります。"
+    static let battery = "ふだんは大まかな位置の変化を受け取り、必要なときだけ位置を確かめ直します。車や電車での移動を検知すると一時的に位置を追い、移動が落ち着くと通常の監視に戻ります。"
     static let privacy = "位置情報は開発者に送りません。記録はこのiPhoneの中だけに保存します。"
 }
 

@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct TravelAutomationPolicyTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
-    private let fast = HighSpeedTrackingPolicy.minimumSpeed
+    private let fast = TravelAutomationPolicy.minimumSpeed
 
     @Test func 高速判定は閾値以上で直近二分以内かつ電源条件を満たす場合だけ() {
         var policy = TravelAutomationPolicy()

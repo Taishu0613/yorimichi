@@ -532,7 +532,7 @@
 				INFOPLIST_FILE = WAGhack/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "初訪問の通知・自動記録・旅行モードの自動開始を設定したとき、アプリを閉じている間も未記録の街への到着や高速移動を検知します。ふだんはGPSを動かし続けず大まかな位置だけを使います。新幹線や高速道路など時速80km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "初訪問の通知・自動記録・旅行モードの自動開始を設定したとき、アプリを閉じている間も未記録の街への到着や高速移動を検知します。ふだんはGPSを動かし続けず大まかな位置だけを使います。車や電車など時速40km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "現在地の地図表示と訪問記録に使います。旅行モード中は画面をロックしても位置情報を使い、今いる街を表示します。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "シェア用の画像や動画を写真に保存するために使います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -571,7 +571,7 @@
 				INFOPLIST_FILE = WAGhack/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "よりみち";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "初訪問の通知・自動記録・旅行モードの自動開始を設定したとき、アプリを閉じている間も未記録の街への到着や高速移動を検知します。ふだんはGPSを動かし続けず大まかな位置だけを使います。新幹線や高速道路など時速80km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "初訪問の通知・自動記録・旅行モードの自動開始を設定したとき、アプリを閉じている間も未記録の街への到着や高速移動を検知します。ふだんはGPSを動かし続けず大まかな位置だけを使います。車や電車など時速40km以上で移動している間だけGPSで細かく位置を確かめます。位置情報は開発者に送らず、記録はこのiPhoneの中だけに保存します。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "現在地の地図表示と訪問記録に使います。旅行モード中は画面をロックしても位置情報を使い、今いる街を表示します。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "シェア用の画像や動画を写真に保存するために使います。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

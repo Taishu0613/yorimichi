@@ -212,16 +212,24 @@ struct HighSpeedTrackingPolicyTests {
     private let policy = HighSpeedTrackingPolicy()
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    @Test func 時速80km以上で追い始め遅いまま10分続いたらやめる() {
-        let fast = policy.decide(isTracking: false, speed: 80 / 3.6, at: now, lastFastAt: nil)
+    @Test func 時速40km以上で追い始め遅いまま10分続いたらやめる() {
+        let fast = policy.decide(isTracking: false, speed: 40 / 3.6, at: now, lastFastAt: nil, isLowPowerMode: false)
         #expect(fast == .init(shouldTrack: true, lastFastAt: now))
         // 駅での停車(数分)では追い続ける。
-        let stopped = policy.decide(isTracking: true, speed: 0, at: now.addingTimeInterval(5 * 60), lastFastAt: now)
+        let stopped = policy.decide(isTracking: true, speed: 0, at: now.addingTimeInterval(5 * 60), lastFastAt: now, isLowPowerMode: false)
         #expect(stopped.shouldTrack)
-        let slow = policy.decide(isTracking: true, speed: 10, at: now.addingTimeInterval(10 * 60), lastFastAt: now)
+        let slow = policy.decide(isTracking: true, speed: 10, at: now.addingTimeInterval(10 * 60), lastFastAt: now, isLowPowerMode: false)
         #expect(!slow.shouldTrack)
         // 遅ければ追い始めない。
-        #expect(!policy.decide(isTracking: false, speed: 70 / 3.6, at: now, lastFastAt: nil).shouldTrack)
+        #expect(!policy.decide(isTracking: false, speed: 35 / 3.6, at: now, lastFastAt: nil, isLowPowerMode: false).shouldTrack)
+    }
+
+    @Test func 低電力モードでは時速80km以上だけを追う() {
+        #expect(!policy.decide(isTracking: false, speed: 60 / 3.6, at: now, lastFastAt: nil, isLowPowerMode: true).shouldTrack)
+        #expect(policy.decide(isTracking: false, speed: 80 / 3.6, at: now, lastFastAt: nil, isLowPowerMode: true).shouldTrack)
+        // 途中で低電力モードになったら、時速80kmに届かないまま10分でやめる。
+        #expect(!policy.decide(isTracking: true, speed: 60 / 3.6, at: now.addingTimeInterval(10 * 60),
+                               lastFastAt: now, isLowPowerMode: true).shouldTrack)
     }
 }
 

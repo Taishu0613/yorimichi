@@ -2,6 +2,8 @@ import Foundation
 
 struct TravelAutomationPolicy: Codable, Equatable {
     private static let journeyGap: TimeInterval = 30 * 60
+    /// 旅行モードの自動開始の速さ。時速80km。普段の車移動では始めないよう、位置を追い始める速さ(`HighSpeedTrackingPolicy`)より高い。
+    static let minimumSpeed = 80 / 3.6
 
     var lastFast: Date?
     var suppressed = false
@@ -20,7 +22,7 @@ struct TravelAutomationPolicy: Codable, Equatable {
             suppressedAt = nil
             offeredAt = nil
         }
-        guard speed.isFinite, speed >= HighSpeedTrackingPolicy.minimumSpeed else { return }
+        guard speed.isFinite, speed >= Self.minimumSpeed else { return }
         lastFast = date
     }
 

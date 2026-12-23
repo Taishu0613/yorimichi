@@ -16,8 +16,8 @@ import UserNotifications
 ///   監視を開始し直す必要があり、`WAGhackApp`の初期化で`startIfEnabled()`を呼ぶ。
 /// - 裏で位置を受け取るには位置情報の「常に」許可が要る。「使用中のみ」では前面にある間しか届かない。
 ///
-/// - ただし「大幅な位置の変化」はおおむね5分に1回までしか届かないため、時速80km以上で動いている間だけは
-///   GPSで位置を追い続け、届いた位置で区域を調べる(`HighSpeedTrackingPolicy`)。新幹線で通り抜けた市区町村を取りこぼさないため。
+/// - ただし「大幅な位置の変化」はおおむね5分に1回までしか届かないため、時速40km以上(低電力モードでは80km以上)で動いている間だけは
+///   GPSで位置を追い続け、届いた位置で区域を調べる(`HighSpeedTrackingPolicy`)。車・電車・新幹線で通り抜けた市区町村を取りこぼさないため。
 ///
 /// 却下した案: `CLBackgroundActivitySession`+`CLLocationUpdate.liveUpdates`による常時追跡は、GPSを動かし続け
 /// 電池を大きく使う割に、市区町村の判定には精度が過剰なため採らなかった。
@@ -71,7 +71,7 @@ final class NewMunicipalityAlertMonitor: NSObject {
     /// 粗い位置の代わりに精度の良い位置を1回だけ求めている間、元の粗い位置を持つ(取れなかった時に使う)。
     @ObservationIgnored private var coarseLocationAwaitingPrecision: CLLocation?
     @ObservationIgnored private var precisionBackgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    /// 時速80km以上で動いている間、GPSで位置を追い続けているか。
+    /// 速く動いている間、GPSで位置を追い続けているか。
     @ObservationIgnored private var isHighSpeedTracking = false
     @ObservationIgnored private var lastFastAt: Date?
     @ObservationIgnored private let boundaries = AlertBoundaryLookup()
@@ -461,7 +461,8 @@ final class NewMunicipalityAlertMonitor: NSObject {
 
     private func updateHighSpeedTracking(speed: CLLocationSpeed?, at timestamp: Date) {
         let decision = HighSpeedTrackingPolicy().decide(
-            isTracking: isHighSpeedTracking, speed: speed, at: timestamp, lastFastAt: lastFastAt
+            isTracking: isHighSpeedTracking, speed: speed, at: timestamp, lastFastAt: lastFastAt,
+            isLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
         )
         lastFastAt = decision.lastFastAt
         if decision.shouldTrack {

@@ -201,7 +201,7 @@ final class TravelAutomation: NSObject {
         policy.observe(speed: speed, at: location.timestamp)
         if previousOffer != nil && policy.offeredAt == nil { clearOffer() }
         persist()
-        guard speed >= HighSpeedTrackingPolicy.minimumSpeed, ready else { return }
+        guard speed >= TravelAutomationPolicy.minimumSpeed, ready else { return }
         if foreground && UIApplication.shared.applicationState == .active {
             store?.start(automatic: true)
         } else if policy.offeredAt == nil && manager.authorizationStatus == .authorizedAlways {
