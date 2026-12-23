@@ -131,6 +131,7 @@ struct SavedPlacesScreen: View {
 
                 if summary.visitedPrefectures.isEmpty {
                     PopFootnote("地図で今いる街の名前を確認して、最初の街を記録しましょう。")
+                    PopFootnote("地図で街を長押しして、浮かんだ形を上にはらうと、街の図鑑が開きます。")
                 } else {
                     Section {
                         if areas.isEmpty {
