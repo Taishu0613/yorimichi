@@ -70,14 +70,23 @@ struct MapPresentationStateTests {
     }
 
     @Test func 横長で広い画面だけ旅の記録を横に並べる() {
+        typealias Layout = MapSidePanelLayout
         // iPhone Duoを開いた内側の画面(横向き)・iPadの横向き
-        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 951, height: 669)) == 361)
-        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 1366, height: 1024)) == 400)
+        #expect(Layout.geometry(forContainer: CGSize(width: 951, height: 669)) == .init(panelWidth: 361))
+        #expect(Layout.geometry(forContainer: CGSize(width: 1366, height: 1024)) == .init(panelWidth: 400))
         // 縦長(iPadの縦向き)と、並べると地図が狭すぎる幅
-        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 834, height: 1194)) == nil)
-        #expect(MapSidePanelLayout.panelWidth(forContainer: CGSize(width: 700, height: 500)) == nil)
-        #expect(!MapSidePanelLayout.usesSidePanel(horizontalSizeClass: .compact, panelWidth: 361))
-        #expect(MapSidePanelLayout.usesSidePanel(horizontalSizeClass: .regular, panelWidth: 361))
+        #expect(Layout.geometry(forContainer: CGSize(width: 834, height: 1194)) == nil)
+        #expect(Layout.geometry(forContainer: CGSize(width: 700, height: 500)) == nil)
+        #expect(!Layout.usesSidePanel(horizontalSizeClass: .compact, geometry: .init(panelWidth: 361)))
+        #expect(Layout.usesSidePanel(horizontalSizeClass: .regular, geometry: .init(panelWidth: 361)))
+    }
+
+    @Test func 半分折ったときは折り目の左に欄を収める() {
+        typealias Layout = MapSidePanelLayout
+        let size = CGSize(width: 951, height: 669)
+        #expect(Layout.geometry(forContainer: size, fold: 465.5...485.5) == .init(panelWidth: 465, foldWidth: 21))
+        // 端に寄りすぎた折り目では、折り目の無いときと同じ幅にする
+        #expect(Layout.geometry(forContainer: size, fold: 100...120) == .init(panelWidth: 361))
     }
 
     @Test func 記録前の誘いとお祝いの表示状態を区別する() {

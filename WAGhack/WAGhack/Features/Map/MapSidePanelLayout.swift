@@ -15,15 +15,48 @@ nonisolated enum MapSidePanelLayout {
     /// 画面の幅に対する欄の幅の割合。iPhone Duoの内側(横向き)で地図が6割ほど残る。
     static let panelWidthRatio: CGFloat = 0.38
 
-    /// 横の幅がregularのときに並べる欄の幅。縦長、または並べると地図が狭くなりすぎる広さならnil(シートにする)。
-    /// 画面の広さだけで決まるので、キーボードの出入りのように高さだけが少し変わっても値は変わらない。
-    static func panelWidth(forContainer size: CGSize) -> CGFloat? {
-        guard size.width >= size.height else { return nil }
-        let width = min(maximumPanelWidth, max(minimumPanelWidth, (size.width * panelWidthRatio).rounded()))
-        return size.width - width >= minimumMapWidth ? width : nil
+    /// 欄の幅と、欄と地図の間に空ける折り目の幅。
+    struct Geometry: Equatable, Sendable {
+        var panelWidth: CGFloat
+        /// iPhone Duoを半分折ったときの折り目(縦)の幅。折り目が無ければ0。
+        var foldWidth: CGFloat = 0
     }
 
-    static func usesSidePanel(horizontalSizeClass: UserInterfaceSizeClass?, panelWidth: CGFloat?) -> Bool {
-        horizontalSizeClass == .regular && panelWidth != nil
+    /// 横の幅がregularのときに並べる欄の大きさ。縦長、または並べると地図が狭くなりすぎる広さならnil(シートにする)。
+    /// 画面の広さだけで決まるので、キーボードの出入りのように高さだけが少し変わっても値は変わらない。
+    /// - Parameter fold: 画面を左右に分ける折り目の横の範囲(この画面の座標)。iPhone Duoを本のように半分折ったときだけある。
+    ///   あれば欄を折り目の左にちょうど収め、地図を折り目の右に置く(AppleのメモやメールのSplit Viewと同じ分け方)。
+    ///   どちらかが狭くなりすぎる位置の折り目なら、折り目の無いときと同じ幅にする。
+    static func geometry(forContainer size: CGSize, fold: ClosedRange<CGFloat>? = nil) -> Geometry? {
+        guard size.width >= size.height else { return nil }
+        if let fold {
+            let panelWidth = fold.lowerBound.rounded(.down)
+            if panelWidth >= minimumPanelWidth, size.width - fold.upperBound >= minimumMapWidth {
+                return Geometry(panelWidth: panelWidth, foldWidth: (fold.upperBound - panelWidth).rounded(.up))
+            }
+        }
+        let width = min(maximumPanelWidth, max(minimumPanelWidth, (size.width * panelWidthRatio).rounded()))
+        return size.width - width >= minimumMapWidth ? Geometry(panelWidth: width) : nil
+    }
+
+    static func usesSidePanel(horizontalSizeClass: UserInterfaceSizeClass?, geometry: Geometry?) -> Bool {
+        horizontalSizeClass == .regular && geometry != nil
+    }
+
+    /// 画面を左右に分ける折り目(iPhone Duoを本のように半分折ったときのヒンジ)の横の範囲。無ければnil。
+    /// 折り目はiOS 27.1からの`ReservedRegion`(division)で知らせられる。開き切ったときは無効になり、返ってこない。
+    /// 上下に分ける折り目(ノートパソコンのような折り方)は縦長の画面なので、欄は使わない(シートのまま)。
+    static func verticalFold(in proxy: GeometryProxy) -> ClosedRange<CGFloat>? {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            let size = proxy.size
+            return proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed)
+                .lazy
+                .map(\.frame)
+                .first { $0.height >= size.height / 2 && $0.width < size.width / 2 }
+                .map { max(0, $0.minX)...min(size.width, $0.maxX) }
+        }
+        #endif
+        return nil
     }
 }
