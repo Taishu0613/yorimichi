@@ -190,7 +190,7 @@ private struct LiftedAreaNarrowingPiece: View {
 
 /// 地図のビューの座標で作った`Path`を、置き方(`LiftedAreaPlacement`)で動かして描く図形。
 /// 拡大率とずれを形の方で動かすので、線の太さは変わらない。置き方の変化はアニメーションで補間される。
-private struct PlacedOutlineShape: Shape {
+nonisolated private struct PlacedOutlineShape: Shape {
     let path: Path
     var scale: CGFloat
     var offset: CGSize
