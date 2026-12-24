@@ -233,7 +233,7 @@ private struct TripRoadSign: View {
 }
 
 /// 見本と地図の駅名標に共通の帯。進行先の街は推測しない。
-struct StationStripe: Shape {
+nonisolated struct StationStripe: Shape {
     func path(in rect: CGRect) -> Path {
         let shoulder = rect.maxX - min(rect.width / 4, rect.height)
         return Path { path in

@@ -161,7 +161,7 @@ struct SilhouetteOutlineView: View {
 }
 
 /// 日本地図の沖縄の小窓を囲む角丸の枠。本体と縮尺が違うことを示す。
-private struct InsetFrameShape: Shape {
+nonisolated private struct InsetFrameShape: Shape {
     let frame: CGRect
     let aspectRatio: CGFloat
 
