@@ -40,10 +40,7 @@ nonisolated enum MapSidePanelLayout {
     }
 
     static func usesSidePanel(horizontalSizeClass: UserInterfaceSizeClass?, geometry: Geometry?) -> Bool {
-        // `horizontalSizeClass == .regular`だと、Xcode 27.3(Swift 6.4.4)では.compactを渡してもtrueになった
-        // (MapPresentationStateTestsで確認。Xcode 26.6では正しくfalse)。caseで直接見分ける。
-        guard case .regular? = horizontalSizeClass else { return false }
-        return geometry != nil
+        horizontalSizeClass == .regular && geometry != nil
     }
 
     /// 画面を左右に分ける折り目(iPhone Duoを本のように半分折ったときのヒンジ)の横の範囲。無ければnil。

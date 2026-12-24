@@ -77,8 +77,12 @@ struct MapPresentationStateTests {
         // 縦長(iPadの縦向き)と、並べると地図が狭すぎる幅
         #expect(Layout.geometry(forContainer: CGSize(width: 834, height: 1194)) == nil)
         #expect(Layout.geometry(forContainer: CGSize(width: 700, height: 500)) == nil)
-        #expect(!Layout.usesSidePanel(horizontalSizeClass: .compact, geometry: .init(panelWidth: 361)))
-        #expect(Layout.usesSidePanel(horizontalSizeClass: .regular, geometry: .init(panelWidth: 361)))
+        // 結果は変数に入れてから確かめる。Xcode 27.3のSwift Testingでは、#expectの中に直接書いた呼び出しに
+        // .compactを渡すと、アプリ本体と違ってtrueが返った(本体の判定はfalseで正しい)。
+        let usesOnCompact = Layout.usesSidePanel(horizontalSizeClass: .compact, geometry: .init(panelWidth: 361))
+        let usesOnRegular = Layout.usesSidePanel(horizontalSizeClass: .regular, geometry: .init(panelWidth: 361))
+        #expect(!usesOnCompact)
+        #expect(usesOnRegular)
     }
 
     @Test func 半分折ったときは折り目の左に欄を収める() {
