@@ -14,6 +14,13 @@ struct TravelWidget: Widget {
                 .widgetURL(TravelDetailLink.url(for: context.state.guide))
         } dynamicIsland: { context in
             DynamicIsland {
+                // 全体で160ptを超えた分は下から切られる。カメラの左右も使い、下段の読み物と切り替えを収める。
+                DynamicIslandExpandedRegion(.leading) {
+                    TravelIslandLeading(context: context)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    TravelIslandTrailing(context: context)
+                }
                 // 下段を一続きに使い、長い市区町村名にも幅を確保する。
                 DynamicIslandExpandedRegion(.bottom) {
                     TravelCard(context: context, inIsland: true)
@@ -84,6 +91,88 @@ private struct TravelEmblem: View {
     }
 }
 
+/// 展開したDynamic Islandのカメラの左。黒地に載るので、標識の色ではなく明るい文字にする。
+private struct TravelIslandLeading: View {
+    let context: TravelContext
+
+    var body: some View {
+        Group {
+            if context.state.signStyle == .yorimichi {
+                TravelStatusText(place: context.state, isStale: context.isStale)
+                    .foregroundStyle(TravelPalette.onNight)
+            } else if let guide = context.state.guide {
+                TravelReadingLabel(guide: guide)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(TravelReadingButton.islandAccent(guide))
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .padding(.leading, 6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .privacySensitive()
+    }
+}
+
+/// 展開したDynamic Islandのカメラの右。
+private struct TravelIslandTrailing: View {
+    let context: TravelContext
+
+    var body: some View {
+        Group {
+            if let guide = context.state.guide {
+                if context.state.signStyle == .yorimichi {
+                    TravelRecordPill(isRecorded: guide.isRecorded, night: true)
+                } else if guide.legend != nil {
+                    TravelReadingButton(guide: guide, tripID: context.activityID, accent: TravelReadingButton.islandAccent(guide), verticalPadding: 3)
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .padding(.trailing, 6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .privacySensitive()
+    }
+}
+
+/// 標識のデザインで、今どちらを読んでいるかの見出し。
+private struct TravelReadingLabel: View {
+    let guide: TravelAttributes.Guide
+
+    var body: some View {
+        Label(guide.showsLegend ? "怪奇・都市伝説" : "みどころ",
+              systemImage: guide.showsLegend ? "moon.stars.fill" : "sparkles")
+            .font(.caption.bold())
+    }
+}
+
+/// 標識のデザインで、もう片方の読み物へ切り替えるボタン。
+private struct TravelReadingButton: View {
+    let guide: TravelAttributes.Guide
+    let tripID: String
+    let accent: Color
+    let verticalPadding: CGFloat
+
+    static func islandAccent(_ guide: TravelAttributes.Guide) -> Color {
+        guide.showsLegend ? Color(red: 1, green: 0.91, blue: 0.58) : .white
+    }
+
+    var body: some View {
+        Button(intent: TravelLegendIntent(tripID: tripID, code: guide.code)) {
+            Label(guide.showsLegend ? "みどころ" : "都市伝説", systemImage: "arrow.left.arrow.right")
+                .font(.caption.bold())
+                .labelStyle(.titleAndIcon)
+                .fixedSize()
+                .padding(.vertical, verticalPadding)
+                .padding(.horizontal, 10)
+                .background(accent.opacity(0.17), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(guide.showsLegend ? "みどころを表示" : "都市伝説を表示")
+    }
+}
+
 private struct TravelCard: View {
     let context: TravelContext
     var inIsland = false
@@ -131,24 +220,15 @@ private struct TravelCard: View {
                 roadHeader
             }
             if let guide = context.state.guide {
-                HStack(spacing: 8) {
-                    Label(guide.showsLegend ? "怪奇・都市伝説" : "みどころ",
-                          systemImage: guide.showsLegend ? "moon.stars.fill" : "sparkles")
-                        .font(.caption.bold())
-                        .foregroundStyle(accent)
-                    Spacer(minLength: 4)
-                    if guide.legend != nil {
-                        Button(intent: TravelLegendIntent(tripID: context.activityID, code: guide.code)) {
-                            Label(guide.showsLegend ? "みどころ" : "都市伝説", systemImage: "arrow.left.arrow.right")
-                                .font(.caption.bold())
-                                .labelStyle(.titleAndIcon)
-                                .fixedSize()
-                                .padding(.vertical, condensed ? 3 : 5)
-                                .padding(.horizontal, 10)
-                                .background(accent.opacity(0.17), in: Capsule())
+                // Dynamic Islandでは、見出しと切り替えをカメラの左右に出す。
+                if !inIsland {
+                    HStack(spacing: 8) {
+                        TravelReadingLabel(guide: guide)
+                            .foregroundStyle(accent)
+                        Spacer(minLength: 4)
+                        if guide.legend != nil {
+                            TravelReadingButton(guide: guide, tripID: context.activityID, accent: accent, verticalPadding: 5)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(guide.showsLegend ? "みどころを表示" : "都市伝説を表示")
                     }
                 }
                 HStack(spacing: 4) {

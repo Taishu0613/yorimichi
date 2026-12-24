@@ -89,6 +89,25 @@ struct TravelTownName: View {
     }
 }
 
+/// 県と踏破率、または測位の状態。ロック画面ではカードの上端、展開したDynamic Islandではカメラの左に置く。
+struct TravelStatusText: View {
+    let place: TravelAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    private var text: String {
+        if place.prefectureCode.isEmpty { return "よりみち" }
+        if !isStale, let guide = place.guide { return place.prefecture + "　踏破率 " + guide.percentage }
+        return isStale ? place.prefecture + "　現在地を確認中" : "現在地を確認中"
+    }
+}
+
 /// ロック画面と展開したDynamic Islandの「よりみち」デザイン。アプリからも見本として描けるよう、共有側に置く。
 struct TravelTownCard: View {
     let place: TravelAttributes.ContentState
@@ -101,20 +120,22 @@ struct TravelTownCard: View {
     private var ink: Color { night ? TravelPalette.onNight : TravelPalette.ink }
     private var muted: Color { night ? TravelPalette.nightMuted : TravelPalette.muted }
     private var mapWidth: CGFloat { inIsland ? 88 : 108 }
+    /// 展開したDynamic Islandも全体で160ptまで。カメラの横の段を除いた残りに収める。
+    private var height: CGFloat { inIsland ? 102 : 154 }
 
     static func background(night: Bool) -> Color { night ? TravelPalette.night : .white }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                status
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-                if place.guide != nil {
-                    TravelRecordPill(isRecorded: recorded, night: night)
+            // Dynamic Islandでは、県と記録の状態をカメラの左右に出す。
+            if !inIsland {
+                HStack(spacing: 6) {
+                    TravelStatusText(place: place, isStale: isStale)
+                        .foregroundStyle(muted)
+                    Spacer(minLength: 0)
+                    if place.guide != nil {
+                        TravelRecordPill(isRecorded: recorded, night: night)
+                    }
                 }
             }
             TravelTownName(
@@ -124,7 +145,7 @@ struct TravelTownCard: View {
             )
             .modifier(TownChange(code: place.guide?.code))
             .padding(.leading, -4)
-            .padding(.top, inIsland ? 1 : 3)
+            .padding(.top, inIsland ? 0 : 3)
             if let guide = place.guide {
                 Text(guide.reading)
                     .font(inIsland ? .caption : .footnote)
@@ -140,13 +161,13 @@ struct TravelTownCard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: place.guide == nil ? .leading : .topLeading)
         .padding(.leading, mapWidth + 12)
         .padding(.trailing, 14)
-        .padding(.vertical, inIsland ? 7 : 9)
-        .frame(height: inIsland ? 124 : 154)
+        .padding(.vertical, inIsland ? 6 : 9)
+        .frame(height: height)
         .background(alignment: .leading) {
             TravelTownMap(
                 prefectureCode: place.prefectureCode, municipalityCode: place.guide?.code ?? "",
                 isRecorded: recorded, night: night,
-                size: CGSize(width: mapWidth, height: inIsland ? 124 : 154), side: inIsland ? 150 : 190
+                size: CGSize(width: mapWidth, height: height), side: inIsland ? 140 : 190
             )
             .id(place.guide?.code)
             .transition(.opacity)
@@ -159,19 +180,6 @@ struct TravelTownCard: View {
         .dynamicTypeSize(...(inIsland ? DynamicTypeSize.large : .xLarge))
         .environment(\.colorScheme, night ? .dark : .light)
         .privacySensitive()
-    }
-
-    @ViewBuilder
-    private var status: some View {
-        if place.prefectureCode.isEmpty {
-            Text("よりみち")
-        } else if isStale {
-            Text(place.prefecture + "　現在地を確認中")
-        } else if let guide = place.guide {
-            Text(place.prefecture + "　踏破率 " + guide.percentage)
-        } else {
-            Text("現在地を確認中")
-        }
     }
 
     /// 今どちらを読んでいるかと、もう片方があることを1つの部品で見せる。都市伝説がない街では見出しだけにする。
