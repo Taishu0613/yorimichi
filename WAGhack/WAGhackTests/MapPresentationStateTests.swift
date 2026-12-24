@@ -37,6 +37,62 @@ struct MapPresentationStateTests {
         #expect(sheet.sheetPath == [.badgeCollection])
     }
 
+    @Test func 地図の横の欄に並べている間はシートを開かず経路だけ切り替える() async throws {
+        let sheet = MapSheetState()
+        sheet.setUsesSidePanel(true)
+        sheet.sheetPath = [.prefecture(code: "13", name: "東京都")]
+        sheet.present(at: .medium)
+        #expect(!sheet.isSheetExpanded)
+        #expect(sheet.sheetDetent == .medium)
+        sheet.presentAfterDismissal()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(!sheet.isSheetExpanded)
+        #expect(sheet.sheetPath == [.prefecture(code: "13", name: "東京都")])
+    }
+
+    @Test func 欄とシートを切り替えても見ていた階層を残す() {
+        let sheet = MapSheetState()
+        sheet.sheetPath = [.prefecture(code: "13", name: "東京都")]
+        sheet.present(at: .large)
+        // 開く(広がる): シートを閉じて同じ階層を欄に出す。
+        sheet.setUsesSidePanel(true)
+        #expect(!sheet.isSheetExpanded)
+        #expect(sheet.sheetPath == [.prefecture(code: "13", name: "東京都")])
+        // 閉じる(狭まる): 奥の階層を見ていたらシートで見せ続ける。
+        sheet.setUsesSidePanel(false)
+        #expect(sheet.isSheetExpanded)
+        // 一覧だけなら地図だけに戻す。
+        sheet.isSheetExpanded = false
+        sheet.sheetPath = []
+        sheet.setUsesSidePanel(true)
+        sheet.setUsesSidePanel(false)
+        #expect(!sheet.isSheetExpanded)
+    }
+
+    @Test func 横長で広い画面だけ旅の記録を横に並べる() {
+        typealias Layout = MapSidePanelLayout
+        // iPhone Duoを開いた内側の画面(横向き)・iPadの横向き
+        #expect(Layout.geometry(forContainer: CGSize(width: 951, height: 669)) == .init(panelWidth: 361))
+        #expect(Layout.geometry(forContainer: CGSize(width: 1366, height: 1024)) == .init(panelWidth: 400))
+        // 縦長(iPadの縦向き)と、並べると地図が狭すぎる幅
+        #expect(Layout.geometry(forContainer: CGSize(width: 834, height: 1194)) == nil)
+        #expect(Layout.geometry(forContainer: CGSize(width: 700, height: 500)) == nil)
+        // 結果は変数に入れてから確かめる。Xcode 27.3のSwift Testingでは、#expectの中に直接書いた呼び出しに
+        // .compactを渡すと、アプリ本体と違ってtrueが返った(本体の判定はfalseで正しい)。
+        let usesOnCompact = Layout.usesSidePanel(horizontalSizeClass: .compact, geometry: .init(panelWidth: 361))
+        let usesOnRegular = Layout.usesSidePanel(horizontalSizeClass: .regular, geometry: .init(panelWidth: 361))
+        #expect(!usesOnCompact)
+        #expect(usesOnRegular)
+    }
+
+    @Test func 半分折ったときは折り目の左に欄を収める() {
+        typealias Layout = MapSidePanelLayout
+        let size = CGSize(width: 951, height: 669)
+        #expect(Layout.geometry(forContainer: size, fold: 465.5...485.5) == .init(panelWidth: 465, foldWidth: 21))
+        // 端に寄りすぎた折り目では、折り目の無いときと同じ幅にする
+        #expect(Layout.geometry(forContainer: size, fold: 100...120) == .init(panelWidth: 361))
+    }
+
     @Test func 記録前の誘いとお祝いの表示状態を区別する() {
         let state = MapVisitPresentation()
         #expect(!state.isPresentingVisit)

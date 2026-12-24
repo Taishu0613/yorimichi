@@ -54,7 +54,7 @@
 | 初訪問の画像と星の演出 | FirstVisit/FirstVisitComponents.swift。画像取得の開始は各シート本体 |
 
 ## 地図の一時状態
-MapPresentationState.swift の3つの型を MapScreen が画面ごとに保持する。カメラ位置・表示範囲・移動待ちは MapViewportState、旅の記録の経路・高さ・設定表示は MapSheetState、初訪問と再訪の表示・演出待ちは MapVisitPresentation を確認する。MapPresentationStateTests が切替時の動作を検証する。保存処理は MapVisitRecorder、位置取得は MapViewModel が担当する。
+MapPresentationState.swift の3つの型を MapScreen が画面ごとに保持する。カメラ位置・表示範囲・移動待ちは MapViewportState、旅の記録の経路・高さ・設定表示は MapSheetState、初訪問と再訪の表示・演出待ちは MapVisitPresentation を確認する。横に広い画面(iPhone Duoの内側・iPadの横向き)では旅の記録をシートではなく地図の左の欄に出す。判定は MapSidePanelLayout、切り替えは MapSheetState.setUsesSidePanel。MapPresentationStateTests が切替時の動作を検証する。保存処理は MapVisitRecorder、位置取得は MapViewModel が担当する。
 
 ## 2.0 旅の記録とバッジ図鑑
 

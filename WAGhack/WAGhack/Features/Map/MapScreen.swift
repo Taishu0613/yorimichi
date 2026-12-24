@@ -28,6 +28,9 @@ struct MapScreen: View {
     @Environment(\.modelContext) var modelContext
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// 旅の記録を地図の横に並べる広さのときの欄の幅と折り目の幅。並べられない広さならnil(`MapSidePanelLayout`)。
+    @State private var sidePanel: MapSidePanelLayout.Geometry?
     @Query(sort: \SavedPlace.savedAt, order: .reverse) var savedPlaces: [SavedPlace]
     @Query(Municipality.summaryDescriptor()) var municipalities: [Municipality]
     @Query var visitedPrefectures: [VisitedPrefecture]
@@ -183,6 +186,36 @@ struct MapScreen: View {
     }
 
     var body: some View {
+        // 横に広い画面では旅の記録を地図の左に並べる(`MapSidePanelLayout`)。欄の有無で地図の位置(子の並び)が
+        // 変わらないよう、地図は常にHStackの2番目に置く。地図が作り直されると区域のポリゴンを読み込み直すため。
+        HStack(spacing: 0) {
+            if sheets.usesSidePanel, let sidePanel {
+                recordsSidePanel
+                    .frame(width: sidePanel.panelWidth)
+                    // 半分折ったときは折り目の幅だけ欄の色で埋め、地図を折り目の右から始める。
+                    .padding(.trailing, sidePanel.foldWidth)
+                    .background(Pop.paper.ignoresSafeArea())
+                    .transition(.move(edge: .leading))
+            }
+            mapContent
+        }
+        // 幅・向き・折り目だけで決まる値にしてあるので、キーボードの出入りで高さが変わっても描き直さない。
+        .onGeometryChange(for: MapSidePanelLayout.Geometry?.self) { proxy in
+            MapSidePanelLayout.geometry(forContainer: proxy.size, fold: MapSidePanelLayout.verticalFold(in: proxy))
+        } action: { geometry in
+            sidePanel = geometry
+        }
+        .onChange(of: usesSidePanel, initial: true) { _, usesSidePanel in
+            sheets.setUsesSidePanel(usesSidePanel)
+        }
+    }
+
+    /// 旅の記録を地図の横の欄に出す広さか。iPhone Duoの開閉やiPadの回転で切り替わる。
+    private var usesSidePanel: Bool {
+        MapSidePanelLayout.usesSidePanel(horizontalSizeClass: horizontalSizeClass, geometry: sidePanel)
+    }
+
+    private var mapContent: some View {
         mapLayer(prefecture: headerPrefecture, summary: summary)
             .onOpenURL { url in
                 guard let destination = TravelDetailLink.destination(from: url) else { return }
