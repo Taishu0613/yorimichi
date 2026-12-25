@@ -196,9 +196,8 @@ actor WikipediaImageService {
     }
 
     private func fetchSpotPhoto(spotName: String, municipalityName: String) async throws -> WikimediaPhoto? {
-        let spotCore = SpotNameNormalizer.core(of: spotName)
-        guard !spotCore.isEmpty else { return nil }
-        // 1. スポットの記事。検索結果の題名がスポット名と一致(どちらかがもう一方を含む)するものだけを使う。
+        guard !SpotNameNormalizer.core(of: spotName).isEmpty else { return nil }
+        // 1. スポットそのものの記事の代表画像。
         let data = try await requestAPI(queryItems: [
             URLQueryItem(name: "generator", value: "search"),
             URLQueryItem(name: "gsrsearch", value: "\(spotName) \(municipalityName)"),
@@ -206,21 +205,12 @@ actor WikipediaImageService {
             URLQueryItem(name: "prop", value: "pageimages"),
             URLQueryItem(name: "piprop", value: "name"),
         ])
-        let pages = try JSONDecoder().decode(PageImagesResponse.self, from: data).query?.pages ?? []
-        let matchingArticle = pages
+        let pages = (try JSONDecoder().decode(PageImagesResponse.self, from: data).query?.pages ?? [])
+            .filter { $0.pageimage != nil }
             .sorted { ($0.index ?? .max) < ($1.index ?? .max) }
-            .first { page in
-                let titleCore = SpotNameNormalizer.core(of: page.title)
-                return page.pageimage != nil && (titleCore.contains(spotCore) || spotCore.contains(titleCore))
-            }
-        if let leadFile = matchingArticle?.pageimage {
-            let data = try await requestAPI(queryItems: [
-                URLQueryItem(name: "titles", value: "File:\(leadFile)"),
-            ] + Self.imageInfoQuery(thumbnailWidth: Self.thumbnailWidth))
-            let candidates = try photoCandidates(from: data, leadFileTitle: leadFile)
-            if let photo = candidates.first(where: { WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) })?.photo {
-                return photo
-            }
+        if let leadFile = pages.first(where: { WikimediaPhotoRanking.isSpotArticle(title: $0.title, spotName: spotName) })?.pageimage,
+           let photo = try await fetchSpotLeadPhoto(fileTitle: leadFile, spotName: spotName) {
+            return photo
         }
         // 2. Commonsでスポット名をそのまま検索する。説明などにスポット名が無い写真は採らない。
         let searchData = try await requestAPI(host: .commons, queryItems: [
@@ -229,7 +219,21 @@ actor WikipediaImageService {
             URLQueryItem(name: "gsrsearch", value: "\"\(spotName)\" filetype:bitmap"),
             URLQueryItem(name: "gsrlimit", value: "8"),
         ] + Self.imageInfoQuery(thumbnailWidth: Self.thumbnailWidth))
-        return try photoCandidates(from: searchData, leadFileTitle: nil)
+        if let photo = try photoCandidates(from: searchData, leadFileTitle: nil)
+            .first(where: { WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) })?.photo {
+            return photo
+        }
+        // 3. 題名がスポット名の一部だけの記事は、同じ場所とみなせるものだけを最後に使う。
+        guard let leadFile = pages.first(where: { WikimediaPhotoRanking.isBroaderArticle(title: $0.title, spotName: spotName) })?.pageimage
+        else { return nil }
+        return try await fetchSpotLeadPhoto(fileTitle: leadFile, spotName: spotName)
+    }
+
+    private func fetchSpotLeadPhoto(fileTitle: String, spotName: String) async throws -> WikimediaPhoto? {
+        let data = try await requestAPI(queryItems: [
+            URLQueryItem(name: "titles", value: "File:\(fileTitle)"),
+        ] + Self.imageInfoQuery(thumbnailWidth: Self.thumbnailWidth))
+        return try photoCandidates(from: data, leadFileTitle: fileTitle)
             .first { WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) }?
             .photo
     }

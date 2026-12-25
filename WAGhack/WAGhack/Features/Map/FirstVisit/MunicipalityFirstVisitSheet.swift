@@ -13,6 +13,8 @@ struct MunicipalityFirstVisitSheet: View {
     /// ナビゲーション階層(市区町村詳細→都道府県一覧→旅の記録)にそのまま合流させるため、
     /// このシート自身では遷移を持たず、常に呼び出し元(MapScreen)に委ねる。
     let showDetail: () -> Void
+    /// 測った高さ。提示側がシートの高さに使う。
+    @Binding var height: CGFloat
 
     @Environment(SilhouetteMapStore.self) private var silhouetteStore: SilhouetteMapStore?
     @State private var showsIcon = false
@@ -34,65 +36,68 @@ struct MunicipalityFirstVisitSheet: View {
     private var gradientColors: [Color] { mode.isMilestone ? [.yellow, .orange] : [.teal, .mint] }
 
     var body: some View {
-        VStack(spacing: 20) {
-            ZStack {
-                if !reduceMotion {
-                    ParticleBurstView(
-                        trigger: showsIcon, symbol: "sparkle", color: tint,
-                        count: mode.isMilestone ? 14 : 10,
-                        distanceRange: mode.isMilestone ? 40...84 : 30...60,
-                        sizeRange: mode.isMilestone ? 10...18 : 8...14
-                    )
+        FirstVisitSheetLayout(height: $height) {
+            VStack(spacing: 20) {
+                ZStack {
+                    if !reduceMotion {
+                        ParticleBurstView(
+                            trigger: showsIcon, symbol: "sparkle", color: tint,
+                            count: mode.isMilestone ? 14 : 10,
+                            distanceRange: mode.isMilestone ? 40...84 : 30...60,
+                            sizeRange: mode.isMilestone ? 10...18 : 8...14
+                        )
+                    }
+                    if case .celebration(let result, let municipality?, _) = mode, result.isFirstVisit {
+                        VisitStamp(code: municipality.code, store: silhouetteStore, size: 64)
+                            .scaleEffect(showsIcon || reduceMotion ? 1 : 1.6)
+                            .opacity(showsIcon ? 1 : 0)
+                    } else {
+                        Image(systemName: icon)
+                            .font(.system(size: 52))
+                            .foregroundStyle(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .scaleEffect(showsIcon ? 1 : 0.3)
+                            .opacity(showsIcon ? 1 : 0)
+                    }
                 }
-                if case .celebration(let result, let municipality?, _) = mode, result.isFirstVisit {
-                    VisitStamp(code: municipality.code, store: silhouetteStore, size: 64)
-                        .scaleEffect(showsIcon || reduceMotion ? 1 : 1.6)
-                        .opacity(showsIcon ? 1 : 0)
-                } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 52))
-                        .foregroundStyle(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .scaleEffect(showsIcon ? 1 : 0.3)
-                        .opacity(showsIcon ? 1 : 0)
-                }
-            }
-            .frame(height: 70)
-            VStack(spacing: 6) {
-                Text(mode.title)
-                    .font(.system(.title2, weight: .black))
-                    .scaleEffect(showsTitle ? 1 : 0.7)
-                    .opacity(showsTitle ? 1 : 0)
-                if case .celebration(let result, _, _) = mode, result.isFirstVisit {
-                    Text(result.recordedAt, style: .date)
-                        .font(.caption.monospacedDigit())
+                .frame(height: 70)
+                VStack(spacing: 6) {
+                    Text(mode.title)
+                        .font(.system(.title2, weight: .black))
+                        .scaleEffect(showsTitle ? 1 : 0.7)
+                        .opacity(showsTitle ? 1 : 0)
+                    if case .celebration(let result, _, _) = mode, result.isFirstVisit {
+                        Text(result.recordedAt, style: .date)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .opacity(showsSubtitle ? 1 : 0)
+                    }
+                    Text(mode.subtitle)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                         .opacity(showsSubtitle ? 1 : 0)
                 }
-                Text(mode.subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .opacity(showsSubtitle ? 1 : 0)
+                if let designatedCity = mode.designatedCity {
+                    DesignatedCityFirstVisitCard(city: designatedCity)
+                        .opacity(showsSubtitle ? 1 : 0)
+                }
+                if case .invitation(let municipality, _) = mode {
+                    InvitationTriviaPager(municipality: municipality)
+                        // 誘いの途中で現在地が別の未訪問の街に変わったら、その街のみどころから見せ直す。
+                        .id(municipality.code)
+                        .opacity(showsSubtitle ? 1 : 0)
+                }
+                let imageURLs = images.visibleURLs(for: mode.municipality?.code)
+                if !imageURLs.isEmpty {
+                    WikipediaImageStrip(urls: imageURLs)
+                }
+                if let shareSubject = mode.shareSubject {
+                    // できあがる初訪問のカードを見せ、そのままシェアできるようにする(1.8.0 (6))。押すとシェア画面で写真などを変えられる。
+                    FirstVisitCardPreview(subject: shareSubject) { isPresentingShare = true }
+                        .opacity(showsButtons ? 1 : 0)
+                }
             }
-            if let designatedCity = mode.designatedCity {
-                DesignatedCityFirstVisitCard(city: designatedCity)
-                    .opacity(showsSubtitle ? 1 : 0)
-            }
-            if case .invitation(let municipality, _) = mode {
-                InvitationTriviaPager(municipality: municipality)
-                    // 誘いの途中で現在地が別の未訪問の街に変わったら、その街のみどころから見せ直す。
-                    .id(municipality.code)
-                    .opacity(showsSubtitle ? 1 : 0)
-            }
-            let imageURLs = images.visibleURLs(for: mode.municipality?.code)
-            if !imageURLs.isEmpty {
-                WikipediaImageStrip(urls: imageURLs)
-            }
-            if let shareSubject = mode.shareSubject {
-                // できあがる初訪問のカードを見せ、そのままシェアできるようにする(1.8.0 (6))。押すとシェア画面で写真などを変えられる。
-                FirstVisitCardPreview(subject: shareSubject) { isPresentingShare = true }
-                    .opacity(showsButtons ? 1 : 0)
-            }
+        } actions: {
             VStack(spacing: 10) {
                 primaryButton
                 if case .invitation = mode {
@@ -112,9 +117,6 @@ struct MunicipalityFirstVisitSheet: View {
             .opacity(showsButtons ? 1 : 0)
             .offset(y: showsButtons ? 0 : 12)
         }
-        .padding(24)
-        .padding(.top, 12)
-        .frame(maxWidth: .infinity)
         .onAppear {
             guard !reduceMotion else {
                 showsIcon = true

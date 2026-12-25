@@ -90,6 +90,22 @@ nonisolated enum WikimediaPhotoRanking {
         return !name.isEmpty && SpotNameNormalizer.normalize(candidate.searchableText).contains(name)
     }
 
+    /// 記事の題名がスポットそのものを指すか。スポット名が題名に丸ごと含まれるときだけ認める。
+    static func isSpotArticle(title: String, spotName: String) -> Bool {
+        let spot = SpotNameNormalizer.core(of: spotName)
+        return !spot.isEmpty && SpotNameNormalizer.core(of: title).contains(spot)
+    }
+
+    /// 題名がスポット名の一部でも、同じ場所を指すとみなせる記事か。「国宝松本城」の「松本城」のように末尾が一致するか、
+    /// 「高徳院の大仏」の「高徳院」のように「の」でつながるときだけ認める。「岩手銀行赤レンガ館」の「岩手銀行」のように、
+    /// 先頭だけが一致する記事は別の建物の写真になるため使わない。
+    static func isBroaderArticle(title: String, spotName: String) -> Bool {
+        let article = SpotNameNormalizer.core(of: title)
+        let spot = SpotNameNormalizer.core(of: spotName)
+        guard !article.isEmpty, article != spot else { return false }
+        return spot.hasSuffix(article) || spot.contains(article + "の")
+    }
+
     /// 種類・内容・ライセンスの共通の条件。JPEGに絞るのは、旗・紋章・地図の大半がSVG/PNGで配信されているため。
     private static func isUsable(_ candidate: WikimediaPhotoCandidate) -> Bool {
         candidate.mimeType == "image/jpeg" && !containsAny(candidate.searchableText, excludedKeywords)

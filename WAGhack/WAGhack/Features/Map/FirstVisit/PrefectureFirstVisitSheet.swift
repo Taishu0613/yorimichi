@@ -9,6 +9,8 @@ struct PrefectureFirstVisitSheet: View {
     let recordTown: () -> Void
     let confirm: () -> Void
     let deferVisit: () -> Void
+    /// 測った高さ。提示側がシートの高さに使う。
+    @Binding var height: CGFloat
 
     @State private var showsIcon = false
     @State private var showsTitle = false
@@ -19,41 +21,44 @@ struct PrefectureFirstVisitSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 20) {
-            ZStack {
-                if !reduceMotion {
-                    ParticleBurstView(
-                        trigger: showsIcon, symbol: "sparkle", color: .blue,
-                        count: 14, distanceRange: 40...84, sizeRange: 10...18
-                    )
+        FirstVisitSheetLayout(height: $height) {
+            VStack(spacing: 20) {
+                ZStack {
+                    if !reduceMotion {
+                        ParticleBurstView(
+                            trigger: showsIcon, symbol: "sparkle", color: .blue,
+                            count: 14, distanceRange: 40...84, sizeRange: 10...18
+                        )
+                    }
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 52))
+                        .foregroundStyle(
+                            LinearGradient(colors: [.blue, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        )
+                        // symbolEffect(.bounce)は下のscaleEffect/opacityのspringと同じ「ポンと出る」動きを
+                        // 二重に(グラデーション付きベクターの再描画で)行っていただけなので外す。
+                        // 見た目はspringだけでほぼ変わらず、モーションの負荷だけ下がる。
+                        .scaleEffect(showsIcon ? 1 : 0.3)
+                        .opacity(showsIcon ? 1 : 0)
                 }
-                Image(systemName: "sparkles")
-                    .font(.system(size: 52))
-                    .foregroundStyle(
-                        LinearGradient(colors: [.blue, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-                    // symbolEffect(.bounce)は下のscaleEffect/opacityのspringと同じ「ポンと出る」動きを
-                    // 二重に(グラデーション付きベクターの再描画で)行っていただけなので外す。
-                    // 見た目はspringだけでほぼ変わらず、モーションの負荷だけ下がる。
-                    .scaleEffect(showsIcon ? 1 : 0.3)
-                    .opacity(showsIcon ? 1 : 0)
+                .frame(height: 70)
+                VStack(spacing: 6) {
+                    Text("初めての都道府県です！")
+                        .font(.system(.title2, weight: .black))
+                        .scaleEffect(showsTitle ? 1 : 0.7)
+                        .opacity(showsTitle ? 1 : 0)
+                    Text("\(townName)を記録すると、\(prefectureName)も訪問済みになります。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .opacity(showsSubtitle ? 1 : 0)
+                }
+                let imageURLs = images.visibleURLs(for: prefectureName)
+                if !imageURLs.isEmpty {
+                    WikipediaImageStrip(urls: imageURLs)
+                }
             }
-            .frame(height: 70)
-            VStack(spacing: 6) {
-                Text("初めての都道府県です！")
-                    .font(.system(.title2, weight: .black))
-                    .scaleEffect(showsTitle ? 1 : 0.7)
-                    .opacity(showsTitle ? 1 : 0)
-                Text("\(townName)を記録すると、\(prefectureName)も訪問済みになります。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .opacity(showsSubtitle ? 1 : 0)
-            }
-            let imageURLs = images.visibleURLs(for: prefectureName)
-            if !imageURLs.isEmpty {
-                WikipediaImageStrip(urls: imageURLs)
-            }
+        } actions: {
             VStack(spacing: 4) {
                 Button(action: recordTown) {
                     Label("\(townName)を記録する", systemImage: "checkmark.seal.fill")
@@ -69,9 +74,6 @@ struct PrefectureFirstVisitSheet: View {
             .opacity(showsButton ? 1 : 0)
             .offset(y: showsButton ? 0 : 12)
         }
-        .padding(24)
-        .padding(.top, 12)
-        .frame(maxWidth: .infinity)
         .onAppear {
             guard !reduceMotion else {
                 showsIcon = true

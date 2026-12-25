@@ -51,7 +51,7 @@
 | 位置取得中・失敗、再記録、設定 | MapCurrentPlaceCard.swift。再記録後にピンの上に出る表示は MapRerecordCallout.swift |
 | 初訪問の表示順と確定 | MapScreen+Visits → FirstVisit/ の JapanFirstVisitSheet、PrefectureFirstVisitSheet、MunicipalityFirstVisitSheet |
 | 市区町村の案内・詳細ボタン・共有対象 | FirstVisit/MunicipalityFirstVisitMode.swift と MunicipalityFirstVisitModeTests |
-| 初訪問の画像と星の演出 | FirstVisit/FirstVisitComponents.swift。画像取得の開始は各シート本体 |
+| 初訪問の画像と星の演出 | FirstVisit/FirstVisitComponents.swift。誘い・お祝いのシートは同じファイルの FirstVisitSheetLayout で操作を下に留め、測った高さを MapScreen+Footer の sheetHeight へ渡す。画像取得の開始は各シート本体 |
 
 ## 地図の一時状態
 MapPresentationState.swift の3つの型を MapScreen が画面ごとに保持する。カメラ位置・表示範囲・移動待ちは MapViewportState、旅の記録の経路・高さ・設定表示は MapSheetState、初訪問と再訪の表示・演出待ちは MapVisitPresentation を確認する。MapPresentationStateTests が切替時の動作を検証する。保存処理は MapVisitRecorder、位置取得は MapViewModel が担当する。

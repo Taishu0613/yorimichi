@@ -103,6 +103,56 @@ struct FirstVisitImages {
     }
 }
 
+/// 初訪問の誘い・お祝いのシートの骨組み。中身だけをスクロールさせ、記録・閉じるなどの操作は下に留める。
+///
+/// 写真が後から届いて中身が伸びても、iPadのように高さを選べないシートでも、操作が画面の下に隠れないようにする。
+/// 測った高さは`height`に書き、提示側が`.presentationDetents`に使う。
+struct FirstVisitSheetLayout<Content: View, Actions: View>: View {
+    @Binding var height: CGFloat
+    @ViewBuilder let content: Content
+    @ViewBuilder let actions: Actions
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var contentHeight: CGFloat = 0
+    @State private var actionsHeight: CGFloat = 0
+
+    /// 大きな文字では操作だけで画面が埋まるため、留めずに中身と一緒に送る。
+    private var pinsActions: Bool { !typeSize.isAccessibilitySize }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                content
+                    .padding(.horizontal, 24)
+                    .padding(.top, 36)
+                    .padding(.bottom, 20)
+                if !pinsActions { paddedActions }
+            }
+            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if pinsActions {
+                paddedActions
+                    .background(Pop.paper)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionsHeight = $0 }
+            }
+        }
+        .onChange(of: contentHeight + (pinsActions ? actionsHeight : 0)) { _, total in
+            height = total
+        }
+    }
+
+    private var paddedActions: some View {
+        actions
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+    }
+}
+
 /// Wikipediaから探した代表画像を横並びで見せる帯。URLを受け取って描くだけの部品で、取得は持たない。
 ///
 /// 取得(`.task`)を帯自身に持たせて「画像が無ければ何も描かない」構造にすると、SwiftUIでは中身が
@@ -121,23 +171,26 @@ struct WikipediaImageStrip: View {
             ForEach(urls, id: \.self) { url in
                 // 画像はダウンロード完了のタイミングがばらばらで、そのまま出すと1枚ずつパッと切り替わって
                 // 目立つため、読み込み状態の変化にアニメーションを乗せて写真だけをフェードインさせる。
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.4))) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().aspectRatio(contentMode: .fill)
-                            .transition(.opacity)
-                    case .failure(let error):
-                        // 読み込み失敗は枠ごと透明にして目立たせないが、原因は追えるよう残す。
-                        let _ = Self.logger.error("画像の読み込み失敗 \(url.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                        Color.clear
-                    default:
-                        Color.clear
+                // Color.clearに重ねるのは、横長の写真の幅で帯とシート全体が押し広げられないようにするため。
+                Color.clear
+                    .overlay {
+                        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.4))) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image.resizable().scaledToFill()
+                                    .transition(.opacity)
+                            case .failure(let error):
+                                // 読み込み失敗は枠ごと透明にして目立たせないが、原因は追えるよう残す。
+                                let _ = Self.logger.error("画像の読み込み失敗 \(url.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                                Color.clear
+                            default:
+                                Color.clear
+                            }
+                        }
                     }
-                }
-                .frame(height: Self.imageHeight)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(height: Self.imageHeight)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }
         .transition(.opacity)
