@@ -2,14 +2,16 @@ import Testing
 @testable import WAGhack
 
 struct SpotPhotoArticleTests {
-    @Test func スポットの名前を丸ごと含む記事だけをスポットそのものとみなす() {
+    @Test func スポットと同じ名前か末尾が同じ記事だけをスポットそのものとみなす() {
         #expect(WikimediaPhotoRanking.isSpotArticle(title: "石割桜", spotName: "石割桜"))
         #expect(WikimediaPhotoRanking.isSpotArticle(title: "千葉神社 (千葉市)", spotName: "千葉神社"))
+        #expect(WikimediaPhotoRanking.isSpotArticle(title: "岩手銀行赤レンガ館", spotName: "赤レンガ館"))
         #expect(!WikimediaPhotoRanking.isSpotArticle(title: "岩手銀行", spotName: "岩手銀行赤レンガ館"))
+        #expect(!WikimediaPhotoRanking.isSpotArticle(title: "清水三年坂美術館", spotName: "三年坂"))
     }
 
     @Test func 名前がぴったり同じ記事を優先し曖昧さ回避は使わない() {
-        let titles = ["八坂神社 (曖昧さ回避)", "八坂神社前停留所", "八坂神社"]
+        let titles = ["八坂神社 (曖昧さ回避)", "元八坂神社", "八坂神社"]
         #expect(WikimediaPhotoRanking.spotArticleTitle(in: titles, spotName: "八坂神社") == "八坂神社")
         #expect(WikimediaPhotoRanking.spotArticleTitle(in: ["東山区", "京都市"], spotName: "清水寺") == nil)
     }

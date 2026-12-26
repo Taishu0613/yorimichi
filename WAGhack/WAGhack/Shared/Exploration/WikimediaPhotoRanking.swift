@@ -90,14 +90,14 @@ nonisolated enum WikimediaPhotoRanking {
         return !name.isEmpty && SpotNameNormalizer.normalize(candidate.searchableText).contains(name)
     }
 
-    /// 記事の題名がスポットそのものを指すか。スポット名が題名に丸ごと含まれるときだけ認める。
+    /// 記事の題名がスポットそのものを指すか。名前が同じか、「岩手銀行赤レンガ館」に対する「赤レンガ館」のように
+    /// 題名の末尾がスポット名のときだけ認める。途中に含むだけの記事(「三年坂」に対する「清水三年坂美術館」)は別の場所になる。
     static func isSpotArticle(title: String, spotName: String) -> Bool {
         let spot = SpotNameNormalizer.core(of: spotName)
-        return !spot.isEmpty && !title.contains("曖昧さ回避") && SpotNameNormalizer.core(of: title).contains(spot)
+        return !spot.isEmpty && !title.contains("曖昧さ回避") && SpotNameNormalizer.core(of: title).hasSuffix(spot)
     }
 
-    /// 検索結果の題名(順位の順)から、スポットそのものの記事を選ぶ。名前がぴったり同じ記事を、名前を含むだけの記事
-    /// (「八坂神社」に対する「八坂神社前停留所」など)より優先する。
+    /// 検索結果の題名(順位の順)から、スポットそのものの記事を選ぶ。名前がぴったり同じ記事を、末尾だけが同じ記事より優先する。
     static func spotArticleTitle(in titles: [String], spotName: String) -> String? {
         let candidates = titles.filter { isSpotArticle(title: $0, spotName: spotName) }
         let spot = SpotNameNormalizer.core(of: spotName)
