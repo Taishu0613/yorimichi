@@ -170,7 +170,13 @@ struct MapTripControl: View {
             }
         })
         .onChange(of: phase) { _, _ in hold.end(); swipe = TripStartSwipe() }
-        .onDisappear { hold.end(); swipe = TripStartSwipe() }
+        .onDisappear {
+            hold.end()
+            swipe = TripStartSwipe()
+            // 数を残すと、旅行を終えてこのボタンが戻ったときに、前の案内がもう一度出る。
+            hint = 0
+            isHinting = false
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityFocused($isStartFocused)
         .accessibilityIdentifier("TripStart")
