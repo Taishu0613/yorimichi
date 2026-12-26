@@ -58,17 +58,18 @@ extension MapScreen {
                 townName: viewModel.currentVisit?.municipality.municipalityName ?? "",
                 recordTown: recordFirstTown,
                 confirm: confirmPrefectureVisit,
-                deferVisit: deferCurrentVisit
+                deferVisit: deferCurrentVisit,
+                height: $ceremony.prefectureIntroHeight
             )
-            .measuredSheetHeight($ceremony.prefectureIntroHeight)
+            .sheetHeight($ceremony.prefectureIntroHeight)
             .presentationBackground(Pop.paper)
             // 見送るときは明示的なボタンで街のコードを記憶する。
             .interactiveDismissDisabled()
         }
         .sheet(isPresented: $ceremony.isMunicipalityInvitationPresented) {
-            // measuredSheetHeightは`if let`などの分岐の内側ではなく、必ずシート内容の最上位(Group)に
+            // sheetHeightは`if let`などの分岐の内側ではなく、必ずシート内容の最上位(Group)に
             // 付ける。分岐の内側に付けると、初回の高さは反映されるが画像が届いた後の高さ更新が
-            // 提示側に伝わらず、ボタンが見切れたままになる(定義箇所のコメント参照)。
+            // 提示側に伝わらない(定義箇所のコメント参照)。
             Group {
                 if let municipality = viewModel.currentVisit?.municipality {
                     MunicipalityFirstVisitSheet(
@@ -80,11 +81,12 @@ extension MapScreen {
                         showDetail: {
                             ceremony.isMunicipalityInvitationPresented = false
                             showMunicipalityDetailAfterCeremony(municipality)
-                        }
+                        },
+                        height: $ceremony.municipalityInvitationHeight
                     )
                 }
             }
-            .measuredSheetHeight($ceremony.municipalityInvitationHeight)
+            .sheetHeight($ceremony.municipalityInvitationHeight)
             .presentationBackground(Pop.paper)
             // 「今は記録しない」でのみ見送りを記憶し、閉じた後に地図へ再開ボタンを出す。
             .interactiveDismissDisabled()
@@ -100,7 +102,7 @@ extension MapScreen {
                 )
             }
         }) {
-            // 誘いシートと同じ理由で、measuredSheetHeightは`if let`の外(Group)に付ける。
+            // 誘いシートと同じ理由で、sheetHeightは`if let`の外(Group)に付ける。
             Group {
                 if let result = viewModel.result {
                     MunicipalityFirstVisitSheet(
@@ -117,39 +119,33 @@ extension MapScreen {
                             if let municipality = viewModel.currentVisit?.municipality {
                                 showMunicipalityDetailAfterCeremony(municipality)
                             }
-                        }
+                        },
+                        height: $ceremony.municipalityCelebrationHeight
                     )
                 }
             }
             .environment(silhouetteStore)
-            .measuredSheetHeight($ceremony.municipalityCelebrationHeight)
+            .sheetHeight($ceremony.municipalityCelebrationHeight)
             .presentationBackground(Pop.paper)
         }
     }
 }
 
-/// Wikipedia画像のように非同期で後から差し込まれる要素があるシートを、実測した高さに追従させる。
+/// Wikipedia画像のように非同期で後から差し込まれる要素があるシートを、`FirstVisitSheetLayout`が測った高さに追従させる。
 ///
 /// **必ずシート内容の最上位に付けること。** `if let` などの条件分岐の中身にだけ付けると、初回の
 /// 高さは反映されても、分岐後の再計測が`.presentationDetents`側に伝わらなくなり、画像到着後も
-/// シートが育たずボタンが見切れたままになる(公式ドキュメントに記載のない挙動)。
+/// シートが育たない(公式ドキュメントに記載のない挙動)。
 private struct MeasuredSheetHeight: ViewModifier {
     @Binding var height: CGFloat
 
     func body(content: Content) -> some View {
-        // 小さな端末や大きな文字でも、末尾の「今は記録しない」までたどり着けるようにする。
-        ScrollView {
-            content
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(height)])
+        content.presentationDetents([.height(height)])
     }
 }
 
 private extension View {
-    func measuredSheetHeight(_ height: Binding<CGFloat>) -> some View {
+    func sheetHeight(_ height: Binding<CGFloat>) -> some View {
         modifier(MeasuredSheetHeight(height: height))
     }
 }

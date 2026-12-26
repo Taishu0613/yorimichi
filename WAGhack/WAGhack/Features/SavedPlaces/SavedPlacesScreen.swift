@@ -142,7 +142,8 @@ struct SavedPlacesScreen: View {
                                 PrefectureExplorationScreen(prefectureCode: area.code, name: area.name)
                             } label: {
                                 RecordPrefectureRow(area: area)
-                                    .overlay(alignment: .bottom) { Divider() }
+                                    // DividerはVStackに入れないと、行の中央を通る縦線になる。
+                                    .overlay(alignment: .bottom) { VStack { Divider() } }
                             }
                             .buttonStyle(.plain)
                         }

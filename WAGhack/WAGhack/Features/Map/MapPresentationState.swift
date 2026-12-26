@@ -45,6 +45,9 @@ final class MapSheetState {
     var sheetPath: [MapSheetRoute] = []
     /// 起動・案内画面の終了を待つ間も、タップされた街を現在地と区別する。
     var pendingTravel: TravelDetailLink.Destination?
+    /// リンクから来た人に「旅行を開始」の操作をまだ見せていないか。初回の案内や誘いのシートが済んで
+    /// ボタンが見えるまで待つため、見せ終わるか旅行が始まるまで残す。
+    var isTripGuidePending = false
 
     enum TravelArrival: Equatable {
         /// 現在地を確かめている途中。記録に誘うべき街かがまだ分からない。

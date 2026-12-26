@@ -38,13 +38,19 @@ struct MunicipalityHeroView: View {
     var body: some View {
         Group {
             if let currentPhoto {
-                TabView(selection: $selectedID) {
-                    ForEach(photos) { photo in
-                        slide(photo)
-                            .tag(Optional(photo.id))
+                // ページ式のTabViewは、iPadでシートの幅が変わっても写真の幅が古いままで、右端に隙間が残る。
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(photos) { photo in
+                            slide(photo)
+                                .containerRelativeFrame(.horizontal)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $selectedID)
+                .scrollIndicators(.hidden)
                 .overlay(alignment: .bottom) {
                     if photos.count > 1 {
                         pageDots(current: currentPhoto.id)

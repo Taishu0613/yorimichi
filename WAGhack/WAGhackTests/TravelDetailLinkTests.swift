@@ -45,11 +45,19 @@ struct TravelDetailLinkTests {
         "yorimichi-travel://municipality/1410",
         "yorimichi-travel://municipality/141030",
         "yorimichi-travel://legend/14103/",
-        "yorimichi-travel://legend/1410"
+        "yorimichi-travel://legend/1410",
+        "yorimichi-travel://trip"
     ])
     func 指定形式以外のリンクを拒否する(raw: String) throws {
         let url = try #require(URL(string: raw))
         #expect(TravelDetailLink.destination(from: url) == nil)
+    }
+
+    @Test func 旅行モードのリンクは決まった形だけを受け付ける() throws {
+        #expect(TravelDetailLink.opensTrip(try #require(URL(string: "yorimichi-travel://trip"))))
+        for raw in ["yorimichi-travel://trip/", "yorimichi-travel://trip?start=1", "yorimichi-travel://trips", "https://trip"] {
+            #expect(!TravelDetailLink.opensTrip(try #require(URL(string: raw))))
+        }
     }
 
     private func guide(_ code: String, recorded: Bool = true, legend: String? = nil) -> TravelAttributes.Guide {

@@ -237,7 +237,11 @@ extension MapScreen {
                 if let travel = mapTravel, isFooterVisible, !sheets.isSheetExpanded,
                    badgeAnnouncement == nil, !isShowingDetailRoute || sheets.usesSidePanel,
                    viewModel.locationIssue == nil || travel.place != nil {
-                    MapTripControl(travel: travel)
+                    MapTripControl(
+                        travel: travel,
+                        isGuiding: sheets.isTripGuidePending && !ceremony.isPresentingVisit && !sheets.isSettingsPresented,
+                        finishGuide: { sheets.isTripGuidePending = false }
+                    )
                         .padding(.leading, 16)
                         .padding(.trailing, 88)
                         .padding(.bottom, mapBottomInset + 20)
