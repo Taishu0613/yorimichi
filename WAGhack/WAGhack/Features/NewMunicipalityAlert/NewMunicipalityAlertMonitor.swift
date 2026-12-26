@@ -122,9 +122,31 @@ final class NewMunicipalityAlertMonitor: NSObject {
         }
     }
 
+    /// 設定を変えた直後に出す注意。許可を求め終えても、機能が動くのに足りない許可が残っているときに使う。
+    /// 脚注だけでは読み飛ばされ、「常に」でないまま通知・自動記録が届かないと思われていたため(1.8.5)。
+    enum PermissionNotice: Equatable {
+        /// 位置情報が「使用中のみ」。前面にある間しか判定できない。
+        case needsAlwaysLocation
+        case locationDenied
+        case notificationsDenied
+    }
+
+    /// 今の許可で足りないもの。自動記録は通知の許可が無くても記録できるので、位置情報だけを見る。
+    func permissionNotice(includingNotifications: Bool) -> PermissionNotice? {
+        if includingNotifications, notificationAuthorization == .denied { return .notificationsDenied }
+        switch locationAuthorization {
+        case .authorizedAlways, .notDetermined: return nil
+        case .authorizedWhenInUse: return .needsAlwaysLocation
+        case .denied, .restricted: return .locationDenied
+        @unknown default: return .needsAlwaysLocation
+        }
+    }
+
     /// 設定の選択・お知らせのボタンから呼ぶ。オンにしたときは、通知と位置情報(「常に」)の許可をこの時点で求める。
     /// 何のための許可かが分かる操作の直後に求めるため、起動時には求めない。
-    func setMode(_ mode: NewMunicipalityAlertMode) {
+    /// 返すタスクは、許可を求め終えた時点で足りない許可を返す(注意を出す画面だけが待つ)。
+    @discardableResult
+    func setMode(_ mode: NewMunicipalityAlertMode) -> Task<PermissionNotice?, Never>? {
         if self.mode != mode {
             modeRevision += 1
             checks = AlertCheckPolicy()
@@ -139,28 +161,62 @@ final class NewMunicipalityAlertMonitor: NSObject {
         guard isEnabled else {
             locationManager.stopMonitoringSignificantLocationChanges()
             stopHighSpeedTracking()
-            return
+            return nil
         }
-        Task {
-            guard revision == modeRevision else { return }
+        return Task {
+            guard revision == modeRevision else { return nil }
             await requestNotificationAuthorization()
-            guard revision == modeRevision else { return }
-            // 未確認・「使用中のみ」のどちらからでも「常に」を求められる。「使用中のみ」からの格上げの確認は
-            // OSが1回しか出さず、断られた後は何も表示されないため、その場合は設定画面へ案内する(`Status`)。
-            if locationManager.authorizationStatus == .notDetermined
-                || locationManager.authorizationStatus == .authorizedWhenInUse {
-                locationManager.requestAlwaysAuthorization()
-            }
-            startIfEnabled()
+            guard revision == modeRevision else { return nil }
+            await requestAlwaysLocationAndWait()
+            guard revision == modeRevision else { return nil }
+            return permissionNotice(includingNotifications: true)
         }
     }
 
     /// 「自動で記録」の設定から呼ぶ。有料機能を解放しているかは、記録する直前に確かめる。
-    func setAutoRecordEnabled(_ isEnabled: Bool) {
+    /// オンにしたときに返すタスクは、`setMode`と同じく足りない許可を返す(位置情報のみ)。
+    @discardableResult
+    func setAutoRecordEnabled(_ isEnabled: Bool) -> Task<PermissionNotice?, Never>? {
         if !isEnabled { pendingRecord = nil }
         isAutoRecordEnabled = isEnabled
         userDefaults.set(isEnabled, forKey: Self.autoRecordKey)
+        // 通知がオフの間は動かない機能なので、許可は通知をオンにしたときに求める。
+        guard isEnabled, self.isEnabled else { return nil }
+        let revision = modeRevision
+        return Task {
+            await requestAlwaysLocationAndWait()
+            guard revision == modeRevision else { return nil }
+            return permissionNotice(includingNotifications: false)
+        }
     }
+
+    /// 未確認・「使用中のみ」なら「常に」を求め、OSの確認に答え終わるまで待つ。
+    /// 「使用中のみ」からの格上げの確認はOSが1回しか出さず、断られた後は何も表示されないため、
+    /// その場合は呼んでもすぐ戻り、注意(`PermissionNotice`)と脚注で設定アプリへ案内する。
+    private func requestAlwaysLocationAndWait() async {
+        let before = locationManager.authorizationStatus
+        guard before == .notDetermined || before == .authorizedWhenInUse else {
+            startIfEnabled()
+            return
+        }
+        locationManager.requestAlwaysAuthorization()
+        startIfEnabled()
+        // 確認が出ている間はアプリが非アクティブになる。答えが届くか、アクティブなまま少し経てば
+        // (確認が出なかった・許可を変えずに閉じた)待つのをやめる。
+        var activeTime: Duration = .zero
+        while activeTime < Self.permissionDialogGrace, locationManager.authorizationStatus == before {
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+            } catch {
+                return
+            }
+            activeTime = UIApplication.shared.applicationState == .active ? activeTime + .milliseconds(100) : .zero
+        }
+        locationAuthorization = locationManager.authorizationStatus
+    }
+
+    /// 位置情報の確認が出るまでの間(アクティブなまま待つ時間)。これより遅れて出ることはまず無い。
+    private static let permissionDialogGrace: Duration = .milliseconds(1200)
 
     /// 保存されたモードを読む。市区町村のオン/オフしか無かった版でオンにしていた場合は、市区町村モードとして引き継ぐ。
     static func loadMode(from userDefaults: UserDefaults) -> NewMunicipalityAlertMode {

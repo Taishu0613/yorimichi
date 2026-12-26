@@ -283,7 +283,11 @@ struct MapScreen: View {
                 refreshBadges()
             }
             // シェア画面(シートの上)でシェアし終えると増える。旅のおすそわけの知らせは、シートを閉じて落ち着いてから出る。
-            .onChange(of: completedShareCount) { _, _ in refreshBadges() }
+            .onChange(of: completedShareCount) { _, _ in
+                refreshBadges()
+                // シェアし終えた満足の区切り。シートを閉じて地図に戻ってから評価を依頼する。
+                reviewRequestGate.momentDidFinish(.share, visitedMunicipalityCount: recordedMunicipalityCount)
+            }
             // 長押しを終えると上がる。かくし技、みっけ！の知らせは、地図が落ち着いてから(詳細を開いたならシートを閉じてから)出る。
             .onChange(of: hiddenGestureLevel) { _, _ in refreshBadges() }
             .onChange(of: viewModel.currentVisit?.municipality.code) { _, code in
