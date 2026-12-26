@@ -5,6 +5,9 @@ private let tripControlTint = Color(red: 0, green: 0.39, blue: 0.43)
 
 struct MapTripControl: View {
     let travel: TravelModeStore
+    /// リンクから来た人に、開始の操作を見せるか。見せ終わったら`finishGuide`で知らせる。
+    var isGuiding = false
+    var finishGuide: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     @State private var showFailure = false
@@ -15,6 +18,7 @@ struct MapTripControl: View {
     @State private var pressedAt: Date?
     @State private var hint = 0
     @State private var isHinting = false
+    @AccessibilityFocusState private var isStartFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
@@ -63,6 +67,10 @@ struct MapTripControl: View {
                     Text(travel.message ?? "")
                 }
             }
+        }
+        // 旅行中に開いたリンクでは、今の旅行をそのまま見せる。
+        .onChange(of: isGuiding && travel.place != nil, initial: true) { _, isTravelling in
+            if isTravelling { finishGuide() }
         }
         .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.18), value: travel.place != nil)
         .buttonStyle(.plain)
@@ -127,7 +135,21 @@ struct MapTripControl: View {
             do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
             withAnimation(.easeOut(duration: 0.18)) { isHinting = false }
         }
+        .task(id: isGuiding && phase == .active && !travel.isEnding) {
+            guard isGuiding, phase == .active, !travel.isEnding, travel.place == nil else { return }
+            // 画面が落ち着いてから、行き先を出したまま3回はずませる。途中で触ったら操作に任せる。
+            do {
+                try await Task.sleep(for: .milliseconds(700))
+                isStartFocused = true
+                for _ in 0..<3 {
+                    hint += 1
+                    try await Task.sleep(for: .milliseconds(1500))
+                }
+            } catch { return }
+            finishGuide()
+        }
         .onChange(of: touching) { _, down in
+            if down && isGuiding { finishGuide() }
             if !down { pressedAt = nil }
             if down && phase == .active && !travel.isEnding && travel.place == nil { hold.begin() }
             else { hold.end() }
@@ -150,6 +172,7 @@ struct MapTripControl: View {
         .onChange(of: phase) { _, _ in hold.end(); swipe = TripStartSwipe() }
         .onDisappear { hold.end(); swipe = TripStartSwipe() }
         .accessibilityElement(children: .ignore)
+        .accessibilityFocused($isStartFocused)
         .accessibilityIdentifier("TripStart")
         .accessibilityLabel(travel.isEnding ? "終了中" : "旅行を開始")
         .accessibilityAddTraits(.isButton)

@@ -65,10 +65,11 @@ extension MapScreen {
         return true
     }
 
-    /// Siriやショートカットの「地図を開く」。記録や設定を閉じ、見ていた範囲のまま地図を出す。
+    /// Siriやショートカットの「地図を開く」と、旅行モードのリンク。記録や設定を閉じ、見ていた範囲のまま地図を出す。
     func showMap() {
         sheets.cancelPending()
         sheets.pendingTravel = nil
+        sheets.isTripGuidePending = false
         sheets.isSettingsPresented = false
         sheets.isSheetExpanded = false
     }

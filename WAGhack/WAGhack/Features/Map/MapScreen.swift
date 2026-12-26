@@ -185,7 +185,13 @@ struct MapScreen: View {
     var body: some View {
         mapLayer(prefecture: headerPrefecture, summary: summary)
             .onOpenURL { url in
+                if TravelDetailLink.opensTrip(url) {
+                    showMap()
+                    sheets.isTripGuidePending = true
+                    return
+                }
                 guard let destination = TravelDetailLink.destination(from: url) else { return }
+                sheets.isTripGuidePending = false
                 sheets.pendingTravel = destination
             }
             .modifier(MapOpenRequest(open: showMap))

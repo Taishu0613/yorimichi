@@ -8,6 +8,7 @@
 | 県境の通知 | TravelModeStore → BorderCrossing → BorderNotice → iPhoneまたはWatch | BorderTests |
 | 高速移動時の旅行 | NewMunicipalityAlertMonitor（大幅な位置変化）/ 前面の測位 → TravelAutomation → TravelAutomationPolicy → TravelModeStore / 開始通知（タップ時の完了処理はMainActor） | TravelAutomationPolicyTests |
 | 旅行モードのタップ | TravelWidget → TravelShared/TravelDetailLink → MapScreen.onOpenURL → MapSheetState.arrival（待つ・記録の誘い・詳細の判定）→ MapScreen+Navigation → MunicipalityDetailScreen | TravelDetailLinkTests、MapSheetRouteTests |
+| 旅行モードのリンク | yorimichi-travel://trip（App Storeのアプリ内イベントに登録。変えない）→ MapScreen.onOpenURL → MapSheetState.isTripGuidePending → MapTripControl が「旅行を開始」の操作を見せる。旅行は始めない | TravelDetailLinkTests |
 | 地図の旅行操作 | MapScreen → MapTripControl・MapTripReading・MapTripBadge → TravelModeStore。街が変わると3秒間標識を表示。「旅行中」で再表示。ロック画面と同じGuideを使い、本文からは直接詳細を開く | TravelModeTests、BorderTests、TravelDetailLinkTests |
 | 旅行モード | SettingsScreen → TravelModeSection → TravelModeStore（WAGhackApp所有）→ AlertBoundaryLookup・TravelGuide（保存時にも再計算）→ TravelShared/TravelAttributes → TravelShared/TravelHighlight。TravelLegendIntent → TravelModeStore が図鑑の読み物（famousThingsTrivia／historyTrivia）を切替 | TravelModeTests、AlertBoundaryLookupTests |
 | Siriの街案内・旅行操作 | WAGhackApp → AppDependencyManager（TravelModeStore・ModelContainer）→ VoiceIntents → VoiceLocation → AlertBoundaryLookup → Municipality。踏破率はVisitQuery、開始・終了はTravelModeStore | VoiceLocationTests、VisitQueryTests、TravelModeTests |
