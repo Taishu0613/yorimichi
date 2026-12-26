@@ -200,10 +200,17 @@ struct MapScreen: View {
             mapContent
         }
         // 幅・向き・折り目だけで決まる値にしてあるので、キーボードの出入りで高さが変わっても描き直さない。
-        .onGeometryChange(for: MapSidePanelLayout.Geometry?.self) { proxy in
-            MapSidePanelLayout.geometry(forContainer: proxy.size, fold: MapSidePanelLayout.verticalFold(in: proxy))
-        } action: { geometry in
-            sidePanel = geometry
+        // 折り目(ReservedRegion)は大きさが変わらないまま現れたり消えたりするので、onGeometryChangeではなく
+        // GeometryReaderで読む(Appleの例と同じ)。背景の透明なビューで読むので、読み直しても地図は描き直さない。
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onChange(
+                    of: MapSidePanelLayout.geometry(forContainer: proxy.size, fold: MapSidePanelLayout.verticalFold(in: proxy)),
+                    initial: true
+                ) { _, geometry in
+                    sidePanel = geometry
+                }
+            }
         }
         .onChange(of: usesSidePanel, initial: true) { _, usesSidePanel in
             sheets.setUsesSidePanel(usesSidePanel)
@@ -325,6 +332,8 @@ struct MapScreen: View {
                     // 実測して追従させると、表示アニメーション中の高さ補正と画像到着時の伸長でシートが
                     // 2回動き、そのたびに地図を含むMapScreen全体が再評価されて表示が重くなるため固定にする。
                     .presentationDetents([.height(JapanFirstVisitSheet.presentationHeight)])
+                    // 横の幅が広い画面では高さの段が効かないので、中身の高さに合わせる(`MeasuredSheetHeight`と同じ)。
+                    .presentationSizing(.form.fitted(horizontal: false, vertical: true))
                     // 儀式シートの背景は白にそろえる(以前は儀式ごとに薄い色を付けていた)。色はアイコンとボタンで出す。
                     .presentationBackground(Pop.paper)
                     // ボタン(confirm)以外では閉じられないようにする。

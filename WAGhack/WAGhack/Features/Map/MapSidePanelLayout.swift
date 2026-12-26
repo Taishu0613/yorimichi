@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 
 /// 旅の記録を地図の横に並べるかと、並べるときの欄の幅。
@@ -50,8 +51,14 @@ nonisolated enum MapSidePanelLayout {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             let size = proxy.size
+            #if DEBUG
+            // シミュレータで折り目が届いているかを確かめるための記録(Console.appで「Duo」カテゴリを見る)。
+            let all = proxy.reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed)
+            log.debug("division \(all.count): \(all.map { "\($0.frame) active=\($0.isActive)" }.joined(separator: ", ")) in \(size.width)x\(size.height)")
+            #endif
             return proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed)
                 .lazy
+                .filter(\.isActive)
                 .map(\.frame)
                 .first { $0.height >= size.height / 2 && $0.width < size.width / 2 }
                 .map { max(0, $0.minX)...min(size.width, $0.maxX) }
@@ -59,4 +66,8 @@ nonisolated enum MapSidePanelLayout {
         #endif
         return nil
     }
+
+    #if DEBUG
+    private static let log = Logger(subsystem: "com.wakasugi.yorimichi", category: "Duo")
+    #endif
 }
