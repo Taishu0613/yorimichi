@@ -6,7 +6,64 @@ import SwiftUI
 /// 記録した直後がいちばんシェアしたい時なので、シェア画面を開かなくても、できあがるカードを見てそのまま共有できるようにする。
 /// 「シェアする」で共有するのはプレビューと同じ画像。シートの高さを抑えるため正方形のカードにする。
 /// プレビューを押すと、写真や種類・形を変えられるシェア画面(`ShareCardSheet`)を開く。
+///
+/// 全国の集計とカードの描画は画面を止めるので、お祝いの文字とボタンが出終わるまで始めない。
+/// 先に始めると、シートが開いたあと中身の無い白い画面で止まって見える。待つ間も同じ大きさの枠を置く。
 struct FirstVisitCardPreview: View {
+    let subject: MunicipalityShareSubject
+    /// プレビューを押したとき。シェア画面を開く。
+    let openEditor: () -> Void
+
+    /// お祝いの登場(`MunicipalityFirstVisitSheet`、約0.8秒)が終わるまでの待ち時間。
+    private static let entranceDuration: Duration = .milliseconds(900)
+
+    @State private var isReady = false
+
+    var body: some View {
+        Group {
+            if isReady {
+                RenderedFirstVisitCard(subject: subject, openEditor: openEditor)
+            } else {
+                FirstVisitCardFrame(rendered: nil, openEditor: openEditor)
+            }
+        }
+        .task {
+            do { try await Task.sleep(for: Self.entranceDuration) } catch { return }
+            isReady = true
+        }
+    }
+}
+
+/// カードの絵と「シェアする」。絵ができる前も同じ大きさにして、できたときにシートの高さを変えない。
+private struct FirstVisitCardFrame: View {
+    let rendered: RenderedShareCard?
+    let openEditor: () -> Void
+
+    /// プレビューの高さ。お祝いのシートが縦に伸びすぎないよう抑える。
+    private static let previewHeight: CGFloat = 190
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Button(action: openEditor) {
+                ShareCardPreview(rendered: rendered, size: RenderedFirstVisitCard.size)
+            }
+            .buttonStyle(.plain)
+            .frame(height: Self.previewHeight)
+            .accessibilityHint("写真や種類を変えられるシェア画面を開きます")
+            Button {
+                if let rendered { ShareCardActivity.present(rendered) }
+            } label: {
+                Label("シェアする", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .popSecondaryButton()
+            .disabled(rendered == nil)
+        }
+    }
+}
+
+/// 初訪問のカードを集計・描画して見せる。
+private struct RenderedFirstVisitCard: View {
     let subject: MunicipalityShareSubject
     /// プレビューを押したとき。シェア画面を開く。
     let openEditor: () -> Void
@@ -30,9 +87,7 @@ struct FirstVisitCardPreview: View {
     @State private var shareDate = Date.now
 
     /// 写真はまだ無いので、その街の本物の地図を薄く敷き、下に記録の箱を載せる(シェア画面の写真なしの初訪問と同じ)。
-    private static let size: ShareCardSize = .square
-    /// プレビューの高さ。お祝いのシートが縦に伸びすぎないよう抑える。
-    private static let previewHeight: CGFloat = 190
+    fileprivate static let size: ShareCardSize = .square
 
     private var store: SilhouetteMapStore { environmentStore ?? fallbackStore }
     private var snapshotKey: ShareMapSnapshotStore.Key {
@@ -47,22 +102,7 @@ struct FirstVisitCardPreview: View {
             prefectureProgress: summary.prefectures.first { $0.code == String(subject.target.code.prefix(2)) }?.progress,
             shareDate: shareDate, infoLine: infoLine
         )
-        VStack(spacing: 10) {
-            Button(action: openEditor) {
-                ShareCardPreview(rendered: rendered, size: Self.size)
-            }
-            .buttonStyle(.plain)
-            .frame(height: Self.previewHeight)
-            .accessibilityHint("写真や種類を変えられるシェア画面を開きます")
-            Button {
-                if let rendered { ShareCardActivity.present(rendered) }
-            } label: {
-                Label("シェアする", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
-            }
-            .popSecondaryButton()
-            .disabled(rendered == nil)
-        }
+        FirstVisitCardFrame(rendered: rendered, openEditor: openEditor)
         .task(id: subject.target) {
             await subject.target.loadMap(in: store)
             isMapLoaded = true

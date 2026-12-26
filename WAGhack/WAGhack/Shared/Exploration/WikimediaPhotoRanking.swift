@@ -93,7 +93,15 @@ nonisolated enum WikimediaPhotoRanking {
     /// 記事の題名がスポットそのものを指すか。スポット名が題名に丸ごと含まれるときだけ認める。
     static func isSpotArticle(title: String, spotName: String) -> Bool {
         let spot = SpotNameNormalizer.core(of: spotName)
-        return !spot.isEmpty && SpotNameNormalizer.core(of: title).contains(spot)
+        return !spot.isEmpty && !title.contains("曖昧さ回避") && SpotNameNormalizer.core(of: title).contains(spot)
+    }
+
+    /// 検索結果の題名(順位の順)から、スポットそのものの記事を選ぶ。名前がぴったり同じ記事を、名前を含むだけの記事
+    /// (「八坂神社」に対する「八坂神社前停留所」など)より優先する。
+    static func spotArticleTitle(in titles: [String], spotName: String) -> String? {
+        let candidates = titles.filter { isSpotArticle(title: $0, spotName: spotName) }
+        let spot = SpotNameNormalizer.core(of: spotName)
+        return candidates.first { SpotNameNormalizer.core(of: $0) == spot } ?? candidates.first
     }
 
     /// 題名がスポット名の一部でも、同じ場所を指すとみなせる記事か。「国宝松本城」の「松本城」のように末尾が一致するか、

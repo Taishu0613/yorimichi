@@ -8,6 +8,12 @@ struct SpotPhotoArticleTests {
         #expect(!WikimediaPhotoRanking.isSpotArticle(title: "岩手銀行", spotName: "岩手銀行赤レンガ館"))
     }
 
+    @Test func 名前がぴったり同じ記事を優先し曖昧さ回避は使わない() {
+        let titles = ["八坂神社 (曖昧さ回避)", "八坂神社前停留所", "八坂神社"]
+        #expect(WikimediaPhotoRanking.spotArticleTitle(in: titles, spotName: "八坂神社") == "八坂神社")
+        #expect(WikimediaPhotoRanking.spotArticleTitle(in: ["東山区", "京都市"], spotName: "清水寺") == nil)
+    }
+
     @Test func 名前の一部だけの記事は同じ場所とみなせるときだけ使う() {
         #expect(WikimediaPhotoRanking.isBroaderArticle(title: "松本城", spotName: "国宝松本城"))
         #expect(WikimediaPhotoRanking.isBroaderArticle(title: "高徳院", spotName: "高徳院の大仏"))

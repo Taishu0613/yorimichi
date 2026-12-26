@@ -197,21 +197,14 @@ actor WikipediaImageService {
 
     private func fetchSpotPhoto(spotName: String, municipalityName: String) async throws -> WikimediaPhoto? {
         guard !SpotNameNormalizer.core(of: spotName).isEmpty else { return nil }
-        // 1. スポットそのものの記事の代表画像。
-        let data = try await requestAPI(queryItems: [
-            URLQueryItem(name: "generator", value: "search"),
-            URLQueryItem(name: "gsrsearch", value: "\(spotName) \(municipalityName)"),
-            URLQueryItem(name: "gsrlimit", value: "3"),
-            URLQueryItem(name: "prop", value: "pageimages"),
-            URLQueryItem(name: "piprop", value: "name"),
-        ])
-        let pages = (try JSONDecoder().decode(PageImagesResponse.self, from: data).query?.pages ?? [])
-            .filter { $0.pageimage != nil }
-            .sorted { ($0.index ?? .max) < ($1.index ?? .max) }
-        if let leadFile = pages.first(where: { WikimediaPhotoRanking.isSpotArticle(title: $0.title, spotName: spotName) })?.pageimage,
-           let photo = try await fetchSpotLeadPhoto(fileTitle: leadFile, spotName: spotName) {
-            return photo
-        }
+        // 1. スポットそのものの記事の代表画像。題名にスポット名、本文に市区町村名がある記事に絞る。
+        //    「清水寺 京都市東山区」のように並べるだけの検索では、市や区の記事が上に来て本記事が数件目より下がる。
+        //    本文の市区町村名は、別の街にある同じ名前の場所を選ばないためにも見る。
+        let own = try await searchArticles("intitle:\"\(spotName)\" \"\(municipalityName)\"")
+        if let photo = try await spotArticlePhoto(in: own, spotName: spotName) { return photo }
+        //    本文での市区町村名の書き方が違う記事は、普通の検索で拾う。
+        let pages = try await searchArticles("\(spotName) \(municipalityName)")
+        if let photo = try await spotArticlePhoto(in: pages, spotName: spotName) { return photo }
         // 2. Commonsでスポット名をそのまま検索する。説明などにスポット名が無い写真は採らない。
         let searchData = try await requestAPI(host: .commons, queryItems: [
             URLQueryItem(name: "generator", value: "search"),
@@ -225,6 +218,27 @@ actor WikipediaImageService {
         }
         // 3. 題名がスポット名の一部だけの記事は、同じ場所とみなせるものだけを最後に使う。
         guard let leadFile = pages.first(where: { WikimediaPhotoRanking.isBroaderArticle(title: $0.title, spotName: spotName) })?.pageimage
+        else { return nil }
+        return try await fetchSpotLeadPhoto(fileTitle: leadFile, spotName: spotName)
+    }
+
+    /// 記事を検索し、代表画像のあるものを順位の順に返す。
+    private func searchArticles(_ query: String) async throws -> [PageImagesResponse.Page] {
+        let data = try await requestAPI(queryItems: [
+            URLQueryItem(name: "generator", value: "search"),
+            URLQueryItem(name: "gsrsearch", value: query),
+            URLQueryItem(name: "gsrlimit", value: "3"),
+            URLQueryItem(name: "prop", value: "pageimages"),
+            URLQueryItem(name: "piprop", value: "name"),
+        ])
+        return (try JSONDecoder().decode(PageImagesResponse.self, from: data).query?.pages ?? [])
+            .filter { $0.pageimage != nil }
+            .sorted { ($0.index ?? .max) < ($1.index ?? .max) }
+    }
+
+    private func spotArticlePhoto(in pages: [PageImagesResponse.Page], spotName: String) async throws -> WikimediaPhoto? {
+        guard let title = WikimediaPhotoRanking.spotArticleTitle(in: pages.map(\.title), spotName: spotName),
+              let leadFile = pages.first(where: { $0.title == title })?.pageimage
         else { return nil }
         return try await fetchSpotLeadPhoto(fileTitle: leadFile, spotName: spotName)
     }

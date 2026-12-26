@@ -22,6 +22,8 @@ struct MunicipalityHeroView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @State private var selectedID: CreditedPhoto.ID?
+    /// 自動の切り替えで、先頭へ向かって戻っている途中か。
+    @State private var slidesBackward = false
     @State private var isCreditPresented = false
 
     private var currentPhoto: CreditedPhoto? {
@@ -40,7 +42,8 @@ struct MunicipalityHeroView: View {
             if let currentPhoto {
                 // ページ式のTabViewは、iPadでシートの幅が変わっても写真の幅が古いままで、右端に隙間が残る。
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 0) {
+                    // 枚数は多くても十数枚なので先に並べておく。Lazyだと、切り替わる瞬間に隣の写真が空白から出る。
+                    HStack(spacing: 0) {
                         ForEach(photos) { photo in
                             slide(photo)
                                 .containerRelativeFrame(.horizontal)
@@ -123,8 +126,14 @@ struct MunicipalityHeroView: View {
             return
         }
         let currentIndex = photos.firstIndex { $0.id == currentPhoto?.id } ?? 0
+        // 端まで来たら1枚ずつ戻る。先頭へ一気に戻すと、途中の写真がすべて流れて見える。
+        if currentIndex == photos.count - 1 {
+            slidesBackward = true
+        } else if currentIndex == 0 {
+            slidesBackward = false
+        }
         withAnimation(.easeInOut(duration: 0.4)) {
-            selectedID = photos[(currentIndex + 1) % photos.count].id
+            selectedID = photos[currentIndex + (slidesBackward ? -1 : 1)].id
         }
     }
 

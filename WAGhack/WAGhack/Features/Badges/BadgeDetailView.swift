@@ -178,13 +178,13 @@ struct BadgeDetailView: View {
         .popCard(shadow: status.isEarned ? Pop.yellow.opacity(0.7) : Pop.shadow)
     }
 
-    /// 大きく出す「今の数 / 目標の数」。コンプリート済みは最後の閾値どうしにする。
+    /// 大きく出す「今の数 / 目標の数」。コンプリート済みは最後の閾値どうしにする(「11 / 1市区町村」のように目標を越えた数は出さない)。
     private func progressNumbers(_ status: BadgeStatus) -> (current: Int, target: Int)? {
         guard status.isAvailable, status.definition.showsProgressCount, let last = status.definition.tiers.last else { return nil }
         if let next = status.nextThreshold {
             return (status.currentValue, next)
         }
-        return (max(status.currentValue, last), last)
+        return (last, last)
     }
 
     private func note(for status: BadgeStatus) -> String? {
