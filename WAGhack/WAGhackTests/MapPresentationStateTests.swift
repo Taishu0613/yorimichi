@@ -89,6 +89,8 @@ struct MapPresentationStateTests {
         typealias Layout = MapSidePanelLayout
         let size = CGSize(width: 951, height: 669)
         #expect(Layout.geometry(forContainer: size, fold: 465.5...485.5) == .init(panelWidth: 465, foldWidth: 21))
+        // iPhone Duoのシミュレータで測った値(右のセーフエリアを除いた867pt幅、折り目40pt)
+        #expect(Layout.geometry(forContainer: CGSize(width: 867, height: 635), fold: 455.5...495.5) == .init(panelWidth: 455, foldWidth: 41))
         // 端に寄りすぎた折り目では、折り目の無いときと同じ幅にする
         #expect(Layout.geometry(forContainer: size, fold: 100...120) == .init(panelWidth: 361))
     }

@@ -333,6 +333,7 @@ struct MapScreen: View {
                     // 2回動き、そのたびに地図を含むMapScreen全体が再評価されて表示が重くなるため固定にする。
                     .presentationDetents([.height(JapanFirstVisitSheet.presentationHeight)])
                     // 横の幅が広い画面では高さの段が効かないので、中身の高さに合わせる(`MeasuredSheetHeight`と同じ)。
+                    .frame(idealHeight: JapanFirstVisitSheet.presentationHeight)
                     .presentationSizing(.form.fitted(horizontal: false, vertical: true))
                     // 儀式シートの背景は白にそろえる(以前は儀式ごとに薄い色を付けていた)。色はアイコンとボタンで出す。
                     .presentationBackground(Pop.paper)

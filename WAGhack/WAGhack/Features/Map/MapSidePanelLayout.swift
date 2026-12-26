@@ -13,6 +13,10 @@ nonisolated enum MapSidePanelLayout {
     static let minimumMapWidth: CGFloat = 400
     static let minimumPanelWidth: CGFloat = 320
     static let maximumPanelWidth: CGFloat = 400
+    /// 半分折ったときに折り目の右へ残す地図の最低限の幅。地図は右端の状態バーの列の下まで描かれるので、
+    /// 測った幅(セーフエリアの内側)より見た目は広い。iPhone Duoの内側では、測った幅が約370ptになる
+    /// (シミュレータ、画面951pt・右のセーフエリア84pt・折り目40pt)。
+    static let minimumFoldedMapWidth: CGFloat = 300
     /// 画面の幅に対する欄の幅の割合。iPhone Duoの内側(横向き)で地図が6割ほど残る。
     static let panelWidthRatio: CGFloat = 0.38
 
@@ -32,7 +36,7 @@ nonisolated enum MapSidePanelLayout {
         guard size.width >= size.height else { return nil }
         if let fold {
             let panelWidth = fold.lowerBound.rounded(.down)
-            if panelWidth >= minimumPanelWidth, size.width - fold.upperBound >= minimumMapWidth {
+            if panelWidth >= minimumPanelWidth, size.width - fold.upperBound >= minimumFoldedMapWidth {
                 return Geometry(panelWidth: panelWidth, foldWidth: (fold.upperBound - panelWidth).rounded(.up))
             }
         }
