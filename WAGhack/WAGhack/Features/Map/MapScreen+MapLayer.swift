@@ -69,6 +69,10 @@ extension MapScreen {
         return "\(municipality.prefectureName)\(municipality.municipalityName)"
     }
 
+    /// 地図の左下に出る「マップ」のロゴと法的表示の分の高さ。隠してはいけないので、左下の旅行の操作をこの上に置き、
+    /// 右下のボタンも高さをそろえる。
+    private static let mapLogoClearance: CGFloat = 28
+
     /// シート・フッターに隠れる分。詳細表示中は中段まで上がるので地図の半分を空ける。
     /// フッターを出していない間(「日本」の儀式が済むまで)は地図を全面に使う。
     var mapBottomInset: CGFloat {
@@ -244,7 +248,7 @@ extension MapScreen {
                     )
                         .padding(.leading, 16)
                         .padding(.trailing, 88)
-                        .padding(.bottom, mapBottomInset + 20)
+                        .padding(.bottom, mapBottomInset + Self.mapLogoClearance + 4)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -263,7 +267,7 @@ extension MapScreen {
                     MapPinVisibilityButton(showsPins: $showsPlacePins)
                 }
                 .padding(.trailing, 16)
-                .padding(.bottom, mapBottomInset + 16)
+                .padding(.bottom, mapBottomInset + Self.mapLogoClearance)
             }
         }
     }
