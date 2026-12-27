@@ -94,7 +94,14 @@ nonisolated enum WikimediaPhotoRanking {
     /// 題名の末尾がスポット名のときだけ認める。途中に含むだけの記事(「三年坂」に対する「清水三年坂美術館」)は別の場所になる。
     static func isSpotArticle(title: String, spotName: String) -> Bool {
         let spot = SpotNameNormalizer.core(of: spotName)
-        return !spot.isEmpty && !title.contains("曖昧さ回避") && SpotNameNormalizer.core(of: title).hasSuffix(spot)
+        let article = SpotNameNormalizer.core(of: title)
+        guard !spot.isEmpty, !title.contains("曖昧さ回避") else { return false }
+        return article.hasSuffix(spot) || isCastleSite(spot, of: article)
+    }
+
+    /// 「盛岡城跡公園」に対する「盛岡城」のように、スポットが城の跡で、記事が城そのものか。城跡の記事は城の名前で立つ。
+    private static func isCastleSite(_ spot: String, of article: String) -> Bool {
+        article.hasSuffix("城") && ["跡", "址", "跡公園", "址公園", "公園"].contains { spot == article + $0 }
     }
 
     /// 検索結果の題名(順位の順)から、スポットそのものの記事を選ぶ。名前がぴったり同じ記事を、末尾だけが同じ記事より優先する。

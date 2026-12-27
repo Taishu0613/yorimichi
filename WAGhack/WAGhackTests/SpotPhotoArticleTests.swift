@@ -6,6 +6,7 @@ struct SpotPhotoArticleTests {
         #expect(WikimediaPhotoRanking.isSpotArticle(title: "石割桜", spotName: "石割桜"))
         #expect(WikimediaPhotoRanking.isSpotArticle(title: "千葉神社 (千葉市)", spotName: "千葉神社"))
         #expect(WikimediaPhotoRanking.isSpotArticle(title: "岩手銀行赤レンガ館", spotName: "赤レンガ館"))
+        #expect(WikimediaPhotoRanking.isSpotArticle(title: "盛岡城", spotName: "盛岡城跡公園"))
         #expect(!WikimediaPhotoRanking.isSpotArticle(title: "岩手銀行", spotName: "岩手銀行赤レンガ館"))
         #expect(!WikimediaPhotoRanking.isSpotArticle(title: "清水三年坂美術館", spotName: "三年坂"))
     }
