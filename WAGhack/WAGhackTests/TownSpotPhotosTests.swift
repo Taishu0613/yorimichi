@@ -30,13 +30,13 @@ struct TownSpotPhotosTests {
         #expect(photos.map(\.fileTitle) == ["6"])
     }
 
-    // 写真を探す処理は@Sendableの閉包から呼ぶので、メインアクターに縛らない。
     @Test func 足りない分は景色で埋め番号だけが違う写真は1枚にする() {
         let scenery = ["Cape HDR1.jpg", "Cape HDR2.jpg", "道の駅.jpg", "Harbor.jpg", "Village.jpg"].map { Self.photo($0) }
         let filled = TownSpotPhotos.filled([Self.photo("道の駅.jpg")], with: scenery)
         #expect(filled.map(\.fileTitle) == ["道の駅.jpg", "Cape HDR1.jpg", "Harbor.jpg"])
     }
 
+    // 写真を探す処理は@Sendableの閉包から呼ぶので、メインアクターに縛らない。
     private nonisolated static func photo(_ title: String) -> WikimediaPhoto {
         let url = URL(string: "https://example.com/photo.jpg")!
         return WikimediaPhoto(
