@@ -1,0 +1,41 @@
+{
+ "version": {
+  "platform": "IOS",
+  "versionString": "2.0",
+  "appStoreState": "PREPARE_FOR_SUBMISSION",
+  "appVersionState": "PREPARE_FOR_SUBMISSION",
+  "copyright": "2026 Taishu Wakasugi",
+  "reviewType": "APP_STORE",
+  "releaseType": "MANUAL",
+  "earliestReleaseDate": null,
+  "usesIdfa": null,
+  "downloadable": true,
+  "createdDate": "2026-12-27T19:13:58-08:00"
+ },
+ "localizations": {
+  "en-US": [],
+  "ja": [
+   {
+    "placementType": "APP_STORE_SEARCH_RESULTS_ASSET",
+    "placementGroup": "DEFAULT_PROFILE",
+    "image": "f0c00019-59d2-8ebf-8023-ce16d42a04a4"
+   },
+   {
+    "placementType": "PRODUCT_PAGE_HEADER_ASSET",
+    "placementGroup": "DEFAULT_PROFILE",
+    "image": "23c00019-59d2-8ebf-801c-74fc7fa7df8f"
+   }
+  ]
+ },
+ "screenshots_ja": {
+  "APP_IPHONE_67": "../../screenshots/iphone/01..10",
+  "APP_IPAD_PRO_3GEN_129": "../../screenshots/ipad/01..07",
+  "APP_WATCH_SERIES_10": "../../screenshots/watch/w1..w4"
+ },
+ "previews_ja": {
+  "IPHONE_67": "../../video/iphone_v2.mp4",
+  "IPAD_PRO_3GEN_129": "../../video/ipad_v2.mp4",
+  "previewFrameTimeCode": "00:00:01:27"
+ },
+ "note": "2026-12-28に作った2.0の下書き(591db7fd…)の控え。1.8.5を先に出すため下書きを消す前に保存。en-USにはスクショ・動画なし(jaを使う)。"
+}
