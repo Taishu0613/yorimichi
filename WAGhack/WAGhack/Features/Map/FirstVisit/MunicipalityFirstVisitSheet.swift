@@ -21,7 +21,7 @@ struct MunicipalityFirstVisitSheet: View {
     @State private var showsTitle = false
     @State private var showsSubtitle = false
     @State private var showsButtons = false
-    /// Wikipediaの代表画像。取得は本体の`.task`で非同期に行い、揃ったときだけ帯を差し込む。
+    /// 「この街でできること」の上位の写真。取得は本体の`.task`で非同期に行い、揃ったときだけ帯を差し込む。
     @State private var images = FirstVisitImages()
     @State private var isPresentingShare = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,11 +139,13 @@ struct MunicipalityFirstVisitSheet: View {
             guard !Task.isCancelled else { return }
             let request = images.begin(for: mode.municipality?.code)
             guard let municipality = mode.municipality else { return }
-            let urls = await WikipediaImageService.shared.images(
-                prefectureName: municipality.prefectureName, municipalityName: municipality.municipalityName
+            let photos = await WikipediaImageService.shared.townPhotos(
+                prefectureName: municipality.prefectureName,
+                municipalityName: municipality.municipalityName,
+                spotNames: YorimichiSpot.spots(fromJSON: municipality.spotsJSON).map(\.name)
             )
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.3)) { images.finish(urls, request: request) }
+            withAnimation(.easeOut(duration: 0.3)) { images.finish(photos.map(\.imageURL), request: request) }
         }
     }
 

@@ -7,7 +7,8 @@ import os
 /// までは解決しきれないケースがある)。失敗しても例外を投げず空配列・nilを返すことで、呼び出し側は
 /// 「0枚だった場合」だけを考えればよいようにしている。失敗理由はログに残す(握りつぶさない)。
 ///
-/// - `images`・`curatedImage`: 初訪問の演出などの小さな帯に使う、URLだけの取得(従来どおり)。
+/// - `images`・`curatedImage`: 都道府県・日本の初訪問の演出の小さな帯に使う、URLだけの取得。
+/// - `townPhotos`: 市区町村を記録するときの画面に並べる、その街の名所の写真。
 /// - `heroPhoto`・`spotPhoto`: 市区町村の詳細画面に使う、クレジット付きの1枚の取得。候補の選び方は
 ///   `WikimediaPhotoRanking`(メタデータだけを見る単純な規則)。問い合わせの回数は1枚あたり数回までに抑える。
 actor WikipediaImageService {
@@ -63,14 +64,14 @@ actor WikipediaImageService {
         }
     }
 
-    /// `municipalityName`を渡すと市区町村の画像、nilなら都道府県自体の画像を探す。
-    func images(prefectureName: String, municipalityName: String? = nil) async -> [URL] {
-        let cacheKey = municipalityName.map { "\(prefectureName)|\($0)" } ?? prefectureName
+    /// 都道府県の記事の画像を探す。
+    func images(prefectureName: String) async -> [URL] {
+        let cacheKey = prefectureName
         if let cached = cache[cacheKey] { return cached }
         do {
-            let urls = try await fetchImages(prefectureName: prefectureName, municipalityName: municipalityName)
+            let urls = try await fetchImages(prefectureName: prefectureName)
             // 成功した結果だけキャッシュする。キャンセル(シートを早く閉じた等)や一時的な通信失敗を
-            // 空配列としてキャッシュすると、その市区町村は再起動まで二度と画像が出なくなってしまう。
+            // 空配列としてキャッシュすると、その都道府県は再起動まで二度と画像が出なくなってしまう。
             cache[cacheKey] = urls
             logger.info("\(cacheKey, privacy: .public): \(urls.count)枚")
             return urls
@@ -123,15 +124,23 @@ actor WikipediaImageService {
         }
     }
 
-    private func fetchImages(prefectureName: String, municipalityName: String?) async throws -> [URL] {
-        let title: String?
-        if let municipalityName {
-            title = try await resolveMunicipalityTitle(prefectureName: prefectureName, municipalityName: municipalityName)
-        } else {
-            title = try await searchTopTitle(query: prefectureName)
+    /// 市区町村を記録するときの画面に並べる写真。「この街でできること」の上位から3枚選び、足りなければ街の景色の写真を1枚足す。
+    /// 記録した後に詳細画面を開くと同じ写真を使うため、ここで探した結果はそのまま活きる。
+    func townPhotos(prefectureName: String, municipalityName: String, spotNames: [String]) async -> [WikimediaPhoto] {
+        var photos = await TownSpotPhotos.photos(for: spotNames) { name in
+            await self.spotPhoto(spotName: name, municipalityName: municipalityName)
         }
-        guard let title else {
-            logger.info("記事が見つからない: \(prefectureName, privacy: .public) \(municipalityName ?? "", privacy: .public)")
+        guard photos.count < TownSpotPhotos.count, !Task.isCancelled,
+              let hero = await heroPhoto(prefectureName: prefectureName, municipalityName: municipalityName),
+              !photos.contains(where: { $0.id == hero.id })
+        else { return photos }
+        photos.append(hero)
+        return photos
+    }
+
+    private func fetchImages(prefectureName: String) async throws -> [URL] {
+        guard let title = try await searchTopTitle(query: prefectureName) else {
+            logger.info("記事が見つからない: \(prefectureName, privacy: .public)")
             return []
         }
         logger.debug("記事名を解決: \(title, privacy: .public)")
