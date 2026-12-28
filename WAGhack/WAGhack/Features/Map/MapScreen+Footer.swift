@@ -138,7 +138,13 @@ private struct MeasuredSheetHeight: ViewModifier {
     @Binding var height: CGFloat
 
     func body(content: Content) -> some View {
-        content.presentationDetents([.height(height)])
+        content
+            .presentationDetents([.height(height)])
+            // 横の幅が広い画面(iPhone Duoを開いた内側・iPad)では高さの段が効かず、フォームの大きさで出る。
+            // 中身の高さに合わせないと、横長の内側の画面では下の操作が画面の外に切れる。中身はスクロールなので
+            // そのままでは理想の高さが決まらない。測った高さを理想の高さとして渡す(狭い画面では段が優先され、使われない)。
+            .frame(idealHeight: height > 0 ? height : nil)
+            .presentationSizing(.form.fitted(horizontal: false, vertical: true))
     }
 }
 

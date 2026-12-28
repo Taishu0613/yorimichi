@@ -28,6 +28,9 @@ struct MapScreen: View {
     @Environment(\.modelContext) var modelContext
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// 旅の記録を地図の横に並べる広さのときの欄の幅と折り目の幅。並べられない広さならnil(`MapSidePanelLayout`)。
+    @State private var sidePanel: MapSidePanelLayout.Geometry?
     @Query(sort: \SavedPlace.savedAt, order: .reverse) var savedPlaces: [SavedPlace]
     @Query(Municipality.summaryDescriptor()) var municipalities: [Municipality]
     @Query var visitedPrefectures: [VisitedPrefecture]
@@ -183,6 +186,43 @@ struct MapScreen: View {
     }
 
     var body: some View {
+        // 横に広い画面では旅の記録を地図の左に並べる(`MapSidePanelLayout`)。欄の有無で地図の位置(子の並び)が
+        // 変わらないよう、地図は常にHStackの2番目に置く。地図が作り直されると区域のポリゴンを読み込み直すため。
+        HStack(spacing: 0) {
+            if sheets.usesSidePanel, let sidePanel {
+                recordsSidePanel
+                    .frame(width: sidePanel.panelWidth)
+                    // 半分折ったときは折り目の幅だけ欄の色で埋め、地図を折り目の右から始める。
+                    .padding(.trailing, sidePanel.foldWidth)
+                    .background(Pop.paper.ignoresSafeArea())
+                    .transition(.move(edge: .leading))
+            }
+            mapContent
+        }
+        // 幅・向き・折り目だけで決まる値にしてあるので、キーボードの出入りで高さが変わっても描き直さない。
+        // 折り目(ReservedRegion)は大きさが変わらないまま現れたり消えたりするので、onGeometryChangeではなく
+        // GeometryReaderで読む(Appleの例と同じ)。背景の透明なビューで読むので、読み直しても地図は描き直さない。
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onChange(
+                    of: MapSidePanelLayout.geometry(forContainer: proxy.size, fold: MapSidePanelLayout.verticalFold(in: proxy)),
+                    initial: true
+                ) { _, geometry in
+                    sidePanel = geometry
+                }
+            }
+        }
+        .onChange(of: usesSidePanel, initial: true) { _, usesSidePanel in
+            sheets.setUsesSidePanel(usesSidePanel)
+        }
+    }
+
+    /// 旅の記録を地図の横の欄に出す広さか。iPhone Duoの開閉やiPadの回転で切り替わる。
+    private var usesSidePanel: Bool {
+        MapSidePanelLayout.usesSidePanel(horizontalSizeClass: horizontalSizeClass, geometry: sidePanel)
+    }
+
+    private var mapContent: some View {
         mapLayer(prefecture: headerPrefecture, summary: summary)
             .onOpenURL { url in
                 if TravelDetailLink.opensTrip(url) {
@@ -292,6 +332,9 @@ struct MapScreen: View {
                     // 実測して追従させると、表示アニメーション中の高さ補正と画像到着時の伸長でシートが
                     // 2回動き、そのたびに地図を含むMapScreen全体が再評価されて表示が重くなるため固定にする。
                     .presentationDetents([.height(JapanFirstVisitSheet.presentationHeight)])
+                    // 横の幅が広い画面では高さの段が効かないので、中身の高さに合わせる(`MeasuredSheetHeight`と同じ)。
+                    .frame(idealHeight: JapanFirstVisitSheet.presentationHeight)
+                    .presentationSizing(.form.fitted(horizontal: false, vertical: true))
                     // 儀式シートの背景は白にそろえる(以前は儀式ごとに薄い色を付けていた)。色はアイコンとボタンで出す。
                     .presentationBackground(Pop.paper)
                     // ボタン(confirm)以外では閉じられないようにする。
