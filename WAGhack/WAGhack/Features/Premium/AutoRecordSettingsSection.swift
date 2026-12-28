@@ -11,6 +11,7 @@ struct AutoRecordSettingsSection: View {
     @Environment(NewMunicipalityAlertMonitor.self) private var monitor: NewMunicipalityAlertMonitor?
     @Environment(PremiumStore.self) private var premiumStore: PremiumStore?
     @Binding var isPurchasePresented: Bool
+    @State private var permissionNotice: NewMunicipalityAlertMonitor.PermissionNotice?
 
     var body: some View {
         if let monitor, let premiumStore {
@@ -18,11 +19,15 @@ struct AutoRecordSettingsSection: View {
                 if premiumStore.isUnlocked {
                     Toggle(isOn: Binding(
                         get: { monitor.isAutoRecordEnabled },
-                        set: { monitor.setAutoRecordEnabled($0) }
+                        set: { isOn in
+                            let permissionCheck = monitor.setAutoRecordEnabled(isOn)
+                            Task { permissionNotice = await permissionCheck?.value }
+                        }
                     )) {
                         Label("自動で記録", systemImage: "checkmark.seal")
                     }
                     .tint(.teal)
+                    .permissionNoticeAlert($permissionNotice, feature: .autoRecord)
                     // 通知と一緒に動く機能なので、通知がオフの間は操作できないようにする。
                     .disabled(!monitor.isEnabled)
                 } else {
@@ -72,17 +77,25 @@ private struct AutoRecordPurchaseSheetModifier: ViewModifier {
     @Environment(NewMunicipalityAlertMonitor.self) private var monitor: NewMunicipalityAlertMonitor?
     @Environment(PremiumStore.self) private var premiumStore: PremiumStore?
     @Binding var isPresented: Bool
+    /// 買ってオンにしたときの許可の確認。注意は購入画面を閉じてから出す(シートの上には重ねられないため)。
+    @State private var permissionCheck: Task<NewMunicipalityAlertMonitor.PermissionNotice?, Never>?
+    @State private var permissionNotice: NewMunicipalityAlertMonitor.PermissionNotice?
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $isPresented) {
+            .sheet(isPresented: $isPresented, onDismiss: {
+                guard let check = permissionCheck else { return }
+                permissionCheck = nil
+                Task { permissionNotice = await check.value }
+            }) {
                 PremiumPurchaseScreen(onUnlocked: {
                     // 買ったのは使うためなので、そのままオンにする。通知がオフならスイッチだけ入り、通知をオンにすると動く。
-                    monitor?.setAutoRecordEnabled(true)
+                    permissionCheck = monitor?.setAutoRecordEnabled(true)
                 })
                 // 旅の記録のシートと同じく、ガラスが透けないよう白で塗る。
                 .presentationBackground(Pop.paper)
             }
+            .permissionNoticeAlert($permissionNotice, feature: .autoRecord)
             // サブスクリプションの期限切れや返金を、画面を開いたときに表示へ反映する。
             .task { await premiumStore?.refreshEntitlements() }
     }

@@ -178,7 +178,7 @@ struct ShareCardMapPin: View {
 }
 
 /// ピンの涙形。上は丸く、下に向かって細くなり、下の端の1点で終わる。
-private struct ShareCardPinShape: Shape {
+nonisolated private struct ShareCardPinShape: Shape {
     func path(in rect: CGRect) -> Path {
         let radius = rect.width / 2
         let center = CGPoint(x: rect.midX, y: rect.minY + radius)

@@ -83,9 +83,7 @@ extension MapScreen {
             if sheets.sheetPath.isEmpty {
                 onFirstVisitCelebrationFinished()
                 // 通知の案内が開けば地図が非アクティブになり、評価の依頼は次の初訪問に回る。
-                reviewRequestGate.firstVisitCelebrationDidFinish(
-                    visitedMunicipalityCount: savedPlaces.lazy.filter { $0.municipality != nil }.count
-                )
+                reviewRequestGate.momentDidFinish(.firstVisit, visitedMunicipalityCount: recordedMunicipalityCount)
             }
         }) {
             // 誘いシートと同じ理由で、measuredSheetHeightは`if let`の外(Group)に付ける。

@@ -14,6 +14,8 @@ struct ContentView: View {
     @State private var masterLoadState: MasterLoadState
     @State private var tutorialGate = TutorialGate()
     @State private var alertAnnouncementGate: NewMunicipalityAlertAnnouncementGate
+    /// お知らせから初訪問の通知をオンにした後、許可が足りなければ出す注意。
+    @State private var alertPermissionNotice: NewMunicipalityAlertMonitor.PermissionNotice?
     /// アプリのルートで渡される。プレビューなど渡されない場所では通知のお知らせを出さない。
     @Environment(NewMunicipalityAlertMonitor.self) private var newMunicipalityAlert: NewMunicipalityAlertMonitor?
     @Environment(SoundController.self) private var soundController: SoundController?
@@ -69,13 +71,15 @@ struct ContentView: View {
                 NewMunicipalityAlertAnnouncement(timing: alertAnnouncementGate.timing) { mode in
                     withAnimation { alertAnnouncementGate.markSeen() }
                     if mode != .off {
-                        newMunicipalityAlert.setMode(mode)
+                        let permissionCheck = newMunicipalityAlert.setMode(mode)
+                        Task { alertPermissionNotice = await permissionCheck?.value }
                     }
                 }
                 .transition(.opacity)
                 .zIndex(1)
             }
         }
+        .permissionNoticeAlert($alertPermissionNotice, feature: .newMunicipalityAlert)
         .background(TapSoundObserver { soundController?.play(.tap) })
         .task {
             guard case .idle = masterLoadState else { return }

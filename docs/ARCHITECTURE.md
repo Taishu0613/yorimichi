@@ -6,7 +6,7 @@
 | 起動・同期 | WAGhackApp → ContentView → Services/MunicipalityMasterImporter と MunicipalityMasterStore | MunicipalityMasterSyncGateTests、WAGhackTests |
 | 更新履歴・新着 | SettingsScreen → AppUpdate・UpdateHistoryScreen | AppUpdateTests |
 | 初回案内・再読 | ContentView → TutorialGate → TutorialScreen、設定の SettingsScreen → TutorialScreen | TutorialGateTests |
-| レビュー | MapScreen+Footer → ReviewRequestGate → MapScreen の reviewRequest、SettingsScreen → App Store | ReviewRequestGateTests |
+| レビュー | 初訪問のお祝い(MapScreen+Footer)・バッジの知らせを閉じた時(MapScreen+Progress)・シェア完了(MapScreen の completedShareCount) → ReviewRequestGate(5市区町村以上、前回から14日) → MapScreen の reviewRequest、SettingsScreen → App Store | ReviewRequestGateTests |
 | 地図移動・長押し | Features/Map/MapScreen+MapLayer → MapScreen+Camera・MapScreen+LongPress → MunicipalityBoundaries/MunicipalityPuzzleStore → Data/BoundaryRepository | MunicipalityBoundaryTests、BoundaryFrameNetworkTests、BoundaryRenderingTests |
 | 位置情報の再許可 | LocationService → MapViewModel.locationIssue → JapanFirstVisitSheet・MapCurrentPlaceCard → LocationAccessGuide、復帰時は MapScreen で再判定 | LocationAccessIssueTests |
 | 見送り・再開 | MapScreen+Visits → MapVisitPresentation → MapScreen+Footer・MapCurrentPlaceCard | VisitExperienceTests |
@@ -14,7 +14,7 @@
 | 削除確認 | SavedPlacesScreen・PrefectureExplorationScreen・TokyoSpecialWardsExplorationScreen → VisitDeletion → SavedPlacesStore | VisitExperienceTests |
 | 現在地・記録 | MapViewModel → AddressResolver、MunicipalityMatcher → MapVisitRecorder | MapVisitRecorderTests |
 | 旅の記録・踏破率 | Features/SavedPlaces → Shared/Exploration/ExplorationProgress | ExplorationProgressTests |
-| 通知・自動記録 | Features/NewMunicipalityAlert → AlertCheckPolicy・AlertBoundaryLookup → Premium/PremiumStore、MapVisitRecorder | AlertBoundaryLookupTests、AlertCheckPolicyTests、NewMunicipalityAlertPolicyTests、AutoRecordTests |
+| 通知・自動記録 | 設定変更後の許可不足の注意は NewMunicipalityAlertMonitor.setMode・setAutoRecordEnabled → PermissionNoticeAlert。判定は Features/NewMunicipalityAlert → AlertCheckPolicy・AlertBoundaryLookup → Premium/PremiumStore、MapVisitRecorder | AlertBoundaryLookupTests、AlertCheckPolicyTests、NewMunicipalityAlertPolicyTests、AutoRecordTests |
 | カード・動画 | Features/Share/Screens/ShareCardSheet → Services/ShareVideoExporter | ShareCardContentTests、ShareVideoExporterTests |
 | バッジ | Features/Badges と MapScreen.refreshBadges | BadgeTests、HiddenGestureBadgeTests |
 
