@@ -55,10 +55,17 @@ extension MapScreen {
         }
     }
 
+    /// 知らせの閉じるボタンと、表示時間が過ぎたときに呼ばれる。地図に戻る区切りなので、評価の依頼の機会にする。
     func dismissBadgeAnnouncement() {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
             badgeAnnouncement = nil
         }
+        reviewRequestGate.momentDidFinish(.badge, visitedMunicipalityCount: recordedMunicipalityCount)
+    }
+
+    /// 評価の依頼の条件に使う、記録した市区町村の数。
+    var recordedMunicipalityCount: Int {
+        savedPlaces.lazy.filter { $0.municipality != nil }.count
     }
 
     /// 知らせの「シェアする」。知らせを閉じてから、そのバッジのシェア画面を開く。

@@ -29,6 +29,13 @@ struct AppUpdate: Identifiable {
     /// 新しい順。次のリリースでは、これまでのlatestを先頭に移す。
     static let previous: [AppUpdate] = [
         AppUpdate(
+            version: "1.8.5",
+            title: "通知と自動記録の設定をわかりやすく",
+            changes: [
+                "初訪問の通知や「自動で記録」をオンにしたとき、位置情報が「常に」になっていなければお知らせします。そのまま設定アプリを開けます。"
+            ]
+        ),
+        AppUpdate(
             version: "1.8.4",
             title: "街の形を集めて、次のよりみちへ",
             changes: [

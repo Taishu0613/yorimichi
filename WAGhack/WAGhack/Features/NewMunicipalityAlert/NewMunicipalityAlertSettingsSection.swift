@@ -8,11 +8,15 @@ struct NewMunicipalityAlertSettingsSection: View {
     @Environment(NewMunicipalityAlertMonitor.self) private var monitor: NewMunicipalityAlertMonitor?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @State private var permissionNotice: NewMunicipalityAlertMonitor.PermissionNotice?
 
     var body: some View {
         if let monitor {
             Section {
-                Picker(selection: Binding(get: { monitor.mode }, set: { monitor.setMode($0) })) {
+                Picker(selection: Binding(get: { monitor.mode }, set: { mode in
+                    let permissionCheck = monitor.setMode(mode)
+                    Task { permissionNotice = await permissionCheck?.value }
+                })) {
                     ForEach(NewMunicipalityAlertMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
@@ -20,6 +24,7 @@ struct NewMunicipalityAlertSettingsSection: View {
                     Label("初訪問の通知", systemImage: "bell.badge")
                 }
                 .tint(.teal)
+                .permissionNoticeAlert($permissionNotice, feature: .newMunicipalityAlert)
                 if Self.needsSettingsApp(monitor.status) {
                     Button("設定アプリを開く") {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
