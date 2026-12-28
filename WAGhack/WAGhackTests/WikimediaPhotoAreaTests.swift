@@ -16,6 +16,14 @@ struct WikimediaPhotoAreaTests {
         #expect(match("千葉県内の町並み", "千葉県", "四街道市") == .prefecture)
     }
 
+    @Test func 題名の括弧書きが別の市区町村なら別の場所とみなす() {
+        #expect(namesOtherPlace("弁天島 (稚内市)", "北海道", "泊村"))
+        #expect(namesOtherPlace("八幡神社 (千葉県)", "埼玉県", "川越市"))
+        #expect(!namesOtherPlace("千葉神社 (千葉市)", "千葉県", "千葉市中央区"))
+        #expect(!namesOtherPlace("弁天島 (曖昧さ回避)", "北海道", "泊村"))
+        #expect(!namesOtherPlace("弁天島", "北海道", "泊村"))
+    }
+
     @Test func 似た文字の並びを別の地名と取り違えない() {
         #expect(match("八坂神社 東京都", "京都府", "京都市東山区") == nil)
         #expect(match("八坂神社 京都の夏", "京都府", "京都市東山区") == .prefecture)
@@ -33,6 +41,10 @@ struct WikimediaPhotoAreaTests {
 
     private func match(_ text: String, _ prefecture: String, _ municipality: String) -> WikimediaPhotoArea.Match? {
         WikimediaPhotoArea.match(in: text, prefectureName: prefecture, municipalityName: municipality)
+    }
+
+    private func namesOtherPlace(_ title: String, _ prefecture: String, _ municipality: String) -> Bool {
+        WikimediaPhotoArea.namesOtherPlace(articleTitle: title, prefectureName: prefecture, municipalityName: municipality)
     }
 
     private func best(_ candidates: [WikimediaPhotoCandidate]) -> String? {

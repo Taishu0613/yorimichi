@@ -27,6 +27,14 @@ nonisolated enum WikimediaPhotoArea {
         return namesOtherPrefecture ? nil : .unknown
     }
 
+    /// 「弁天島 (稚内市)」のように、記事の題名の括弧書きが別の市区町村・都道府県を指すか。
+    static func namesOtherPlace(articleTitle: String, prefectureName: String, municipalityName: String) -> Bool {
+        guard let match = articleTitle.firstMatch(of: /[(（]([^)）]+)[)）]$/) else { return false }
+        let place = String(match.1)
+        // 政令指定都市は区ごとに扱うので、「千葉市」は「千葉市中央区」と同じ場所とみなす。
+        return "都道府県市区町村".contains(place.suffix(1)) && !(prefectureName + municipalityName).contains(place)
+    }
+
     /// 「千葉県九十九里町」のように、都道府県名のすぐ後に市区町村名が続くか。その街の名前が無いことを確かめた後に使う。
     private static func namesMunicipality(in text: String, after prefectureName: String) -> Bool {
         text.ranges(of: prefectureName).contains { range in

@@ -267,7 +267,12 @@ actor WikipediaImageService {
     private func spotArticlePhoto(
         in pages: [PageImagesResponse.Page], spotName: String, prefectureName: String, municipalityName: String
     ) async throws -> WikimediaPhoto? {
-        guard let title = WikimediaPhotoRanking.spotArticleTitle(in: pages.map(\.title), spotName: spotName),
+        let titles = pages.map(\.title).filter {
+            !WikimediaPhotoArea.namesOtherPlace(
+                articleTitle: $0, prefectureName: prefectureName, municipalityName: municipalityName
+            )
+        }
+        guard let title = WikimediaPhotoRanking.spotArticleTitle(in: titles, spotName: spotName),
               let leadFile = pages.first(where: { $0.title == title })?.pageimage
         else { return nil }
         return try await fetchSpotLeadPhoto(
