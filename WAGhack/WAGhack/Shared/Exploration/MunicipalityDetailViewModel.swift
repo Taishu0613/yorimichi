@@ -87,7 +87,7 @@ final class MunicipalityDetailViewModel {
         guard let currentTarget else { return }
         for spot in visibleSpots where spotPhotos[spot.id] == nil {
             guard let photo = await WikipediaImageService.shared.spotPhoto(
-                spotName: spot.name, municipalityName: currentTarget.municipalityName
+                spotName: spot.name, prefectureName: currentTarget.prefectureName, municipalityName: currentTarget.municipalityName
             ) else { continue }
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.3)) {

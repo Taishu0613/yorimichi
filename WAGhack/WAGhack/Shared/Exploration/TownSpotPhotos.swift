@@ -7,7 +7,7 @@ nonisolated enum TownSpotPhotos {
     /// 写真を探すスポットの上限。写真の少ない街で、問い合わせと待ち時間が増え続けないようにする。
     static let searchLimit = 6
 
-    /// `photo`でスポット1件の写真を探す。足りない枚数の分だけ同時に探すので、上位3件に写真があれば1巡で終わる。
+    /// `photo`でスポット1件の写真を探す。3件ずつ同時に探すので、上位3件に写真があれば1巡で終わる。
     static func photos(
         for spotNames: [String],
         photo: @escaping @Sendable (String) async -> WikimediaPhoto?
@@ -15,7 +15,7 @@ nonisolated enum TownSpotPhotos {
         var found: [WikimediaPhoto] = []
         var remaining = spotNames.prefix(searchLimit)
         while found.count < count, !remaining.isEmpty, !Task.isCancelled {
-            let batch = Array(remaining.prefix(count - found.count))
+            let batch = Array(remaining.prefix(count))
             remaining = remaining.dropFirst(batch.count)
             let results = await withTaskGroup(of: (Int, WikimediaPhoto?).self) { group in
                 for (index, name) in batch.enumerated() {
@@ -30,6 +30,6 @@ nonisolated enum TownSpotPhotos {
                 found.append(result)
             }
         }
-        return found
+        return Array(found.prefix(count))
     }
 }

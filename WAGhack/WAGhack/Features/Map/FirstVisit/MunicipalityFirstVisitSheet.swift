@@ -21,7 +21,7 @@ struct MunicipalityFirstVisitSheet: View {
     @State private var showsTitle = false
     @State private var showsSubtitle = false
     @State private var showsButtons = false
-    /// 「この街でできること」の上位の写真。取得は本体の`.task`で非同期に行い、揃ったときだけ帯を差し込む。
+    /// 「この街でできること」の上位の写真。取得は本体の`.task`で非同期に行い、揃うまでは同じ高さの枠を見せる。
     @State private var images = FirstVisitImages()
     @State private var isPresentingShare = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,6 +90,9 @@ struct MunicipalityFirstVisitSheet: View {
                 let imageURLs = images.visibleURLs(for: mode.municipality?.code)
                 if !imageURLs.isEmpty {
                     WikipediaImageStrip(urls: imageURLs)
+                } else if images.isPending(for: mode.municipality?.code) {
+                    WikipediaImageStrip.placeholder
+                        .opacity(showsSubtitle ? 1 : 0)
                 }
                 if let shareSubject = mode.shareSubject {
                     // できあがる初訪問のカードを見せ、そのままシェアできるようにする(1.8.0 (6))。押すとシェア画面で写真などを変えられる。

@@ -47,11 +47,11 @@ struct ShareCardSampleRenderer {
         }
 
         let naka = ShareMunicipalityTarget(code: "23106", name: "名古屋市中区", prefectureName: "愛知県")
-        let nakaPhoto = await Self.samplePhoto(spotName: "名古屋城", municipalityName: "名古屋市")
+        let nakaPhoto = await Self.samplePhoto(spotName: "名古屋城", prefectureName: "愛知県", municipalityName: "名古屋市")
         try write(await firstVisitCard(naka, photo: nakaPhoto, mode: .cityLocation), name: "nagoya-naka-cityLocation", in: directory)
 
         let shibuya = ShareMunicipalityTarget(code: "13113", name: "渋谷区", prefectureName: "東京都")
-        let shibuyaPhoto = await Self.samplePhoto(spotName: "明治神宮", municipalityName: "渋谷区")
+        let shibuyaPhoto = await Self.samplePhoto(spotName: "明治神宮", prefectureName: "東京都", municipalityName: "渋谷区")
         try write(await firstVisitCard(shibuya, photo: shibuyaPhoto, mode: .cityLocation), name: "shibuya-wardsLocation", in: directory)
         try write(await firstVisitCard(shibuya, photo: shibuyaPhoto, mode: .location), name: "shibuya-prefectureLocation", in: directory)
 
@@ -195,8 +195,10 @@ struct ShareCardSampleRenderer {
     """
 
     /// アプリの図鑑と同じく、Wikipediaからその街の名所の写真を取る。
-    private static func samplePhoto(spotName: String, municipalityName: String) async -> UIImage {
-        if let photo = await WikipediaImageService.shared.spotPhoto(spotName: spotName, municipalityName: municipalityName),
+    private static func samplePhoto(spotName: String, prefectureName: String, municipalityName: String) async -> UIImage {
+        if let photo = await WikipediaImageService.shared.spotPhoto(
+            spotName: spotName, prefectureName: prefectureName, municipalityName: municipalityName
+        ),
            let (data, _) = try? await URLSession.shared.data(from: photo.imageURL),
            let image = UIImage(data: data) {
             return image

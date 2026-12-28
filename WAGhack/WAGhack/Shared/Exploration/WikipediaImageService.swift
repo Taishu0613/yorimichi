@@ -18,6 +18,8 @@ actor WikipediaImageService {
     /// 詳細画面の写真の結果。見つからなかった(nil)ことも覚えて、同じ市区町村・スポットを開き直しても問い合わせ直さない。
     /// 通信失敗・キャンセルは覚えない(次に開いたときに取り直す)。
     private var photoCache: [String: WikimediaPhoto?] = [:]
+    /// 市区町村の景色の写真。使える候補を点数の高い順に持つ。空(見つからなかった)も覚える。
+    private var sceneryCache: [String: [WikimediaPhoto]] = [:]
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "WAGhack", category: "WikipediaImage")
     private let session: URLSession
 
@@ -91,28 +93,35 @@ actor WikipediaImageService {
     /// 2. その中に景色を示す写真が無ければ、記事に対応するCommonsのカテゴリ(Wikidataの`P373`)を、
     ///    景色を示す語で1回だけ検索して候補を足す。
     func heroPhoto(prefectureName: String, municipalityName: String) async -> WikimediaPhoto? {
-        let cacheKey = "hero:\(prefectureName)|\(municipalityName)"
-        if let cached = photoCache[cacheKey] { return cached }
+        await sceneryPhotos(prefectureName: prefectureName, municipalityName: municipalityName).first
+    }
+
+    /// `heroPhoto`の候補を、採用できるものだけ点数の高い順に返す。
+    private func sceneryPhotos(prefectureName: String, municipalityName: String) async -> [WikimediaPhoto] {
+        let cacheKey = "\(prefectureName)|\(municipalityName)"
+        if let cached = sceneryCache[cacheKey] { return cached }
         do {
-            let photo = try await fetchHeroPhoto(prefectureName: prefectureName, municipalityName: municipalityName)
-            photoCache[cacheKey] = photo
-            logger.info("\(cacheKey, privacy: .public): \(photo?.fileTitle ?? "なし", privacy: .public)")
-            return photo
+            let photos = try await fetchSceneryPhotos(prefectureName: prefectureName, municipalityName: municipalityName)
+            sceneryCache[cacheKey] = photos
+            logger.info("景色 \(cacheKey, privacy: .public): \(photos.first?.fileTitle ?? "なし", privacy: .public)")
+            return photos
         } catch is CancellationError {
-            return nil
+            return []
         } catch {
-            logger.error("\(cacheKey, privacy: .public): 失敗 \(error.localizedDescription, privacy: .public)")
-            return nil
+            logger.error("景色 \(cacheKey, privacy: .public): 失敗 \(error.localizedDescription, privacy: .public)")
+            return []
         }
     }
 
     /// スポットそのものが写った写真を1枚探す。スポットの記事の代表画像を第一にし、記事が無ければCommonsで
-    /// スポット名を検索して、説明などにスポット名が現れる写真だけを使う。別の場所の写真を流用しないよう、見つからなければnil。
-    func spotPhoto(spotName: String, municipalityName: String) async -> WikimediaPhoto? {
-        let cacheKey = "spot:\(municipalityName)|\(spotName)"
+    /// スポット名を検索して、説明などにスポット名と地名が現れる写真だけを使う。別の場所の写真を流用しないよう、見つからなければnil。
+    func spotPhoto(spotName: String, prefectureName: String, municipalityName: String) async -> WikimediaPhoto? {
+        let cacheKey = "\(prefectureName)|\(municipalityName)|\(spotName)"
         if let cached = photoCache[cacheKey] { return cached }
         do {
-            let photo = try await fetchSpotPhoto(spotName: spotName, municipalityName: municipalityName)
+            let photo = try await fetchSpotPhoto(
+                spotName: spotName, prefectureName: prefectureName, municipalityName: municipalityName
+            )
             photoCache[cacheKey] = photo
             logger.info("\(cacheKey, privacy: .public): \(photo?.fileTitle ?? "なし", privacy: .public)")
             return photo
@@ -124,18 +133,16 @@ actor WikipediaImageService {
         }
     }
 
-    /// 市区町村を記録するときの画面に並べる写真。「この街でできること」の上位から3枚選び、足りなければ街の景色の写真を1枚足す。
+    /// 市区町村を記録するときの画面に並べる写真。「この街でできること」の上位から3枚選び、足りなければ街の景色の写真で埋める。
     /// 記録した後に詳細画面を開くと同じ写真を使うため、ここで探した結果はそのまま活きる。
     func townPhotos(prefectureName: String, municipalityName: String, spotNames: [String]) async -> [WikimediaPhoto] {
         var photos = await TownSpotPhotos.photos(for: spotNames) { name in
-            await self.spotPhoto(spotName: name, municipalityName: municipalityName)
+            await self.spotPhoto(spotName: name, prefectureName: prefectureName, municipalityName: municipalityName)
         }
-        guard photos.count < TownSpotPhotos.count, !Task.isCancelled,
-              let hero = await heroPhoto(prefectureName: prefectureName, municipalityName: municipalityName),
-              !photos.contains(where: { $0.id == hero.id })
-        else { return photos }
-        photos.append(hero)
-        return photos
+        guard photos.count < TownSpotPhotos.count, !Task.isCancelled else { return photos }
+        let scenery = await sceneryPhotos(prefectureName: prefectureName, municipalityName: municipalityName)
+        photos += scenery.filter { candidate in !photos.contains { $0.id == candidate.id } }
+        return Array(photos.prefix(TownSpotPhotos.count))
     }
 
     private func fetchImages(prefectureName: String) async throws -> [URL] {
@@ -191,9 +198,9 @@ actor WikipediaImageService {
 
     // MARK: - 詳細画面の写真
 
-    private func fetchHeroPhoto(prefectureName: String, municipalityName: String) async throws -> WikimediaPhoto? {
+    private func fetchSceneryPhotos(prefectureName: String, municipalityName: String) async throws -> [WikimediaPhoto] {
         guard let title = try await resolveMunicipalityTitle(prefectureName: prefectureName, municipalityName: municipalityName)
-        else { return nil }
+        else { return [] }
         let article = try await fetchArticleSummary(title: title)
         var candidates = try await fetchArticlePhotoCandidates(title: title, leadFileTitle: article.leadFileTitle)
         if WikimediaPhotoRanking.rankedHeroes(candidates).first.map({ $0.score < WikimediaPhotoRanking.satisfyingHeroScore }) ?? true,
@@ -201,10 +208,12 @@ actor WikipediaImageService {
            let category = try await fetchCommonsCategory(itemID: itemID) {
             candidates += try await searchCommonsSceneryCandidates(category: category)
         }
-        return WikimediaPhotoRanking.rankedHeroes(candidates).first?.photo
+        return WikimediaPhotoRanking.rankedHeroes(candidates).map(\.photo)
     }
 
-    private func fetchSpotPhoto(spotName: String, municipalityName: String) async throws -> WikimediaPhoto? {
+    private func fetchSpotPhoto(
+        spotName: String, prefectureName: String, municipalityName: String
+    ) async throws -> WikimediaPhoto? {
         guard !SpotNameNormalizer.core(of: spotName).isEmpty else { return nil }
         // 1. スポットそのものの記事の代表画像。題名にスポット名、本文に市区町村名がある記事に絞る。
         //    「清水寺 京都市東山区」のように並べるだけの検索では、市や区の記事が上に来て本記事が数件目より下がる。
@@ -214,15 +223,20 @@ actor WikipediaImageService {
         //    本文での市区町村名の書き方が違う記事は、普通の検索で拾う。
         let pages = try await searchArticles("\(spotName) \(municipalityName)")
         if let photo = try await spotArticlePhoto(in: pages, spotName: spotName) { return photo }
-        // 2. Commonsでスポット名をそのまま検索する。説明などにスポット名が無い写真は採らない。
+        // 2. Commonsでスポット名をそのまま検索する。説明などにスポット名か地名が無い写真は採らない。
+        //    同じ名前の場所が全国にあるため、地名は検索語に入れずに結果で確かめる(表記が日本語・英語のどちらもある)。
         let searchData = try await requestAPI(host: .commons, queryItems: [
             URLQueryItem(name: "generator", value: "search"),
             URLQueryItem(name: "gsrnamespace", value: "6"),
             URLQueryItem(name: "gsrsearch", value: "\"\(spotName)\" filetype:bitmap"),
-            URLQueryItem(name: "gsrlimit", value: "8"),
+            URLQueryItem(name: "gsrlimit", value: "20"),
         ] + Self.imageInfoQuery(thumbnailWidth: Self.thumbnailWidth))
         if let photo = try photoCandidates(from: searchData, leadFileTitle: nil)
-            .first(where: { WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) })?.photo {
+            .first(where: {
+                WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) && WikimediaPhotoArea.isMentioned(
+                    in: $0.searchableText, prefectureName: prefectureName, municipalityName: municipalityName
+                )
+            })?.photo {
             return photo
         }
         // 3. 題名がスポット名の一部だけの記事は、同じ場所とみなせるものだけを最後に使う。

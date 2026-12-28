@@ -14,6 +14,17 @@ struct FirstVisitImagesTests {
         #expect(images.visibleURLs(for: nil).isEmpty)
     }
 
+    @Test func 写真を探している間だけ枠を見せる() {
+        var images = FirstVisitImages()
+        #expect(images.isPending(for: "13101"))
+        #expect(!images.isPending(for: nil))
+        let request = images.begin(for: "13101")
+        #expect(images.isPending(for: "13101"))
+        images.finish([], request: request)
+        #expect(!images.isPending(for: "13101"))
+        #expect(images.isPending(for: "13102"))
+    }
+
     @Test func 同じ自治体に戻った後で最初の取得が終わっても最新の写真を残す() {
         var images = FirstVisitImages()
         let old = images.begin(for: "13101")

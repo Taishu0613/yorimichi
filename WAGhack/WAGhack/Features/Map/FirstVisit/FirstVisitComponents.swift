@@ -83,10 +83,14 @@ struct FirstVisitImages {
     private var area: String?
     private var generation = 0
     private var urls: [URL] = []
+    private var isFinished = false
 
     mutating func begin(for area: String?) -> Int {
         generation += 1
-        if self.area != area { urls = [] }
+        if self.area != area {
+            urls = []
+            isFinished = false
+        }
         self.area = area
         return generation
     }
@@ -95,6 +99,13 @@ struct FirstVisitImages {
         // 同じ地域へ戻った後に、前のリクエストの結果が届いた場合も破棄する。
         guard !Task.isCancelled, request == generation else { return }
         self.urls = urls
+        isFinished = true
+    }
+
+    /// 写真を探している間か。取得が始まる前の最初の描画も含める。
+    func isPending(for area: String?) -> Bool {
+        guard let area else { return false }
+        return self.area != area || !isFinished
     }
 
     func visibleURLs(for area: String?) -> [URL] {
@@ -155,6 +166,7 @@ struct FirstVisitSheetLayout<Content: View, Actions: View>: View {
 
 /// Wikipediaから探した代表画像を横並びで見せる帯。URLを受け取って描くだけの部品で、取得は持たない。
 ///
+/// 写真を探している間は`WikipediaImageStrip.placeholder`で同じ高さを空けておくと、届いたときに下の要素が動かない。
 /// 取得(`.task`)を帯自身に持たせて「画像が無ければ何も描かない」構造にすると、SwiftUIでは中身が
 /// 空の`Group`に付けた`.task`が一切実行されず、永遠に画像が取れないという自己矛盾に陥る。
 /// そのため取得は常に存在するシート本体側で行い、URLが揃ったときだけこの帯を差し込む。
@@ -163,6 +175,18 @@ struct WikipediaImageStrip: View {
 
     /// 帯の高さ。画像の到着前から場所を確保したいシート(JapanFirstVisitSheet)からも参照する。
     static let imageHeight: CGFloat = 92
+
+    /// 写真を探している間の枠。
+    static var placeholder: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<TownSpotPhotos.count, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 12).fill(Pop.themeTint)
+            }
+        }
+        .frame(height: imageHeight)
+        .accessibilityHidden(true)
+        .transition(.opacity)
+    }
 
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "WAGhack", category: "WikipediaImage")
 
