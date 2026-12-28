@@ -114,7 +114,7 @@ actor WikipediaImageService {
     }
 
     /// スポットそのものが写った写真を1枚探す。スポットの記事の代表画像を第一にし、記事が無ければCommonsで
-    /// スポット名を検索して、説明などにスポット名と地名が現れる写真だけを使う。別の場所の写真を流用しないよう、見つからなければnil。
+    /// スポット名を検索して、説明などにスポット名が現れる写真だけを使う。どちらも地名で別の場所の写真を外し(`WikimediaPhotoArea`)、見つからなければnil。
     func spotPhoto(spotName: String, prefectureName: String, municipalityName: String) async -> WikimediaPhoto? {
         let cacheKey = "\(prefectureName)|\(municipalityName)|\(spotName)"
         if let cached = photoCache[cacheKey] { return cached }
@@ -136,13 +136,12 @@ actor WikipediaImageService {
     /// 市区町村を記録するときの画面に並べる写真。「この街でできること」の上位から3枚選び、足りなければ街の景色の写真で埋める。
     /// 記録した後に詳細画面を開くと同じ写真を使うため、ここで探した結果はそのまま活きる。
     func townPhotos(prefectureName: String, municipalityName: String, spotNames: [String]) async -> [WikimediaPhoto] {
-        var photos = await TownSpotPhotos.photos(for: spotNames) { name in
+        let photos = await TownSpotPhotos.photos(for: spotNames) { name in
             await self.spotPhoto(spotName: name, prefectureName: prefectureName, municipalityName: municipalityName)
         }
         guard photos.count < TownSpotPhotos.count, !Task.isCancelled else { return photos }
         let scenery = await sceneryPhotos(prefectureName: prefectureName, municipalityName: municipalityName)
-        photos += scenery.filter { candidate in !photos.contains { $0.id == candidate.id } }
-        return Array(photos.prefix(TownSpotPhotos.count))
+        return TownSpotPhotos.filled(photos, with: scenery)
     }
 
     private func fetchImages(prefectureName: String) async throws -> [URL] {
@@ -219,59 +218,75 @@ actor WikipediaImageService {
         //    「清水寺 京都市東山区」のように並べるだけの検索では、市や区の記事が上に来て本記事が数件目より下がる。
         //    本文の市区町村名は、別の街にある同じ名前の場所を選ばないためにも見る。
         let own = try await searchArticles("intitle:\"\(spotName)\" \"\(municipalityName)\"")
-        if let photo = try await spotArticlePhoto(in: own, spotName: spotName) { return photo }
+        if let photo = try await spotArticlePhoto(
+            in: own, spotName: spotName, prefectureName: prefectureName, municipalityName: municipalityName
+        ) { return photo }
         //    本文での市区町村名の書き方が違う記事は、普通の検索で拾う。
         let pages = try await searchArticles("\(spotName) \(municipalityName)")
-        if let photo = try await spotArticlePhoto(in: pages, spotName: spotName) { return photo }
-        // 2. Commonsでスポット名をそのまま検索する。説明などにスポット名か地名が無い写真は採らない。
-        //    同じ名前の場所が全国にあるため、地名は検索語に入れずに結果で確かめる(表記が日本語・英語のどちらもある)。
+        if let photo = try await spotArticlePhoto(
+            in: pages, spotName: spotName, prefectureName: prefectureName, municipalityName: municipalityName
+        ) { return photo }
+        // 2. Commonsでスポット名をそのまま検索する。説明などにスポット名が無い写真は採らない。
+        //    同じ名前の場所が全国にあるため、地名の確かなものから使う。表記が日本語・英語のどちらもあり、検索語には入れられない。
         let searchData = try await requestAPI(host: .commons, queryItems: [
             URLQueryItem(name: "generator", value: "search"),
             URLQueryItem(name: "gsrnamespace", value: "6"),
             URLQueryItem(name: "gsrsearch", value: "\"\(spotName)\" filetype:bitmap"),
             URLQueryItem(name: "gsrlimit", value: "20"),
         ] + Self.imageInfoQuery(thumbnailWidth: Self.thumbnailWidth))
-        if let photo = try photoCandidates(from: searchData, leadFileTitle: nil)
-            .first(where: {
-                WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) && WikimediaPhotoArea.isMentioned(
-                    in: $0.searchableText, prefectureName: prefectureName, municipalityName: municipalityName
-                )
-            })?.photo {
+        if let photo = try WikimediaPhotoRanking.bestSpotPhoto(
+            in: photoCandidates(from: searchData, leadFileTitle: nil),
+            spotName: spotName, prefectureName: prefectureName, municipalityName: municipalityName
+        ) {
             return photo
         }
         // 3. 題名がスポット名の一部だけの記事は、同じ場所とみなせるものだけを最後に使う。
         guard let leadFile = pages.first(where: { WikimediaPhotoRanking.isBroaderArticle(title: $0.title, spotName: spotName) })?.pageimage
         else { return nil }
-        return try await fetchSpotLeadPhoto(fileTitle: leadFile, spotName: spotName)
+        return try await fetchSpotLeadPhoto(
+            fileTitle: leadFile, spotName: spotName, prefectureName: prefectureName, municipalityName: municipalityName
+        )
     }
 
-    /// 記事を検索し、代表画像のあるものを順位の順に返す。
+    /// 記事を検索し、代表画像のあるものを順位の順に返す。同じ名前の場所を並べただけの曖昧さ回避のページは、
+    /// 題名に「曖昧さ回避」と付かないものもあるので、ページの属性で外す。
     private func searchArticles(_ query: String) async throws -> [PageImagesResponse.Page] {
         let data = try await requestAPI(queryItems: [
             URLQueryItem(name: "generator", value: "search"),
             URLQueryItem(name: "gsrsearch", value: query),
             URLQueryItem(name: "gsrlimit", value: "3"),
-            URLQueryItem(name: "prop", value: "pageimages"),
+            URLQueryItem(name: "prop", value: "pageimages|pageprops"),
             URLQueryItem(name: "piprop", value: "name"),
+            URLQueryItem(name: "ppprop", value: "disambiguation"),
         ])
         return (try JSONDecoder().decode(PageImagesResponse.self, from: data).query?.pages ?? [])
-            .filter { $0.pageimage != nil }
+            .filter { $0.pageimage != nil && $0.pageprops?.disambiguation == nil }
             .sorted { ($0.index ?? .max) < ($1.index ?? .max) }
     }
 
-    private func spotArticlePhoto(in pages: [PageImagesResponse.Page], spotName: String) async throws -> WikimediaPhoto? {
+    private func spotArticlePhoto(
+        in pages: [PageImagesResponse.Page], spotName: String, prefectureName: String, municipalityName: String
+    ) async throws -> WikimediaPhoto? {
         guard let title = WikimediaPhotoRanking.spotArticleTitle(in: pages.map(\.title), spotName: spotName),
               let leadFile = pages.first(where: { $0.title == title })?.pageimage
         else { return nil }
-        return try await fetchSpotLeadPhoto(fileTitle: leadFile, spotName: spotName)
+        return try await fetchSpotLeadPhoto(
+            fileTitle: leadFile, spotName: spotName, prefectureName: prefectureName, municipalityName: municipalityName
+        )
     }
 
-    private func fetchSpotLeadPhoto(fileTitle: String, spotName: String) async throws -> WikimediaPhoto? {
+    private func fetchSpotLeadPhoto(
+        fileTitle: String, spotName: String, prefectureName: String, municipalityName: String
+    ) async throws -> WikimediaPhoto? {
         let data = try await requestAPI(queryItems: [
             URLQueryItem(name: "titles", value: "File:\(fileTitle)"),
         ] + Self.imageInfoQuery(thumbnailWidth: Self.thumbnailWidth))
         return try photoCandidates(from: data, leadFileTitle: fileTitle)
-            .first { WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) }?
+            .first {
+                WikimediaPhotoRanking.isUsableSpotPhoto($0, spotName: spotName) && WikimediaPhotoArea.match(
+                    in: $0.searchableText, prefectureName: prefectureName, municipalityName: municipalityName
+                ) != nil
+            }?
             .photo
     }
 
@@ -474,7 +489,12 @@ actor WikipediaImageService {
         }
         struct PageProps: Decodable {
             let wikibaseItem: String?
-            enum CodingKeys: String, CodingKey { case wikibaseItem = "wikibase_item" }
+            /// 曖昧さ回避のページだけに付く。値は空。
+            let disambiguation: String?
+            enum CodingKeys: String, CodingKey {
+                case wikibaseItem = "wikibase_item"
+                case disambiguation
+            }
         }
         let query: Query?
     }

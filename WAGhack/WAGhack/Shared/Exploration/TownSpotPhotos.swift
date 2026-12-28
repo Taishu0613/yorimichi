@@ -32,4 +32,18 @@ nonisolated enum TownSpotPhotos {
         }
         return Array(found.prefix(count))
     }
+
+    /// 足りない枚数を街の景色の写真で埋める。「HDR1」「HDR2」のように番号だけが違う写真は、ほぼ同じ景色なので1枚だけ使う。
+    static func filled(_ photos: [WikimediaPhoto], with scenery: [WikimediaPhoto]) -> [WikimediaPhoto] {
+        var result = photos
+        for candidate in scenery where result.count < count {
+            guard !result.contains(where: { seriesName(of: $0) == seriesName(of: candidate) }) else { continue }
+            result.append(candidate)
+        }
+        return result
+    }
+
+    private static func seriesName(of photo: WikimediaPhoto) -> String {
+        photo.fileTitle.filter(\.isLetter).lowercased()
+    }
 }

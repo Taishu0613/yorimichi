@@ -1,20 +1,40 @@
 import Foundation
 
-/// 写真の説明などに、その街か都道府県の名前があるかを見る規則。
+/// 写真の説明などにある地名から、その街の写真とみなせるかを決める規則。
 ///
-/// 「弁天島」のような名前は全国にあり、スポット名だけでCommonsを検索すると別の県の写真を拾う。
-/// 地名の無い写真は、同じ名前の別の場所と区別できないため使わない。
+/// 「弁天島」のような名前は全国にあり、スポット名だけで検索すると別の県の写真を拾う。一方で、地名を書いていない
+/// 正しい写真も多い。そのため、別の場所の地名があるものだけを外し、地名の無い写真は後回しにして残す。
 nonisolated enum WikimediaPhotoArea {
-    /// `searchableText`はファイル名・説明・カテゴリをつなげて小文字にしたもの。
-    static func isMentioned(in searchableText: String, prefectureName: String, municipalityName: String) -> Bool {
-        if searchableText.contains(municipalityName) { return true }
+    /// 地名の確かさ。小さいほど先に使う。
+    enum Match: Int {
+        case municipality
+        case prefecture
+        /// 地名が書かれていない。
+        case unknown
+    }
+
+    /// `searchableText`はファイル名・説明・カテゴリをつなげて小文字にしたもの。別の場所の写真ならnil。
+    static func match(in searchableText: String, prefectureName: String, municipalityName: String) -> Match? {
+        if searchableText.contains(municipalityName) { return .municipality }
+        // 「Mie」「Nara」は別の単語の一部に現れるため、ローマ字は単語として一致するときだけ認める。
+        let words = Set(searchableText.folding(options: .diacriticInsensitive, locale: nil).split { !$0.isLetter }.map(String.init))
         // 「東京都」の中の「京都」を京都府と取り違えない。
         let japanese = prefectureName == "京都府" ? searchableText.replacingOccurrences(of: "東京都", with: "") : searchableText
-        if japanese.contains(shortName(of: prefectureName)) { return true }
-        guard let romanized = romanizedPrefectures[prefectureName] else { return false }
-        // 「Mie」「Nara」は別の単語の一部に現れるため、単語として一致するときだけ認める。
-        let words = searchableText.folding(options: .diacriticInsensitive, locale: nil).split { !$0.isLetter }
-        return words.contains { $0 == romanized }
+        if japanese.contains(shortName(of: prefectureName)) || romanizedPrefectures[prefectureName].map({ words.contains($0) }) == true {
+            return namesMunicipality(in: searchableText, after: prefectureName) ? nil : .prefecture
+        }
+        let namesOtherPrefecture = romanizedPrefectures.contains { searchableText.contains($0.key) || words.contains($0.value) }
+        return namesOtherPrefecture ? nil : .unknown
+    }
+
+    /// 「千葉県九十九里町」のように、都道府県名のすぐ後に市区町村名が続くか。その街の名前が無いことを確かめた後に使う。
+    private static func namesMunicipality(in text: String, after prefectureName: String) -> Bool {
+        text.ranges(of: prefectureName).contains { range in
+            let following = text[range.upperBound...].prefix(10).prefix { $0.isLetter }
+            guard let end = following.firstIndex(where: { "市区町村".contains($0) }), end != following.startIndex else { return false }
+            // 「京都府内の町並み」のような文は地名ではない。
+            return !following[..<end].contains("の")
+        }
     }
 
     /// 「神奈川県」→「神奈川」。「北海道」はそのまま使う。

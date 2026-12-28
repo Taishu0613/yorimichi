@@ -90,6 +90,22 @@ nonisolated enum WikimediaPhotoRanking {
         return !name.isEmpty && SpotNameNormalizer.normalize(candidate.searchableText).contains(name)
     }
 
+    /// Commonsの検索結果(順位の順)から、使える写真のうち地名が最も確かなものを選ぶ。同じ確かさなら順位の順。
+    static func bestSpotPhoto(
+        in candidates: [WikimediaPhotoCandidate], spotName: String, prefectureName: String, municipalityName: String
+    ) -> WikimediaPhoto? {
+        candidates
+            .filter { isUsableSpotPhoto($0, spotName: spotName) }
+            .compactMap { candidate in
+                WikimediaPhotoArea.match(
+                    in: candidate.searchableText, prefectureName: prefectureName, municipalityName: municipalityName
+                ).map { (photo: candidate.photo, match: $0) }
+            }
+            // minは同点なら先に現れたものを返す。
+            .min { $0.match.rawValue < $1.match.rawValue }?
+            .photo
+    }
+
     /// 記事の題名がスポットそのものを指すか。名前が同じか、「岩手銀行赤レンガ館」に対する「赤レンガ館」のように
     /// 題名の末尾がスポット名のときだけ認める。途中に含むだけの記事(「三年坂」に対する「清水三年坂美術館」)は別の場所になる。
     static func isSpotArticle(title: String, spotName: String) -> Bool {
