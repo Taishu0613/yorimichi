@@ -30,7 +30,8 @@ struct TownSpotPhotosTests {
         #expect(photos.map(\.fileTitle) == ["6"])
     }
 
-    private static func photo(_ title: String) -> WikimediaPhoto {
+    // 写真を探す処理は@Sendableの閉包から呼ぶので、メインアクターに縛らない。
+    private nonisolated static func photo(_ title: String) -> WikimediaPhoto {
         let url = URL(string: "https://example.com/photo.jpg")!
         return WikimediaPhoto(
             fileTitle: title, imageURL: url, width: 1200, height: 800,
