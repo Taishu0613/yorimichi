@@ -30,6 +30,7 @@ extension MapScreen {
             let opensDetail = MapAreaLiftSwipe.opensDetail(after: translation)
             guard let liftedArea = dropLiftedArea(returnsToPlace: !opensDetail) else { return }
             if opensDetail {
+                laterTipGate.markDone(.swipeUp)
                 openDetail(of: liftedArea)
             } else {
                 showPressedAreaName(liftedArea.area)

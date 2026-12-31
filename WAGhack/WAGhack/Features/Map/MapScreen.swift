@@ -12,6 +12,8 @@ struct MapScreen: View {
     /// 市区町村の初訪問のお祝いシートを閉じたとき(みどころへ進んだときを除く)に呼ぶ。
     let onFirstVisitCelebrationFinished: () -> Void
     @State private(set) var reviewRequestGate = ReviewRequestGate()
+    /// 少し慣れた頃にふわっと出す操作の案内(長押し・上へのスワイプ)。
+    @State private(set) var laterTipGate = LaterTipGate()
 
     // 分割先のextensionとは同じ状態を共有する。呼び出し側が渡すのは画面の入力だけ。
     init(
@@ -304,6 +306,15 @@ struct MapScreen: View {
                     && viewModel.locationIssue == nil,
                 hasAnnouncement: badgeAnnouncement != nil || badgeStore.pendingAnnouncement != nil
                     || shareMilestone != nil || shareMilestoneStore.nextAnnouncement != nil
+            )
+            .laterTips(
+                laterTipGate,
+                canPresent: canPresentShareMilestone && shareMilestoneStore.nextAnnouncement == nil
+                    && !reviewRequestGate.isPending && selectedPlaceID == nil
+                    && viewModel.locationIssue == nil && mapTravel?.place == nil,
+                visitedMunicipalityCount: recordedMunicipalityCount,
+                hiddenGestureLevel: hiddenGestureLevel,
+                bottomPadding: camera.footerHeight + Self.footerBottomPadding + 12
             )
             .task(id: BadgeAnnouncementTrigger(
                 canPresent: canPresentBadgeAnnouncement, pending: badgeStore.pendingAnnouncement
