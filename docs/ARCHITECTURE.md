@@ -15,6 +15,7 @@
 | Siri・ショートカット | WAGhackApp → AppDependencyManager（ModelContainer）→ Features/AppIntents（VisitedMunicipalityCountIntent・VisitSearchIntents）→ VisitQuery → ExplorationProgressCalculator | VisitCountQueryTests、VisitQueryTests、VisitPeriodTests、ExplorationProgressTests |
 | 更新履歴・新着 | SettingsScreen → AppUpdate・UpdateHistoryScreen | AppUpdateTests |
 | 初回案内・再読 | ContentView → TutorialGate → TutorialScreen、設定の SettingsScreen → TutorialScreen | TutorialGateTests |
+| 慣れた頃の案内 | MapScreen の laterTips(開いた日2日目以降・3市区町村以上・1日1つ) → LaterTipGate → LaterTipPresentation → LaterTipCard。長押し(hiddenGestureLevel)・上へのスワイプ(MapScreen+LongPress)で済みにする。確認は起動引数 `-laterTips.force liftArea` | LaterTipGateTests |
 | レビュー | 初訪問のお祝い(MapScreen+Footer)・バッジの知らせを閉じた時(MapScreen+Progress)・シェア完了(MapScreen の completedShareCount) → ReviewRequestGate(5市区町村以上、前回から14日) → MapScreen の reviewRequest、SettingsScreen → App Store | ReviewRequestGateTests |
 | 地図移動・長押し | Features/Map/MapScreen+MapLayer → MapScreen+Camera・MapScreen+LongPress → MunicipalityBoundaries/MunicipalityPuzzleStore → Data/BoundaryRepository | MunicipalityBoundaryTests、BoundaryFrameNetworkTests、BoundaryRenderingTests |
 | 位置情報の再許可 | LocationService → MapViewModel.locationIssue → JapanFirstVisitSheet・MapCurrentPlaceCard → LocationAccessGuide、復帰時は MapScreen で再判定 | LocationAccessIssueTests |
