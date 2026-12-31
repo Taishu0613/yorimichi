@@ -52,6 +52,8 @@ final class LaterTipGate {
     private let calendar: Calendar
     /// 今出している案内。nilなら出していない。
     private(set) var shown: Tip?
+    /// 確認用の起動引数で出した案内は、起動中に1回だけにする(起動引数の値は消せないので覚えておく)。
+    @ObservationIgnored private var hasShownForced = false
 
     init(userDefaults: UserDefaults = .standard, calendar: Calendar = .current) {
         self.userDefaults = userDefaults
@@ -68,8 +70,8 @@ final class LaterTipGate {
 
     /// 今出してよい案内。条件を満たさなければnil。
     func nextTip(visitedMunicipalityCount: Int, hiddenGestureLevel: Int, now: Date = .now) -> Tip? {
-        if let forced = userDefaults.string(forKey: Self.forceKey).flatMap(Tip.init(rawValue:)), !isDone(forced) {
-            return forced
+        if let forced = userDefaults.string(forKey: Self.forceKey).flatMap(Tip.init(rawValue:)) {
+            return hasShownForced ? nil : forced
         }
         guard visitedMunicipalityCount >= Self.minimumMunicipalityCount,
               userDefaults.integer(forKey: Self.openDayCountKey) >= Self.minimumOpenDays,
@@ -82,6 +84,10 @@ final class LaterTipGate {
 
     func show(_ tip: Tip, now: Date = .now) {
         shown = tip
+        if userDefaults.string(forKey: Self.forceKey) != nil {
+            hasShownForced = true
+            return
+        }
         userDefaults.set(dayString(now), forKey: Self.lastShownDayKey)
         userDefaults.set(userDefaults.integer(forKey: Self.showCountKey(tip)) + 1, forKey: Self.showCountKey(tip))
     }
@@ -94,9 +100,6 @@ final class LaterTipGate {
     /// ×で閉じた、または案内した操作をした。もう出さない。
     func markDone(_ tip: Tip) {
         userDefaults.set(true, forKey: Self.doneKey(tip))
-        if userDefaults.string(forKey: Self.forceKey) == tip.rawValue {
-            userDefaults.removeObject(forKey: Self.forceKey)
-        }
         if shown == tip { shown = nil }
     }
 
